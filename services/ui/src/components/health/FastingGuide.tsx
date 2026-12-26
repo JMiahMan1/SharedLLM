@@ -33,7 +33,7 @@ function Verse({ reference, open: startOpen = false }: { reference: string; open
           ) : text ? (
             <>
               <p>{text}</p>
-              <Link to={`/bible?ref=${encodeURIComponent(reference)}`} className="mt-1 inline-flex min-h-11 items-center text-[11px] text-purple-300 hover:underline sm:min-h-0">
+              <Link to={`/bible?ref=${encodeURIComponent(reference)}`} className="mt-1 inline-flex min-h-11 items-center text-xs text-purple-300 hover:underline sm:min-h-0">
                 Read in the Bible{passage.data?.version ? ` (${passage.data.version})` : ''}
               </Link>
             </>
@@ -97,7 +97,7 @@ export default function FastingGuide({ traditions, kind, active }: { traditions:
   return (
     <div className="mt-3 space-y-2" data-testid="fasting-guide">
       <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3">
-        <p className="text-[10px] uppercase tracking-wider text-amber-300/80">Today's verse</p>
+        <p className="text-xs uppercase tracking-wider text-amber-300/80">Today's verse</p>
         <ul>
           <Verse reference={traditions.today} open />
         </ul>
@@ -166,7 +166,7 @@ export default function FastingGuide({ traditions, kind, active }: { traditions:
               onChange={(event) => setQuestion(event.target.value)}
               placeholder="Ask these books, e.g. why fast on Friday?"
               aria-label="Ask the library about fasting"
-              className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base sm:text-sm"
+              className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base"
             />
             <button type="submit" className="glass-button min-h-11 px-3 text-xs">Ask</button>
           </form>
@@ -175,8 +175,8 @@ export default function FastingGuide({ traditions, kind, active }: { traditions:
           <ul className="space-y-2" data-testid="fasting-library-passages">
             {answers.data?.passages.map((passage, index) => (
               <li key={index} className="rounded-lg bg-white/[0.03] p-2 text-[12px] leading-relaxed text-slate-300">
-                <p className="line-clamp-6">{passage.text}</p>
-                <p className="mt-1 text-[11px] text-slate-500">
+                <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{passage.text}</p>
+                <p className="mt-1 text-xs text-slate-500">
                   {passage.title}
                   {passage.author ? ` | ${passage.author}` : ''}
                   {passage.chapter ? ` | ${passage.chapter}` : ''}

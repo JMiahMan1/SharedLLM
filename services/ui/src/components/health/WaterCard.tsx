@@ -83,7 +83,7 @@ export default function WaterCard({ onOpen }: Props) {
             onChange={(event) => setDraft(event.target.value)}
             aria-label="Custom water amount in millilitres"
             placeholder="ml"
-            className="glass-input h-11 w-full min-w-0 px-2 text-xs"
+            className="glass-input h-11 w-full min-w-0 px-2 text-base"
           />
           <button
             type="button"

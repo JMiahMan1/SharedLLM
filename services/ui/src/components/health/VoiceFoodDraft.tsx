@@ -135,16 +135,16 @@ export default function VoiceFoodDraft({
           {transcribe.isPending ? <Loader2 size={14} className="animate-spin" /> : recording ? <Square size={14} /> : <Mic size={14} />}
           {recording ? 'Stop' : transcribe.isPending ? 'Listening back...' : 'Say what you ate'}
         </button>
-        <span className="min-w-0 text-[11px] text-slate-500">e.g. "two eggs and a slice of toast"</span>
+        <span className="min-w-0 text-xs text-slate-500">e.g. "two eggs and a slice of toast"</span>
       </div>
-      <label className="block text-[11px] text-slate-500">
+      <label className="block text-xs text-slate-500">
         What you said (edit freely)
         <textarea
           value={transcript}
           onChange={(event) => setTranscript(event.target.value)}
           rows={2}
           aria-label="What you ate"
-          className="glass-input mt-1 w-full px-3 py-2 text-base sm:text-sm"
+          className="glass-input mt-1 w-full px-3 py-2 text-base"
         />
       </label>
       <button
@@ -159,11 +159,11 @@ export default function VoiceFoodDraft({
 
       {rows && (
         <div className="space-y-2" data-testid="voice-food-draft">
-          <p className="text-[11px] text-amber-200">A draft: check each match and portion. Nothing is saved until you log it.</p>
+          <p className="text-xs text-amber-200">A draft: check each match and portion. Nothing is saved until you log it.</p>
           {rows.map((row, index) => (
             <div key={`${row.heard}-${index}`} className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 text-xs" data-testid={`voice-row-${index}`}>
               <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-slate-400">Heard "{row.heard}"</span>
+                <span className="min-w-0 break-words [overflow-wrap:anywhere] text-slate-400">Heard "{row.heard}"</span>
                 <button type="button" onClick={() => update(index, { pick: -1 })} aria-label={`Leave out ${row.heard}`} className="flex h-11 w-11 shrink-0 items-center justify-center text-slate-500 hover:text-red-300">
                   <X size={13} />
                 </button>
@@ -180,7 +180,7 @@ export default function VoiceFoodDraft({
                       update(index, { pick, grams: grams ? String(grams) : '' });
                     }}
                     aria-label={`Food for ${row.heard}`}
-                    className="glass-input min-h-11 px-2 text-base sm:text-sm"
+                    className="glass-input min-h-11 px-2 text-base"
                   >
                     {row.matches.map((match, at) => (
                       <option key={match.code} value={at}>
@@ -190,7 +190,7 @@ export default function VoiceFoodDraft({
                     ))}
                     <option value={-1}>Leave this out</option>
                   </select>
-                  <label className="text-[11px] text-slate-500">
+                  <label className="text-xs text-slate-500">
                     Portion (g)
                     <input
                       type="number"
@@ -198,10 +198,10 @@ export default function VoiceFoodDraft({
                       value={row.grams}
                       onChange={(event) => update(index, { grams: event.target.value })}
                       aria-label={`Grams for ${row.heard}`}
-                      className="glass-input mt-1 min-h-11 w-full px-2 text-base sm:text-sm"
+                      className="glass-input mt-1 min-h-11 w-full px-2 text-base"
                     />
                   </label>
-                  <label className="text-[11px] text-slate-500">
+                  <label className="text-xs text-slate-500">
                     Servings
                     <input
                       type="number"
@@ -210,13 +210,13 @@ export default function VoiceFoodDraft({
                       value={row.servings}
                       onChange={(event) => update(index, { servings: event.target.value })}
                       aria-label={`Servings for ${row.heard}`}
-                      className="glass-input mt-1 min-h-11 w-full px-2 text-base sm:text-sm"
+                      className="glass-input mt-1 min-h-11 w-full px-2 text-base"
                     />
                   </label>
                 </div>
               )}
               {!kid && row.pick >= 0 && Number(row.grams) > 0 && row.matches[row.pick].per_100g.calories !== null && (
-                <p className="mt-1 text-[10px] text-slate-500">
+                <p className="mt-1 text-xs text-slate-500">
                   ≈ {Math.round(((row.matches[row.pick].per_100g.calories ?? 0) * Number(row.grams) * (Number(row.servings) || 1)) / 100)} kcal
                 </p>
               )}

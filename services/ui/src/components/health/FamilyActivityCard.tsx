@@ -42,15 +42,15 @@ function PersonRow({ person }: { person: FeedPerson }) {
         {person.username.charAt(0).toUpperCase()}
       </div>
       <div className="min-w-0">
-        <p className="text-sm font-medium text-slate-200 truncate capitalize">
+        <p className="text-sm font-medium text-slate-200 break-words [overflow-wrap:anywhere] capitalize">
           {person.username}
           {person.isYou && (
-            <span className="ml-1.5 text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+            <span className="ml-1.5 text-xs uppercase font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
               You
             </span>
           )}
         </p>
-        <p className="text-[11px] text-slate-500 truncate">
+        <p className="text-xs text-slate-500 break-words [overflow-wrap:anywhere]">
           {chips.length ? chips.join(' | ') : 'Sharing enabled, no activity recorded yet'}
         </p>
       </div>
@@ -99,7 +99,7 @@ export default function FamilyActivityCard() {
   return (
     <div data-testid="family-activity-card" className="glass-panel p-5 rounded-2xl border border-white/5">
       <div className="flex items-center justify-between gap-3 flex-wrap mb-2">
-        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+        <div className="flex items-center gap-1.5 text-xs text-slate-400 uppercase tracking-wider font-semibold">
           <Users size={13} className="text-emerald-400" />
           Family Activity
         </div>
@@ -111,7 +111,7 @@ export default function FamilyActivityCard() {
               data-testid={`feed-window-${option.id}`}
               aria-pressed={period === option.id}
               onClick={() => setPeriod(option.id)}
-              className={`min-h-8 pointer-coarse:min-h-11 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+              className={`min-h-8 pointer-coarse:min-h-11 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
                 period === option.id
                   ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                   : 'text-slate-400 hover:text-white border border-transparent'
@@ -138,7 +138,7 @@ export default function FamilyActivityCard() {
               No one else is sharing activity yet. Family members can turn on sharing in Settings &gt; Activity sharing.
             </p>
           )}
-          <p className="text-[10px] text-slate-600 pt-2 border-t border-white/5 mt-1">
+          <p className="text-xs text-slate-600 pt-2 border-t border-white/5 mt-1">
             Opt-in only. Each person controls what they share.
           </p>
         </>

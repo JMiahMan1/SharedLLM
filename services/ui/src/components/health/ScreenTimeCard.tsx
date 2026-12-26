@@ -171,7 +171,7 @@ export default function ScreenTimeCard({ onOpen }: { onOpen?: () => void }) {
           {week.days.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-0.5" data-testid="screen-time-week-days">
               {week.days.map((d) => (
-                <span key={d.day} className="rounded-lg border border-white/5 bg-white/5 px-2.5 py-1 text-[11px] text-slate-300">
+                <span key={d.day} className="rounded-lg border border-white/5 bg-white/5 px-2.5 py-1 text-xs text-slate-300">
                   {d.day.slice(5)}: {duration(d.minutes * 60000)}
                 </span>
               ))}
@@ -201,7 +201,7 @@ export default function ScreenTimeCard({ onOpen }: { onOpen?: () => void }) {
                 maxLength={200}
                 placeholder="What is it for? (optional)"
                 aria-label="What is the extra time for?"
-                className="min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-400/50 focus:outline-none"
+                className="min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500 focus:border-emerald-400/50 focus:outline-none"
               />
               <div className="grid grid-cols-3 gap-2">
                 {ASK_OPTIONS.map((minutes) => (

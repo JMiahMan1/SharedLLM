@@ -70,11 +70,11 @@ export default function NutritionDetail() {
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="nutrition-detail-value">
           <div className="flex items-start justify-between gap-3 sm:gap-4">
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Calories today</p>
+              <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Calories today</p>
               <p className="text-4xl sm:text-5xl font-bold leading-none tabular-nums text-white mt-0.5">
                 {formatCount(totals.calories)}
               </p>
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 {progress.available
                   ? progress.over
                     ? `${formatCount(Math.max(0, Math.round(totals.calories - (target?.max ?? 0))))} kcal over the top of the range`
@@ -82,12 +82,12 @@ export default function NutritionDetail() {
                   : 'Nothing logged yet'}
               </p>
               {logged && (
-                <p className="mt-1 text-[11px] text-slate-400">
+                <p className="mt-1 text-xs text-slate-400">
                   {entriesQuery.data?.entries.length ?? 0} entr{entriesQuery.data?.entries.length === 1 ? 'y' : 'ies'} logged
                 </p>
               )}
               {target?.min != null && target?.max != null && (
-                <p className="mt-1 text-[11px] text-slate-500 sm:hidden">
+                <p className="mt-1 text-xs text-slate-500 sm:hidden">
                   Target {formatCount(target.min)}-{formatCount(target.max)} kcal
                 </p>
               )}
@@ -129,7 +129,7 @@ export default function NutritionDetail() {
         {/* Food entries list. */}
         <section className="space-y-3" data-testid="nutrition-detail-entries">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Food today</h2>
+            <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Food today</h2>
             <Link
               to="/fitness?tab=nutrition"
               className="glass-button inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold"
@@ -154,10 +154,10 @@ export default function NutritionDetail() {
                   className="flex items-start justify-between gap-3 px-3 py-2 rounded-xl border border-white/5 bg-white/[0.02]"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-white truncate" title={entry.name}>
+                    <p className="text-sm font-medium text-white break-words [overflow-wrap:anywhere]" title={entry.name}>
                       {entry.name}
                     </p>
-                    <p className="text-[10px] text-slate-500 truncate" title={`${entry.meal} - ${entry.servings} serving(s)`}>
+                    <p className="text-xs text-slate-500 break-words [overflow-wrap:anywhere]" title={`${entry.meal} - ${entry.servings} serving(s)`}>
                       {entry.meal.charAt(0).toUpperCase() + entry.meal.slice(1)} - {entry.servings} serving(s)
                     </p>
                   </div>
@@ -190,13 +190,13 @@ function MacroCard({
   const pct = target != null && target > 0 ? Math.min(100, Math.round((Math.max(0, value) / target) * 100)) : null;
   return (
     <div className="glass-panel rounded-2xl border border-white/5 p-3 sm:p-4">
-      <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">{label}</p>
+      <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">{label}</p>
       <p className="text-2xl font-bold text-white mt-0.5 tabular-nums">
         {formatCount(value)}{unit}
       </p>
       {pct != null ? (
         <>
-          <p className="mt-1 text-[10px] text-slate-500">{pct}% of target</p>
+          <p className="mt-1 text-xs text-slate-500">{pct}% of target</p>
           <div className="mt-1 w-full h-2 bg-white/10 rounded-full overflow-hidden">
             <div className={`h-full ${accent}`} style={{ width: `${pct}%` }} />
           </div>

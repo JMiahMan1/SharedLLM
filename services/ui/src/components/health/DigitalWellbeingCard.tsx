@@ -43,7 +43,7 @@ export default function DigitalWellbeingCard() {
     <section className="glass-panel rounded-2xl p-4 sm:p-5" data-testid="digital-wellbeing-card">
       <div className="flex items-center gap-2 min-w-0">
         <Smartphone size={16} className="text-sky-300 shrink-0" />
-        <h3 className="text-sm font-semibold text-white truncate">Screen use</h3>
+        <h3 className="text-sm font-semibold text-white break-words [overflow-wrap:anywhere]">Screen use</h3>
       </div>
 
       {isLoading ? (
@@ -70,7 +70,7 @@ export default function DigitalWellbeingCard() {
             <ul className="space-y-1.5" aria-label="Top apps today">
               {topApps.map((app) => (
                 <li key={app.package} className="flex items-center justify-between gap-2 text-xs">
-                  <span className="truncate text-slate-200">{appName(app.package)}</span>
+                  <span className="break-words [overflow-wrap:anywhere] text-slate-200">{appName(app.package)}</span>
                   <span className="shrink-0 text-slate-400">{duration(app.millis)}</span>
                 </li>
               ))}
@@ -93,7 +93,7 @@ export default function DigitalWellbeingCard() {
                   which day it was. The exact minutes stay in the tooltip. */}
               <div className="mt-1 flex gap-1" aria-hidden>
                 {week.map((d) => (
-                  <span key={d.day} className="flex-1 text-center text-[9px] uppercase text-slate-500">
+                  <span key={d.day} className="flex-1 text-center text-xs uppercase text-slate-500">
                     {weekdayInitial(d.day)}
                   </span>
                 ))}

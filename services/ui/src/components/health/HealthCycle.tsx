@@ -105,7 +105,7 @@ function LogEditor({
   return (
     <div className="mt-3 space-y-3">
       <div>
-        <p className="text-[10px] uppercase tracking-wider text-slate-500">How does today feel?</p>
+        <p className="text-xs uppercase tracking-wider text-slate-500">How does today feel?</p>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {SYMPTOM_OPTIONS.map(([value, label]) => {
             const active = symptoms.includes(value);
@@ -119,7 +119,7 @@ function LogEditor({
                     active ? current.filter((item) => item !== value) : [...current, value],
                   )
                 }
-                className={`rounded-full border px-2.5 py-1 text-[10px] font-medium transition-colors pointer-coarse:py-1.5 ${
+                className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors pointer-coarse:py-1.5 ${
                   active
                     ? 'border-purple-500/40 bg-purple-500/20 text-purple-200'
                     : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
@@ -132,12 +132,12 @@ function LogEditor({
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <label className="text-[10px] text-slate-500">
+        <label className="text-xs text-slate-500">
           Mood
           <select
             value={mood}
             onChange={(event) => setMood(event.target.value)}
-            className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10"
+            className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
           >
             <option value="">-</option>
             {[1, 2, 3, 4, 5].map((value) => (
@@ -147,12 +147,12 @@ function LogEditor({
             ))}
           </select>
         </label>
-        <label className="text-[10px] text-slate-500">
+        <label className="text-xs text-slate-500">
           Energy
           <select
             value={energy}
             onChange={(event) => setEnergy(event.target.value)}
-            className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10"
+            className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
           >
             <option value="">-</option>
             {[1, 2, 3, 4, 5].map((value) => (
@@ -162,7 +162,7 @@ function LogEditor({
             ))}
           </select>
         </label>
-        <label className="text-[10px] text-slate-500">
+        <label className="text-xs text-slate-500">
           Temp °C
           <input
             type="number"
@@ -171,15 +171,15 @@ function LogEditor({
             value={bbt}
             onChange={(event) => setBbt(event.target.value)}
             placeholder="optional"
-            className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10"
+            className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
           />
         </label>
-        <label className="text-[10px] text-slate-500">
+        <label className="text-xs text-slate-500">
           Ovulation test
           <select
             value={ovulation}
             onChange={(event) => setOvulation(event.target.value)}
-            className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10"
+            className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
           >
             <option value="">-</option>
             <option value="negative">Negative</option>
@@ -188,14 +188,14 @@ function LogEditor({
           </select>
         </label>
       </div>
-      <label className="block text-[10px] text-slate-500">
+      <label className="block text-xs text-slate-500">
         Note
         <input
           value={note}
           onChange={(event) => setNote(event.target.value)}
           maxLength={500}
           placeholder="Anything worth remembering"
-          className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10"
+          className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
         />
       </label>
       <div className="flex items-center gap-2">
@@ -331,7 +331,7 @@ export default function HealthCycle() {
   if (cycleQuery.isError && !cycleQuery.data) {
     return (
       <section className="glass-panel rounded-2xl border border-amber-500/30 p-4">
-        <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
           <Droplets size={13} className="text-rose-300" />
           Cycle tracking
         </h3>
@@ -353,7 +353,7 @@ export default function HealthCycle() {
   if (!data.enabled) {
     return (
       <section className="glass-panel rounded-2xl border border-white/5 p-4" aria-labelledby="cycle-heading">
-        <h3 id="cycle-heading" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <h3 id="cycle-heading" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
           <Droplets size={13} className="text-rose-300" />
           Cycle tracking
         </h3>
@@ -362,7 +362,7 @@ export default function HealthCycle() {
           next period. This is a calendar estimate.
         </p>
         {data.is_minor && (
-          <p className="mt-1.5 text-[11px] text-slate-500">
+          <p className="mt-1.5 text-xs text-slate-500">
             Nothing is shared unless you choose it. As a teen you can share with one mother or
             trusted adult after you set them below.
           </p>
@@ -387,11 +387,11 @@ export default function HealthCycle() {
     <section className="glass-panel space-y-4 rounded-2xl border border-white/5 p-4" aria-labelledby="cycle-heading">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 id="cycle-heading" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <h3 id="cycle-heading" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
             <Droplets size={13} className="text-rose-300" />
             Cycle tracking
           </h3>
-          <p className="mt-1 flex items-center gap-1 text-[10px] text-slate-500">
+          <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
             <Lock size={10} /> Private. Only you, plus anyone you explicitly share with.
           </p>
         </div>
@@ -399,7 +399,7 @@ export default function HealthCycle() {
           type="button"
           onClick={() => settings.mutate({ enabled: false })}
           disabled={settings.isPending}
-          className="rounded-lg px-2 py-1 text-[10px] text-slate-500 hover:text-red-300 disabled:opacity-50"
+          className="rounded-lg px-2 py-1 text-xs text-slate-500 hover:text-red-300 disabled:opacity-50"
         >
           Turn off
         </button>
@@ -416,13 +416,13 @@ export default function HealthCycle() {
             )}
             {nextLabel && <p className="text-xs text-slate-400">Next period {nextLabel}</p>}
           </div>
-          <p className="mt-1.5 text-[11px] text-slate-400">{summary.detail}</p>
+          <p className="mt-1.5 text-xs text-slate-400">{summary.detail}</p>
           {summary.irregular && (
-            <p className="mt-1 text-[10px] text-amber-300/90">
+            <p className="mt-1 text-xs text-amber-300/90">
               Your logged cycles vary widely; treat dates as a loose estimate.
             </p>
           )}
-          <p className="mt-2 text-[10px] text-slate-500">
+          <p className="mt-2 text-xs text-slate-500">
             {summary.disclaimer}
             {summary.confidence !== 'high' && ' More logged periods sharpen the estimate.'}
           </p>
@@ -435,21 +435,21 @@ export default function HealthCycle() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-          <h4 className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
+          <h4 className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
             <CalendarDays size={13} className="text-rose-300" /> Log a period
           </h4>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <label className="text-[10px] text-slate-500">
+            <label className="text-xs text-slate-500">
               Start
               <input
                 type="date"
                 value={startDay}
                 max={today}
                 onChange={(event) => setStartDay(event.target.value)}
-                className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10"
+                className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
               />
             </label>
-            <label className="text-[10px] text-slate-500">
+            <label className="text-xs text-slate-500">
               End (optional)
               <input
                 type="date"
@@ -457,17 +457,17 @@ export default function HealthCycle() {
                 min={startDay}
                 max={today}
                 onChange={(event) => setEndDay(event.target.value)}
-                className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10"
+                className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
               />
             </label>
           </div>
           <div className="mt-2 flex items-end gap-2">
-            <label className="flex-1 text-[10px] text-slate-500">
+            <label className="flex-1 text-xs text-slate-500">
               Flow
               <select
                 value={flow}
                 onChange={(event) => setFlow(event.target.value as CycleFlow)}
-                className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10"
+                className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
               >
                 {FLOW_OPTIONS.map(([value, label]) => (
                   <option key={value} value={value}>
@@ -492,7 +492,7 @@ export default function HealthCycle() {
             maxLength={200}
             aria-label="Period note"
             placeholder="Note (optional)"
-            className="glass-input mt-2 h-9 w-full px-2 text-xs pointer-coarse:h-10"
+            className="glass-input mt-2 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
           />
 
           {data.periods.length > 0 && (
@@ -500,7 +500,7 @@ export default function HealthCycle() {
               {data.periods.slice(0, 12).map((period) => (
                 <li
                   key={period.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-white/5 bg-white/[0.02] px-2 py-1.5 text-[11px] text-slate-300"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-white/5 bg-white/[0.02] px-2 py-1.5 text-xs text-slate-300"
                 >
                   <span>
                     {formatDayLabel(period.start_day)}
@@ -524,14 +524,14 @@ export default function HealthCycle() {
 
         <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-[11px] font-semibold text-slate-300">Daily symptoms</h4>
+            <h4 className="text-xs font-semibold text-slate-300">Daily symptoms</h4>
             <input
               type="date"
               value={selectedDay}
               max={today}
               aria-label="Symptom date"
               onChange={(event) => setSelectedDay(event.target.value)}
-              className="glass-input h-8 px-2 text-[11px] pointer-coarse:h-9"
+              className="glass-input min-h-11 px-2 text-base pointer-coarse:min-h-11"
             />
           </div>
           <LogEditor
@@ -545,13 +545,13 @@ export default function HealthCycle() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-          <h4 className="text-[11px] font-semibold text-slate-300">Cycle settings</h4>
-          <p className="mt-1 text-[10px] text-slate-500">
+          <h4 className="text-xs font-semibold text-slate-300">Cycle settings</h4>
+          <p className="mt-1 text-xs text-slate-500">
             Optional. Without these the estimate learns from your logged periods in 15-90 day
             range.
           </p>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <label className="text-[10px] text-slate-500">
+            <label className="text-xs text-slate-500">
               Average cycle (days)
               <input
                 type="number"
@@ -560,10 +560,10 @@ export default function HealthCycle() {
                 value={avgCycle || (data.average_cycle_length ? String(data.average_cycle_length) : '')}
                 onChange={(event) => setAvgCycle(event.target.value)}
                 placeholder="learned"
-                className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10"
+                className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
               />
             </label>
-            <label className="text-[10px] text-slate-500">
+            <label className="text-xs text-slate-500">
               Average period (days)
               <input
                 type="number"
@@ -572,7 +572,7 @@ export default function HealthCycle() {
                 value={avgPeriod || (data.average_period_length ? String(data.average_period_length) : '')}
                 onChange={(event) => setAvgPeriod(event.target.value)}
                 placeholder="learned"
-                className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10"
+                className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
               />
             </label>
           </div>
@@ -592,7 +592,7 @@ export default function HealthCycle() {
 
           {data.is_minor && (
             <div className="mt-3 border-t border-white/5 pt-3">
-              <p className="text-[10px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 Mother / trusted adult. Only this person can see your cycle data if you share it.
               </p>
               <div className="mt-1.5 flex items-end gap-2">
@@ -600,7 +600,7 @@ export default function HealthCycle() {
                   value={guardian || data.guardian_username || ''}
                   onChange={(event) => setGuardian(event.target.value)}
                   aria-label="Mother or trusted adult"
-                  className="glass-input h-9 min-w-32 flex-1 px-2 text-xs capitalize pointer-coarse:h-10"
+                  className="glass-input min-h-11 min-w-32 flex-1 px-2 text-base capitalize pointer-coarse:min-h-11"
                 >
                   <option value="">Choose...</option>
                   {(familyQuery.data ?? []).map((member) => (
@@ -623,10 +623,10 @@ export default function HealthCycle() {
         </div>
 
         <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-          <h4 className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
+          <h4 className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
             <Share2 size={13} className="text-sky-300" /> Cycle sharing
           </h4>
-          <p className="mt-1 text-[10px] text-slate-500">
+          <p className="mt-1 text-xs text-slate-500">
             Off by default. A shared person sees only the current phase and next-period estimate,
             never symptoms, flow or notes.
           </p>
@@ -635,7 +635,7 @@ export default function HealthCycle() {
               {cycleShares.map((entry) => (
                 <span
                   key={entry.viewer}
-                  className="flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-[10px] capitalize text-slate-300"
+                  className="flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-xs capitalize text-slate-300"
                 >
                   {entry.viewer}
                   <button
@@ -652,11 +652,11 @@ export default function HealthCycle() {
           )}
           {data.is_minor ? (
             data.guardian_username ? (
-              <p className="mt-2 text-[11px] text-slate-400">
+              <p className="mt-2 text-xs text-slate-400">
                 You can share with {data.guardian_username} once you save them above.
               </p>
             ) : (
-              <p className="mt-2 text-[11px] text-amber-300/90">
+              <p className="mt-2 text-xs text-amber-300/90">
                 Choose a mother or trusted adult above to enable sharing.
               </p>
             )
@@ -666,7 +666,7 @@ export default function HealthCycle() {
                 value={shareViewer}
                 onChange={(event) => setShareViewer(event.target.value)}
                 aria-label="Share cycle with"
-                className="glass-input h-9 min-w-32 flex-1 px-2 text-xs capitalize pointer-coarse:h-10"
+                className="glass-input min-h-11 min-w-32 flex-1 px-2 text-base capitalize pointer-coarse:min-h-11"
               >
                 <option value="">Choose a person...</option>
                 {(familyQuery.data ?? []).map((member) => (

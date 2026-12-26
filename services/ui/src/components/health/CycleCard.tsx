@@ -44,11 +44,11 @@ export default function CycleCard({ onOpen }: Props) {
     >
       <p className="text-xs leading-relaxed text-slate-400">{summary.detail}</p>
       {summary.irregular && (
-        <p className="text-[10px] text-amber-300/90">
+        <p className="text-xs text-amber-300/90">
           Your logged cycles vary widely; treat dates as a loose estimate.
         </p>
       )}
-      <p className="flex items-center gap-1 text-[10px] text-slate-500">
+      <p className="flex items-center gap-1 text-xs text-slate-500">
         <Lock size={10} /> Private. Only you, plus anyone you explicitly share with.
       </p>
       {onOpen && (

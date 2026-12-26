@@ -69,7 +69,7 @@ export default function FastingDetail() {
       <div className="space-y-4 sm:space-y-5">
         {!allowed && (
           <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5 text-center" data-testid="fasting-detail-not-allowed">
-            <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Fasting not available</p>
+            <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Fasting not available</p>
             <p className="text-sm text-slate-300 mt-0.5">
               Fasting is only available for adult profiles.
             </p>
@@ -82,14 +82,14 @@ export default function FastingDetail() {
             <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="fasting-detail-value">
               <div className="flex items-start justify-between gap-3 sm:gap-4">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+                  <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold">
                     {active ? 'Fast in progress' : 'No fast running'}
                   </p>
                   <p className="text-4xl sm:text-5xl font-bold leading-none tabular-nums text-white mt-0.5">
                     {active ? formatMinutes(active.elapsed_minutes) : '-'}
                   </p>
                   {active && (
-                    <p className="mt-1 text-[11px] text-slate-500">
+                    <p className="mt-1 text-xs text-slate-500">
                       {active.target_hours != null
                         ? formatCount(active.percent ?? 0) + '% to ' + formatCount(active.target_hours) + 'h'
                         : formatCount(active.remaining_minutes ?? 0) + ' minutes remaining'}
@@ -118,7 +118,7 @@ export default function FastingDetail() {
                 ranges={['W']}
                 initialRange="W"
               />
-              <p className="mt-2 text-[10px] text-slate-500">
+              <p className="mt-2 text-xs text-slate-500">
                 The last seven days of fasts. A running fast counts as today so far.
               </p>
             </section>
@@ -127,7 +127,7 @@ export default function FastingDetail() {
               <>
                 <section className="space-y-3" data-testid="fasting-detail-controls">
                   <div className="flex items-center justify-between gap-3">
-                    <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Manage fast</h2>
+                    <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Manage fast</h2>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -149,7 +149,7 @@ export default function FastingDetail() {
                         aria-label="How many hours ago the fast started"
                         placeholder="hours ago"
                         disabled={adjustMutation.isPending}
-                        className="glass-input px-3 py-2 text-sm w-32 h-9 pointer-coarse:h-11 disabled:opacity-50"
+                        className="glass-input px-3 py-2 text-base w-44 min-h-11 pointer-coarse:min-h-11 disabled:opacity-50"
                       />
                       <button
                         type="button"
@@ -163,7 +163,7 @@ export default function FastingDetail() {
                     </div>
                   </div>
                   {adjustMutation.isPending && (
-                    <p className="text-[11px] text-slate-500 mt-1" role="status">
+                    <p className="text-xs text-slate-500 mt-1" role="status">
                       Adjusting fast...
                     </p>
                   )}
@@ -172,7 +172,7 @@ export default function FastingDetail() {
             ) : (
               <section className="space-y-3" data-testid="fasting-detail-controls">
                 <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Start a fast</h2>
+                  <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Start a fast</h2>
                 </div>
                 <div className="flex flex-wrap gap-2" data-testid="fasting-presets">
                   {presets.map((hours) => (
@@ -197,7 +197,7 @@ export default function FastingDetail() {
                       aria-label="Custom fast target in hours"
                       placeholder="hours"
                       disabled={startMutation.isPending}
-                      className="glass-input px-3 py-2 text-sm w-32 h-9 pointer-coarse:h-11 disabled:opacity-50"
+                      className="glass-input px-3 py-2 text-base w-44 min-h-11 pointer-coarse:min-h-11 disabled:opacity-50"
                     />
                     <button
                       type="button"
@@ -211,7 +211,7 @@ export default function FastingDetail() {
                   </div>
                 </div>
                 {startMutation.isPending && (
-                  <p className="text-[11px] text-slate-500 mt-1" role="status">
+                  <p className="text-xs text-slate-500 mt-1" role="status">
                     Starting fast...
                   </p>
                 )}
@@ -221,7 +221,7 @@ export default function FastingDetail() {
             {/* Recent fasts. */}
             <section className="space-y-3" data-testid="fasting-detail-recent">
               <div className="flex items-center justify-between gap-3">
-                <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Recent fasts</h2>
+                <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Recent fasts</h2>
               </div>
               {recent.length === 0 ? (
                 <p data-testid="fasting-detail-no-recent" className="text-xs text-slate-500">
@@ -236,10 +236,10 @@ export default function FastingDetail() {
                       className="flex items-start justify-between gap-3 px-3 py-2 rounded-xl border border-white/5 bg-white/[0.02]"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-white truncate" title={fast.kind_name ?? fast.kind ?? 'Fast'}>
+                        <p className="text-sm font-medium text-white break-words [overflow-wrap:anywhere]" title={fast.kind_name ?? fast.kind ?? 'Fast'}>
                           {fast.kind_name ?? fast.kind ?? 'Fast'}
                         </p>
-                        <p className="text-[10px] text-slate-500 truncate">
+                        <p className="text-xs text-slate-500 break-words [overflow-wrap:anywhere]">
                           Started {fast.started_at.slice(0, 16)}
                         </p>
                       </div>

@@ -50,22 +50,22 @@ export default function PlanWorkoutForm() {
         <CalendarPlus size={12} className="text-sky-300" /> Plan a workout
       </p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <select value={kind} onChange={(event) => setKind(event.target.value as WorkoutKind)} aria-label="Workout" className="glass-input min-h-11 px-2 text-base sm:text-sm">
+        <select value={kind} onChange={(event) => setKind(event.target.value as WorkoutKind)} aria-label="Workout" className="glass-input min-h-11 px-2 text-base">
           {WORKOUT_KINDS.map((entry) => (
             <option key={entry.id} value={entry.id}>
               {entry.label}
             </option>
           ))}
         </select>
-        <select value={minutes} onChange={(event) => setMinutes(Number(event.target.value))} aria-label="Minutes" className="glass-input min-h-11 px-2 text-base sm:text-sm">
+        <select value={minutes} onChange={(event) => setMinutes(Number(event.target.value))} aria-label="Minutes" className="glass-input min-h-11 px-2 text-base">
           {[10, 15, 20, 30, 45, 60, 90].map((value) => (
             <option key={value} value={value}>
               {value} min
             </option>
           ))}
         </select>
-        <input type="date" value={day} min={localDay()} onChange={(event) => setDay(event.target.value)} aria-label="Workout day" className="glass-input min-h-11 px-2 text-base sm:text-sm" />
-        <input type="time" value={clock} onChange={(event) => setClock(event.target.value)} aria-label="Workout time" className="glass-input min-h-11 px-2 text-base sm:text-sm" />
+        <input type="date" value={day} min={localDay()} onChange={(event) => setDay(event.target.value)} aria-label="Workout day" className="glass-input min-h-11 px-2 text-base" />
+        <input type="time" value={clock} onChange={(event) => setClock(event.target.value)} aria-label="Workout time" className="glass-input min-h-11 px-2 text-base" />
       </div>
       <button type="submit" disabled={add.isPending} className="glass-button flex min-h-11 w-full items-center justify-center gap-2 text-xs font-semibold disabled:opacity-50">
         {add.isPending ? <Loader2 size={13} className="animate-spin" /> : <CalendarPlus size={13} />}

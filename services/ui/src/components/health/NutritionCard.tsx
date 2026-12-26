@@ -80,7 +80,7 @@ export default function NutritionCard({ onOpen }: Props) {
               { key: 'fat', label: 'Fat', value: nutrition.totals.fat_g },
             ].map((macro) => (
               <div key={macro.key} className="rounded-lg border border-white/5 bg-white/[0.03] p-2">
-                <dt className="text-[10px] text-slate-500">{macro.label}</dt>
+                <dt className="text-xs text-slate-500">{macro.label}</dt>
                 <dd className="text-sm font-semibold tabular-nums text-white">{Math.round(macro.value)}g</dd>
               </div>
             ))}

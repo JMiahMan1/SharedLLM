@@ -25,7 +25,7 @@ export default function CheckinScaleRow({
             aria-pressed={value === score}
             aria-label={`${label}: ${words[score] ?? CHECKIN_WORDS[score]}`}
             onClick={() => onChange(score)}
-            className={`h-9 min-w-9 rounded-lg border px-1 text-[11px] font-semibold transition-colors pointer-coarse:h-11 pointer-coarse:min-w-11 ${
+            className={`min-h-11 min-w-11 rounded-lg border px-1 text-xs font-semibold transition-colors ${
               value === score
                 ? 'border-purple-500/40 bg-purple-500/20 text-purple-200'
                 : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'

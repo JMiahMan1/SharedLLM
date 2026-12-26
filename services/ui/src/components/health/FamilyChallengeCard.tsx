@@ -99,7 +99,7 @@ export default function FamilyChallengeCard({ onOpen }: { onOpen?: () => void })
                 <p className="text-sm font-semibold text-slate-100">
                   {challenge.title}: {challenge.target_days} {challenge.unit}
                 </p>
-                <p className="text-[11px] text-slate-500">{challenge.detail}</p>
+                <p className="text-xs text-slate-500">{challenge.detail}</p>
               </div>
               {challenge.leaderboard.length === 0 ? (
                 <p className="text-xs text-slate-400">Nobody has joined yet.</p>
@@ -159,20 +159,20 @@ export default function FamilyChallengeCard({ onOpen }: { onOpen?: () => void })
                 )}
               </div>
               {!challenge.joined && (
-                <p className="text-[11px] text-slate-500">Joining shows the family how many {challenge.unit} counted for you.</p>
+                <p className="text-xs text-slate-500">Joining shows the family how many {challenge.unit} counted for you.</p>
               )}
             </div>
           ))}
 
           {data.can_create && open.length > 0 && (
             <div className="space-y-2 border-t border-white/5 pt-3" data-testid="family-challenge-create">
-              <p className="text-[11px] uppercase tracking-wider text-slate-500">Start a challenge this week</p>
+              <p className="text-xs uppercase tracking-wider text-slate-500">Start a challenge this week</p>
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={chosenKind}
                   onChange={(event) => setKind(event.target.value as HealthChallengeKind)}
                   aria-label="Challenge"
-                  className="glass-input min-h-11 min-w-0 flex-1 px-2 text-base sm:text-sm"
+                  className="glass-input min-h-11 min-w-0 flex-1 px-2 text-base"
                 >
                   {open.map((option) => (
                     <option key={option.kind} value={option.kind}>
@@ -184,7 +184,7 @@ export default function FamilyChallengeCard({ onOpen }: { onOpen?: () => void })
                   value={target}
                   onChange={(event) => setTarget(Number(event.target.value))}
                   aria-label="Days to aim for"
-                  className="glass-input min-h-11 w-24 px-2 text-base sm:text-sm"
+                  className="glass-input min-h-11 w-24 px-2 text-base"
                 >
                   {TARGETS.map((value) => (
                     <option key={value} value={value}>
@@ -203,7 +203,7 @@ export default function FamilyChallengeCard({ onOpen }: { onOpen?: () => void })
                   Start
                 </button>
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 {open.find((option) => option.kind === chosenKind)?.detail}
               </p>
             </div>

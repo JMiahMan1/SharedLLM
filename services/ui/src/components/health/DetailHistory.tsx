@@ -107,8 +107,8 @@ export default function DetailHistory({
     <section className="space-y-3 sm:space-y-4" data-testid={`${testId}-history`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">History</h2>
-          <p className="mt-0.5 text-[10px] capitalize text-slate-500">{periodLabel}</p>
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">History</h2>
+          <p className="mt-0.5 text-xs capitalize text-slate-500">{periodLabel}</p>
         </div>
         <StepRangeSelector value={range} onChange={setRange} narrow only={ranges} />
       </div>
@@ -127,7 +127,7 @@ export default function DetailHistory({
         <div className="space-y-3">
           <div className="grid grid-cols-3 gap-1.5 sm:gap-3" data-testid={`${testId}-history-stats`}>
             <div className="min-w-0 rounded-xl border border-white/5 bg-white/[0.02] px-2 py-2 sm:px-3">
-              <p className="text-[9px] uppercase tracking-wider text-slate-500">Total</p>
+              <p className="text-xs uppercase tracking-wider text-slate-500">Total</p>
               <p
                 data-testid={`${testId}-history-total`}
                 className="mt-0.5 text-sm font-bold tabular-nums text-white sm:text-lg"
@@ -136,7 +136,7 @@ export default function DetailHistory({
               </p>
             </div>
             <div className="min-w-0 rounded-xl border border-white/5 bg-white/[0.02] px-2 py-2 sm:px-3">
-              <p className="text-[9px] uppercase tracking-wider text-slate-500">
+              <p className="text-xs uppercase tracking-wider text-slate-500">
                 {range === 'D' ? 'Busiest hour' : `Average ${unitNoun}`}
               </p>
               <p
@@ -151,18 +151,18 @@ export default function DetailHistory({
               </p>
             </div>
             <div className="min-w-0 rounded-xl border border-white/5 bg-white/[0.02] px-2 py-2 sm:px-3">
-              <p className="text-[9px] uppercase tracking-wider text-slate-500">
+              <p className="text-xs uppercase tracking-wider text-slate-500">
                 {range === 'D' ? 'Peak' : `Best ${unitNoun}`}
               </p>
               <p
                 data-testid={`${testId}-history-best`}
-                className="mt-0.5 truncate text-sm font-bold tabular-nums text-white sm:text-lg"
+                className="mt-0.5 break-words [overflow-wrap:anywhere] text-sm font-bold tabular-nums text-white sm:text-lg"
                 title={stats.best?.label}
               >
                 {stats.best ? formatValue(stats.best.value) : '-'}
               </p>
               {stats.best && (
-                <p className="truncate text-[9px] text-slate-500" title={stats.best.label}>
+                <p className="break-words [overflow-wrap:anywhere] text-xs text-slate-500" title={stats.best.label}>
                   {stats.best.label}
                 </p>
               )}
@@ -180,7 +180,7 @@ export default function DetailHistory({
           {insight && (
             <p
               data-testid={`${testId}-history-insight`}
-              className="rounded-lg border border-purple-500/20 bg-purple-500/10 px-3 py-2 text-[11px] font-medium text-purple-100"
+              className="rounded-lg border border-purple-500/20 bg-purple-500/10 px-3 py-2 text-xs font-medium text-purple-100"
             >
               {insight}
             </p>
