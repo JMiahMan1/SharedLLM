@@ -119,6 +119,7 @@ from services.identity.models import (
     UserRole,
     UserThemeSetting,
     UserWeatherSetting,
+    UserWritingVoice,
     UserWidget,
     UserWorkspaceSession,
     VoiceCandidate,
@@ -14208,3 +14209,94 @@ def internal_mail_account_resolve(
         "dav_url": row.dav_url or "",
         "use_global_settings": False,
     }
+
+# --- Writing voice (per-person style profile) ---------------------------------
+
+WRITING_VOICE_MAX = 800
+
+
+def _writing_voice_refused(user: User) -> None:
+    """Shared household or default logins have no personal writing voice."""
+    if household_account.is_household(user) or _is_system_default_user(user):
+        raise HTTPException(status_code=403, detail="This feature is not available for this account")
+
+
+def _writing_voice_row(session: Session, username: str) -> UserWritingVoice | None:
+    return session.exec(select(UserWritingVoice).where(UserWritingVoice.username == username)).first()
+
+
+@app.get("/api/writing-voice")
+def get_writing_voice(session: Session = Depends(get_session), user: User = Depends(require_api_key)):
+    _require_active_account(user)
+    _writing_voice_refused(user)
+    row = _writing_voice_row(session, user.username)
+    if row is None:
+        return {"enabled": False, "description": ""}
+    return {"enabled": bool(row.enabled), "description": row.description or ""}
+
+
+@app.put("/api/writing-voice")
+def put_writing_voice(
+    body: dict[str, Any],
+    session: Session = Depends(get_session),
+    user: User = Depends(require_api_key),
+):
+    _require_active_account(user)
+    _writing_voice_refused(user)
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    enabled = body.get("enabled")
+    description = body.get("description")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=422, detail="enabled must be true or false")
+    if not isinstance(description, str):
+        raise HTTPException(status_code=422, detail="description must be text")
+    description = description.strip()
+    if len(description) > WRITING_VOICE_MAX:
+        raise HTTPException(status_code=422, detail=f"The description is too long (max {WRITING_VOICE_MAX} characters)")
+    row = _writing_voice_row(session, user.username)
+    if row is None:
+        row = UserWritingVoice(username=user.username, enabled=enabled, description=description)
+        session.add(row)
+    else:
+        row.enabled = enabled
+        row.description = description
+        session.add(row)
+    session.commit()
+    return {"enabled": bool(row.enabled), "description": row.description or ""}
+
+
+@app.delete("/api/writing-voice")
+def delete_writing_voice(session: Session = Depends(get_session), user: User = Depends(require_api_key)):
+    _require_active_account(user)
+    _writing_voice_refused(user)
+    row = _writing_voice_row(session, user.username)
+    if row is not None:
+        session.delete(row)
+        session.commit()
+    return {"ok": True}
+
+
+@app.get("/api/internal/writing-voice")
+def internal_get_writing_voice(
+    username: str,
+    session: Session = Depends(get_session),
+    _: None = Depends(require_internal),
+):
+    """Internal: the caller's writing voice for local writing help (no secrets, no other user)."""
+    name = (username or "").strip().lower()
+    if not name:
+        raise HTTPException(status_code=400, detail="username is required")
+    user = session.exec(select(User).where(User.username == name)).first()
+    if not user:
+        return {"enabled": False, "description": ""}
+    # The household/default account has no personal voice.
+    if household_account.is_household(user) or _is_system_default_user(user):
+        return {"enabled": False, "description": ""}
+    row = _writing_voice_row(session, name)
+    if row is None or not row.enabled:
+        return {"enabled": False, "description": row.description if row else ""}
+    desc = (row.description or "").strip()
+    if not desc:
+        return {"enabled": False, "description": ""}
+    return {"enabled": True, "description": desc[:WRITING_VOICE_MAX]}
