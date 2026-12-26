@@ -667,13 +667,6 @@ async def _abs_user_update(creds: Any, user_id: str, *, is_active: bool | None =
     return ((body.get("detail") or {}).get("user") or {})
 
 
-def _account_row(entry: dict, owners: dict[str, dict]) -> dict:
-    """One account row for the admin answer (never includes token/secret)."""
-    row = _account_view(entry, owners)
-    row["type"] = entry.get("type")
-    return row
-
-
 async def _find_account_by_id(creds: Any, account_id: str) -> dict | None:
     """Resolve one account by its id from the server (the real subject)."""
     wanted = str(account_id or "").strip()
