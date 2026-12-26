@@ -2,6 +2,7 @@ import { test, expect as baseExpect, type Page, type TestInfo } from '@playwrigh
 import { mockHome } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
+import { mockFamilyPages } from '../fixtures/familyPagesMocks';
 import { findCutText, enlargeText } from '../fixtures/cutText';
 import { expectNoHorizontalOverflow } from '../fixtures/layoutChecks';
 import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
@@ -117,4 +118,80 @@ test.describe('Health labels are readable', () => {
       done(run);
     }
   });
+
+  for (const zoom of [1, 1.3]) {
+    test(`no text is cut off or tiny on family member Apps controls at ${zoom * 100}% text`, async ({ page }, info) => {
+      const { width, height } = page.viewportSize()!;
+      const tall = height < 1200;
+      await quietHotReload(page);
+      const mocks = await mockHome(page, 'admin');
+      await mockHealth(page);
+      await mockBible(page);
+      await mockFamilyPages(page);
+      // Member-page endpoints not covered by familyPagesMocks.
+      await page.route('**/api/guardian/screen-time/status/*', (route) =>
+        route.fulfill({
+          json: {
+            status: 'SUCCESS',
+            can_manage: true,
+            technical: false,
+            comms: true,
+            username: 'jordan',
+            rules: {
+              daily_limit_min: 120,
+              bedtime_start: '21:00',
+              bedtime_end: '07:00',
+              school_start: '08:00',
+              school_end: '15:00',
+              blocked_apps: [],
+              app_limits: { 'com.example.longappnameforwrapping': 30 },
+              always_allowed: [],
+              install_approval: true,
+              permission_gating: [],
+              earn: { steps_every: 1000, steps_min: 5 },
+            },
+            paused: false,
+            used_min: 12,
+            limit_min: 120,
+            remaining_min: 108,
+            banked_min: 0,
+            earned_min: 0,
+            reason: 'ok',
+            apps: [],
+          },
+        }),
+      );
+      await page.route('**/api/usage/*', (route) =>
+        route.fulfill({
+          json: {
+            status: 'SUCCESS',
+            days: [
+              {
+                day: '2026-12-26',
+                apps: [
+                  { package: 'com.example.longappnameforwrapping', millis: 1800000 },
+                  { package: 'com.example.anotherlongapplicationpackagename', millis: 600000 },
+                ],
+              },
+            ],
+          },
+        }),
+      );
+      await page.route('**/api/screen-time/requests*', (route) => route.fulfill({ json: { requests: [] } }));
+      await page.route('**/api/guard/requests*', (route) => route.fulfill({ json: { requests: [] } }));
+
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      page.on('console', (m) => {
+        if (m.type() === 'error' && /React UI error|Uncaught|is not a function|Cannot read prop/.test(m.text())) errors.push(m.text().slice(0, 400));
+      });
+      await page.goto('/family/member/jordan?section=apps');
+      await expect(page.locator('[data-testid="app-controls"]').first()).toBeVisible().catch((e: Error) => {
+        throw new Error(`${e.message}\npage errors: ${errors.join(' | ')}\nunmocked: ${mocks.unmocked.join(', ')}`);
+      });
+      const run: Run = { mocks, errors, found: [] };
+      await look(page, run, `family member apps ${width}px ${zoom * 100}%`, zoom, tall, info);
+      done(run);
+    });
+  }
 });

@@ -231,7 +231,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
           type="button"
           onClick={() => setDay(shiftDay(day, -1))}
           aria-label="Previous day"
-          className="glass-button flex h-10 w-10 items-center justify-center px-0 pointer-coarse:h-11 pointer-coarse:w-11"
+          className="glass-button flex min-h-11 min-w-11 items-center justify-center px-0"
         >
           <ChevronLeft size={16} />
         </button>
@@ -249,7 +249,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
           type="button"
           onClick={() => setDay(shiftDay(day, 1))}
           aria-label="Next day"
-          className="glass-button flex h-10 w-10 items-center justify-center px-0 pointer-coarse:h-11 pointer-coarse:w-11"
+          className="glass-button flex min-h-11 min-w-11 items-center justify-center px-0"
         >
           <ChevronRight size={16} />
         </button>
@@ -321,7 +321,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
             <button
               type="button"
               onClick={() => void nutritionQuery.refetch()}
-              className="glass-button inline-flex min-h-10 items-center gap-1.5 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+              className="glass-button inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold disabled:opacity-50"
             >
               Try again
             </button>
@@ -438,12 +438,12 @@ export default function HealthNutrition({ onNavigate }: Props) {
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Oats, yoghurt, bread..."
                   aria-label="Search foods"
-                  className="glass-input h-10 min-w-0 flex-1 px-3 text-base pointer-coarse:min-h-11"
+                  className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base pointer-coarse:min-h-11"
                 />
                 <button
                   type="submit"
                   disabled={search.isPending || !query.trim()}
-                  className="glass-button flex min-h-10 items-center gap-1.5 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+                  className="glass-button flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold disabled:opacity-50"
                 >
                   {search.isPending ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
                   Search
@@ -524,7 +524,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     min={1}
                     value={grams}
                     onChange={(event) => setGrams(event.target.value)}
-                    className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+                    className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
                   />
                 </label>
                 <label className="text-xs text-slate-500">
@@ -535,7 +535,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     step={0.1}
                     value={servings}
                     onChange={(event) => setServings(event.target.value)}
-                    className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+                    className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
                   />
                 </label>
               </div>
@@ -552,7 +552,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     onClick={() => addFood.mutate()}
                     disabled={addFood.isPending}
                     data-testid="confirm-add-food"
-                    className="glass-button min-h-10 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+                    className="glass-button min-h-11 px-3 text-xs font-semibold disabled:opacity-50"
                   >
                     {addFood.isPending ? 'Adding...' : 'Add'}
                   </button>
@@ -623,7 +623,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                 onChange={(event) => setManual({ ...manual, name: event.target.value })}
                 aria-label="Food name"
                 placeholder="Food name"
-                className="glass-input h-10 w-full px-3 text-base pointer-coarse:min-h-11"
+                className="glass-input min-h-11 w-full px-3 text-base pointer-coarse:min-h-11"
               />
               <input
                 type="text"
@@ -631,7 +631,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                 onChange={(event) => setManual({ ...manual, brand: event.target.value })}
                 aria-label="Brand"
                 placeholder="Brand (optional)"
-                className="glass-input h-10 w-full px-3 text-base pointer-coarse:min-h-11"
+                className="glass-input min-h-11 w-full px-3 text-base pointer-coarse:min-h-11"
               />
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {([
@@ -647,7 +647,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                       min={0}
                       value={manual[key]}
                       onChange={(event) => setManual({ ...manual, [key]: event.target.value })}
-                      className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+                      className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
                     />
                   </label>
                 ))}
@@ -661,14 +661,14 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     step={0.1}
                     value={manual.servings}
                     onChange={(event) => setManual({ ...manual, servings: event.target.value })}
-                    className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+                    className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={() => addFood.mutate()}
                   disabled={addFood.isPending}
-                  className="glass-button ml-auto min-h-10 px-4 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+                  className="glass-button ml-auto min-h-11 px-4 text-xs font-semibold disabled:opacity-50"
                 >
                   {addFood.isPending ? 'Adding...' : 'Add food'}
                 </button>
@@ -691,12 +691,12 @@ export default function HealthNutrition({ onNavigate }: Props) {
                 onChange={(event) => setBarcode(event.target.value)}
                 placeholder="Barcode number"
                 aria-label="Barcode"
-                className="glass-input h-10 min-w-0 flex-1 px-3 text-base pointer-coarse:min-h-11"
+                className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base pointer-coarse:min-h-11"
               />
               <button
                 type="submit"
                 disabled={lookup.isPending || !barcode.trim()}
-                className="glass-button min-h-10 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+                className="glass-button min-h-11 px-3 text-xs font-semibold disabled:opacity-50"
               >
                 {lookup.isPending ? 'Looking...' : 'Look up'}
               </button>
@@ -715,14 +715,14 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     min={1}
                     value={grams}
                     onChange={(event) => setGrams(event.target.value)}
-                    className="glass-input mt-1 h-10 w-24 px-2 text-base pointer-coarse:min-h-11"
+                    className="glass-input mt-1 min-h-11 w-24 px-2 text-base pointer-coarse:min-h-11"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={() => addFood.mutate()}
                   disabled={addFood.isPending}
-                  className="glass-button ml-auto min-h-10 px-4 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+                  className="glass-button ml-auto min-h-11 px-4 text-xs font-semibold disabled:opacity-50"
                 >
                   Add
                 </button>
