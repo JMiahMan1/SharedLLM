@@ -86,9 +86,11 @@ provider defaults).
   per person what worked or failed, with Try again (Music Assistant included);
   admin page at /admin/audiobookshelf; household connection (address + admin
   key, tested before save, server version and state, encrypted, admin-only,
-  audited). Still open:
-  1. Turn accounts on and off, reset a password, choose libraries (per person
-     or all); richer link/create flows beyond the same-name link and set-up.
+  audited); turn accounts on/off (root/Jarvis-used account refused server-side)
+  and reset password (random, shown once, never logged/stored, household token
+  kept). Still open:
+  1. Choose libraries (per person or all); richer link/create flows beyond the
+     same-name link and set-up.
   2. Each person links their own account with its password, or creates one when
      an admin allows it, by role or person.
   3. Usage: listening per library and person as far as that person allows,
