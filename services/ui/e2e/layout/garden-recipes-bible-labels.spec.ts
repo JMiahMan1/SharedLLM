@@ -1,6 +1,6 @@
 import { test, expect as baseExpect, type Page, type TestInfo } from '@playwright/test';
 import { mockHome } from '../fixtures/homeMocks';
-import { mockLibraryPages, UNBROKEN, LONG_RECIPE_TITLE } from '../fixtures/libraryPagesMocks';
+import { mockLibraryPages, LONG_RECIPE_TITLE } from '../fixtures/libraryPagesMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockGarden, defaultStarts } from '../fixtures/gardenMocks';
 import { findCutText, enlargeText } from '../fixtures/cutText';
@@ -15,28 +15,6 @@ import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 const expect = baseExpect.configure({ timeout: 20_000 });
 
 interface Run { errors: string[] }
-
-const longName = "The youngest one's hand-me-down tablet for homework and audiobooks";
-const seen = new Date(Date.now() - 40 * 60_000).toISOString();
-const isoStamp = () => new Date().toISOString();
-
-/** The four most useful long made-up names per page (per brief: long names). */
-const RECIPES_LONG = [
-  LONG_RECIPE_TITLE,
-  UNBROKEN,
-];
-
-async function open(page: Page, path: string, routes: Record<string, unknown>): Promise<Run> {
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await quietHotReload(page);
-  await mockHome(page, 'admin');
-  for (const [route, body] of Object.entries(routes)) {
-    await page.route(`**${route}**`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }));
-  }
-  await page.goto(path);
-  return { errors };
-}
 
 const GARDEN_ROUTES: Record<string, unknown> = {
   '/api/garden/today': {
