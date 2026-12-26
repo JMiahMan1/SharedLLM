@@ -205,8 +205,8 @@ export default function PlaceSearch({
                 <MapPin size={14} className="shrink-0 text-purple-300" aria-hidden="true" />
               )}
               <span className="min-w-0">
-                <span className="block truncate text-slate-100">{option.name}</span>
-                {option.address && <span className="block truncate text-xs text-slate-400">{option.address}</span>}
+                <span className="block break-words [overflow-wrap:anywhere] text-slate-100">{option.name}</span>
+                {option.address && <span className="block break-words [overflow-wrap:anywhere] text-xs text-slate-400">{option.address}</span>}
               </span>
             </li>
           ))}
