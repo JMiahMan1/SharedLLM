@@ -323,7 +323,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
                 data-testid="watch-form-place"
                 value={formZone}
                 onChange={(e) => setFormZone(e.target.value)}
-                className="min-h-11 rounded-lg border border-white/10 bg-slate-900 px-2 text-sm text-slate-100"
+                className="min-h-11 rounded-lg border border-white/10 bg-slate-900 px-2 text-base text-slate-100"
               >
                 <option value="">Choose a place</option>
                 {places.map((p) => (
@@ -341,7 +341,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
                 value={formBy}
                 onChange={(e) => setFormBy(e.target.value)}
                 required
-                className="min-h-11 rounded-lg border border-white/10 bg-slate-900 px-2 text-sm text-slate-100"
+                className="min-h-11 rounded-lg border border-white/10 bg-slate-900 px-2 text-base text-slate-100"
               />
             </label>
             <div className="flex items-center gap-1.5">
