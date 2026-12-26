@@ -37,6 +37,8 @@ describe('grammarMistakes', () => {
   it('knows the slips of every day', () => {
     const words = (text: string) => grammarMistakes(text, []).map((one) => [one.word, one.instead?.[0]]);
     expect(words('Your welcome! Its raining, and your not here. Your the best.')).toEqual([['Your', "You're"], ['Its', "It's"], ['your', "you're"], ['Your', "You're"]]);
+    expect(words('Your going to love it. I hope your going to come, and your gonna sing!')).toEqual([['Your', "You're"], ['your', "you're"], ['your', "you're"]]);
+    expect(words('I am glad about your going to church. We talked of your going to college.')).toEqual([]);
     expect(words('Your dog wagged its tail. Your very own room, its time zone and its going rate. Thanks for your welcome. Your welcome letter came.')).toEqual([]);
   });
 

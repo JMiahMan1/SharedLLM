@@ -13,7 +13,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Request
 
-from services.gateway.writing_help import improve_text
+from services.gateway.writing_help import get_active_writing_voice, improve_text
 
 log = logging.getLogger("gateway.writing_help_routes")
 
@@ -37,5 +37,6 @@ async def documents_improve(request: Request):
     ident = await gateway._acting_identity(request)
     if not ident:
         raise HTTPException(status_code=401, detail="Authentication required")
+    style_voice = await get_active_writing_voice(str(ident.get("user") or ""))
 
-    return await improve_text(payload.get("text", ""), source="shared-llm/documents", by_paragraph=True)
+    return await improve_text(payload.get("text", ""), source="shared-llm/documents", by_paragraph=True, style_voice=style_voice)

@@ -411,6 +411,19 @@ class UserWeatherSetting(SQLModel, table=True):  # type: ignore
     data: str = Field(default="{}")
 
 
+class UserWritingVoice(SQLModel, table=True):  # type: ignore
+    """Per-person writing voice description (docs/writing help / style profile).
+
+    Enabled is off until the person switches it on. The description is plain
+    text in their own words (max 800 chars), used only to guide local writing
+    help. It is never logged and never sent to an online model.
+    """
+    __table_args__ = {"extend_existing": True}
+    username: str = Field(primary_key=True, foreign_key="user.username")
+    enabled: bool = Field(default=False)
+    description: str = Field(default="")
+
+
 class UserCredentialShare(SQLModel, table=True):  # type: ignore
     """Per-user permission to use the system default user's credentials.
 

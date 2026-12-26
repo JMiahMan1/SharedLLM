@@ -83,3 +83,5 @@ export function addMyWord(word: string): void {
 export { together } from './grammar';
 export { useImproveText, withChanges } from './useImproveText';
 export type { TextChange } from './useImproveText';
+export { getWritingVoice, saveWritingVoice, deleteWritingVoice, learnWritingVoice, writingVoiceError } from './writingVoice';
+export type { WritingVoice, WritingVoiceDraft } from './writingVoice';
