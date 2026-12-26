@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect } from 'react';
+import { useMemo, useRef, useState, useEffect, type RefObject } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -178,6 +178,27 @@ function useIsMobile(): boolean {
     return () => mq.removeEventListener('change', handler);
   }, []);
   return mobile;
+}
+
+/**
+ * Whether seven columns, each wide enough for a whole word, fit beside each
+ * other. The probe is that width in the current text size, so large text or a
+ * narrow window switches the week and month to the layout of a phone.
+ */
+function useSevenColumns(probe: RefObject<HTMLElement | null>): boolean {
+  const [fits, setFits] = useState(true);
+  useEffect(() => {
+    const el = probe.current;
+    const holder = el?.parentElement;
+    if (!el || !holder || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (holder.clientWidth) setFits(el.offsetWidth <= holder.clientWidth);
+    });
+    observer.observe(el);
+    observer.observe(holder);
+    return () => observer.disconnect();
+  }, [probe]);
+  return fits;
 }
 
 // Mobile-friendly vertical day list used for the Week view (research favours an
@@ -398,7 +419,7 @@ const WeekEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect: (
       onClick={() => onSelect(ev)}
       aria-label={`${when}: ${ev.summary}${label ? `, ${label}` : ''}`}
       title={label}
-      className="w-full rounded-lg border px-2 py-1.5 text-left"
+      className="w-full rounded-lg border px-1.5 py-1.5 text-left"
       style={{
         background: allDay ? `color-mix(in srgb, ${color} 14%, var(--os-card))` : 'var(--os-card)',
         borderColor: allDay ? `color-mix(in srgb, ${color} 45%, var(--os-line))` : 'var(--os-line)',
@@ -560,7 +581,9 @@ function dayFromLink(search: string): Date | null {
 
 const CalendarApp = () => {
   const { isDark } = useDarkModeSync();
-  const isMobile = useIsMobile();
+  const phone = useIsMobile();
+  const probeRef = useRef<HTMLSpanElement | null>(null);
+  const isMobile = !useSevenColumns(probeRef) || phone;
   const queryClient = useQueryClient();
   // A reminder opens the calendar on the event's day: /calendar?date=YYYY-MM-DD.
   const [linkedDay] = useState(() => dayFromLink(typeof window === 'undefined' ? '' : window.location.search));
@@ -927,6 +950,11 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
         </div>
       )}
 
+      {/* Clipped by its holder, so it never makes the page wider. */}
+      <div className="relative h-0 overflow-hidden" aria-hidden="true">
+        <span ref={probeRef} className="invisible absolute left-0 top-0 block h-px w-[calc(43em+215px)] text-xs" />
+      </div>
+
       {view === 'day' && (
         <div className="mx-auto max-w-3xl">
           <div className="mb-4 border-b pb-3" style={{ borderColor: 'var(--os-line)' }}>
@@ -966,7 +994,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
         isMobile ? (
           <MobileDayList days={days} byDay={byDay} todayKey={todayKey} people={people} onSelect={setEditing} onSelectDay={(key) => openDay(key)} />
         ) : (
-        <div className="grid grid-cols-7 gap-3">
+        <div className="grid grid-cols-7 gap-2">
           {days.map((day) => {
             const key = ymd(day);
             const evs = byDay.get(key) ?? [];
@@ -975,7 +1003,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
             return (
               <div
                 key={key}
-                className="flex min-h-0 flex-col rounded-2xl border p-2"
+                className="flex min-h-0 min-w-0 flex-col rounded-2xl border p-1.5"
                 style={isToday
                   ? { background: 'var(--os-sun-soft)', borderColor: 'var(--os-ember)' }
                   : { background: 'var(--os-card)', borderColor: 'var(--os-line)' }}
@@ -1039,7 +1067,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                 <button
                   key={key}
                   onClick={() => openDay(key)}
-                  className="flex flex-col rounded-xl border p-1.5 text-left"
+                  className="flex min-w-0 flex-col rounded-xl border p-1.5 text-left"
                   style={isToday
                     ? { background: 'var(--os-sun-soft)', borderColor: 'var(--os-ember)' }
                     : inMonth
@@ -1067,11 +1095,14 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                           onClick={(e) => { e.stopPropagation(); setEditing(ev); }}
                           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setEditing(ev); } }}
                           title={calendarLabel(ev.calendar, people)}
-                          className="flex w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-xs font-semibold hover:bg-[var(--os-paper-deep)]"
+                          className="block w-full cursor-pointer rounded px-1 py-0.5 text-xs font-semibold hover:bg-[var(--os-paper-deep)]"
                         >
-                          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: c }} aria-hidden="true" />
-                          <span className="shrink-0 font-bold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>{ad ? 'All day' : formatTimeCompact(ev.start_time)}</span>
-                          <span className="min-w-0 [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink)' }}>{ev.summary}</span>
+                          {/* The time stands above the title: beside it the title had room for three letters. */}
+                          <span className="flex items-center gap-1">
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: c }} aria-hidden="true" />
+                            <span className="whitespace-nowrap font-bold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>{ad ? 'All day' : formatTimeCompact(ev.start_time)}</span>
+                          </span>
+                          <span className="block [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink)' }}>{ev.summary}</span>
                         </span>
                       );
                     })}
@@ -1104,7 +1135,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
         <p className="mb-3 text-xs font-black uppercase tracking-widest" style={{ color: 'var(--os-ink-faint)' }}>Add Event</p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <input ref={addTitleRef} type="text" value={summary} onChange={(e) => setSummary(e.target.value)} aria-label="Event title" className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="Event title" />
-          <input type="text" value={startInput} onChange={(e) => setStartInput(e.target.value)} aria-label="Event time" className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="e.g. tomorrow at 2pm" />
+          <input type="text" value={startInput} onChange={(e) => setStartInput(e.target.value)} aria-label="Event time" className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="e.g. 2pm today" />
           <div className="flex gap-2">
             <select aria-label="Target calendar" value={addIntegration} onChange={(e) => setAddIntegration(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}>
               <option value="">Default ({integrationMeta(detail?.default).label})</option>

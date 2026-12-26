@@ -266,7 +266,7 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
           <p id={`notify-level-${username}`} className="text-xs font-semibold text-slate-200">
             Notify me about
           </p>
-          <div role="radiogroup" aria-labelledby={`notify-level-${username}`} className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          <div role="radiogroup" aria-labelledby={`notify-level-${username}`} className="grid grid-cols-[repeat(auto-fit,minmax(8em,1fr))] gap-1.5 text-xs">
             {NOTIFY_CHOICES.map(({ level, word }) => (
               <button
                 key={level}
