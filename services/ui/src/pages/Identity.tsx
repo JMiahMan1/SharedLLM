@@ -1030,20 +1030,20 @@ const Identity = () => {
                       disabled={!fullUser}
                       aria-label="Change profile picture"
                       data-testid="avatar-open"
-                      className="w-24 h-24 rounded-full flex items-center justify-center relative group overflow-hidden mb-4"
+                      className="w-24 h-24 rounded-full flex items-center justify-center relative mb-4"
                    >
                       {fullUser ? (
                         <UserAvatar username={fullUser.username} avatar={fullUser.avatar} name={fullUser.full_name || fullUser.username} size={96} />
                       ) : (
                         <Plus size={32} className="text-slate-600" />
                       )}
-                      <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-75 flex items-center justify-center transition-opacity rounded-full">
-                         <Edit3 size={20} className="text-white" />
+                      <span className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-slate-900">
+                         <Edit3 size={16} className="text-slate-200" />
                       </span>
                    </button>
                    {pickingAvatar && fullUser && <AvatarPicker user={fullUser} onClose={() => setPickingAvatar(false)} />}
-                   <p className="text-xs text-slate-500 uppercase font-black tracking-widest mb-1">Tap to change your picture</p>
-                   <p className="text-white font-bold">{fullUser?.full_name || 'Set Full Name'}</p>
+                   <p className="text-xs text-slate-500 uppercase font-black tracking-widest mb-1 text-center">Tap to change your picture</p>
+                   <p className="text-white text-center font-bold">{fullUser?.full_name || 'Set Full Name'}</p>
                 </div>
 
                 <div className="space-y-4 pt-4 border-t border-white/5">
@@ -1054,15 +1054,15 @@ const Identity = () => {
                          disabled={!fullUser}
                          aria-label="Change assistant persona"
                          data-testid="persona-open"
-                         className="w-24 h-24 rounded-full flex items-center justify-center relative group overflow-hidden mb-4"
+                         className="w-24 h-24 rounded-full flex items-center justify-center relative mb-4"
                       >
                          {fullUser ? (
                            <UserAvatar username={fullUser.username} avatar={`preset:${fullUser.persona || 'noahs-ark'}`} name={fullUser.full_name || fullUser.username} size={96} />
                          ) : (
                            <Plus size={32} className="text-slate-600" />
                          )}
-                         <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-75 flex items-center justify-center transition-opacity rounded-full">
-                            <Edit3 size={20} className="text-white" />
+                         <span className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-slate-900">
+                            <Edit3 size={16} className="text-slate-200" />
                          </span>
                       </button>
                       {pickingPersona && fullUser && <PersonaPicker user={fullUser} onClose={() => setPickingPersona(false)} />}
