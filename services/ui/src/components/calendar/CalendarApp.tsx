@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect } from 'react';
+import { useMemo, useRef, useState, useEffect, type RefObject } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -180,6 +180,27 @@ function useIsMobile(): boolean {
   return mobile;
 }
 
+/**
+ * Whether seven columns, each wide enough for a whole word, fit beside each
+ * other. The probe is that width in the current text size, so large text or a
+ * narrow window switches the week and month to the layout of a phone.
+ */
+function useSevenColumns(probe: RefObject<HTMLElement | null>): boolean {
+  const [fits, setFits] = useState(true);
+  useEffect(() => {
+    const el = probe.current;
+    const holder = el?.parentElement;
+    if (!el || !holder || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (holder.clientWidth) setFits(el.offsetWidth <= holder.clientWidth);
+    });
+    observer.observe(el);
+    observer.observe(holder);
+    return () => observer.disconnect();
+  }, [probe]);
+  return fits;
+}
+
 // Mobile-friendly vertical day list used for the Week view (research favours an
 // agenda/list over a cramped 7-column timegrid below ~360px). Each day header is
 // tappable to open the full Day view; events remain tappable to edit.
@@ -216,12 +237,12 @@ const MobileDayList = ({
               style={{ borderColor: 'var(--os-line)' }}
             >
               {isToday && (
-                <span className="rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-widest" style={{ background: 'var(--os-ember)', color: 'var(--os-on-ember)' }}>Today</span>
+                <span className="rounded-full px-2 py-0.5 text-xs font-black uppercase tracking-widest" style={{ background: 'var(--os-ember)', color: 'var(--os-on-ember)' }}>Today</span>
               )}
               <span className="os-display text-lg font-bold leading-none" style={{ color: 'var(--os-ink)' }}>{day.toLocaleDateString('en-US', { weekday: 'long' })}</span>
               <span className="text-sm font-semibold leading-none" style={{ color: 'var(--os-ink-soft)' }}>{day.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</span>
               <DayWeather dateKey={key} />
-              <span className="ml-auto text-[10px] font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>{evs.length} {evs.length === 1 ? 'event' : 'events'}</span>
+              <span className="ml-auto text-xs font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>{evs.length} {evs.length === 1 ? 'event' : 'events'}</span>
               <ChevronRight size={14} className="shrink-0 opacity-40 transition-opacity group-hover:opacity-100" style={{ color: 'var(--os-ink-faint)' }} aria-hidden="true" />
             </button>
             {evs.length === 0 ? (
@@ -257,7 +278,7 @@ const MobileMonthGrid = ({
     <div className="rounded-2xl p-2" style={{ background: 'var(--os-card)', boxShadow: 'var(--os-shadow)' }}>
       <div className="mb-1 grid grid-cols-7 gap-1">
         {WEEKDAY_LETTERS.map((w, i) => (
-          <div key={i} className="text-center text-[10px] font-extrabold uppercase" style={{ color: 'var(--os-ink-faint)' }}>{w}</div>
+          <div key={i} className="text-center text-xs font-extrabold uppercase" style={{ color: 'var(--os-ink-faint)' }}>{w}</div>
         ))}
       </div>
       <div className="grid grid-cols-7 gap-1">
@@ -283,16 +304,16 @@ const MobileMonthGrid = ({
               </span>
               <span className="flex h-3 items-center"><DayWeather dateKey={key} variant="icon" /></span>
               <span
-                className="flex h-2 items-center gap-0.5"
+                className="flex min-h-4 flex-wrap items-center justify-center gap-0.5"
                 role="img"
                 aria-label={dots.length === 1 ? '1 event' : `${dots.length} events`}
               >
                 {dots.map((ev, idx) => {
                   const c = calendarColor(ev.calendar, people);
-                  return <span key={idx} className="h-1.5 w-1.5 rounded-full" style={{ background: c }} aria-hidden="true" />;
+                  return <span key={idx} className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: c }} aria-hidden="true" />;
                 })}
                 {overflow > 0 && (
-                  <span className="text-[8px] font-extrabold" style={{ color: 'var(--os-ink-faint)' }}>+{overflow}</span>
+                  <span className="text-xs font-extrabold leading-none" style={{ color: 'var(--os-ink-faint)' }}>+{overflow}</span>
                 )}
               </span>
             </button>
@@ -348,16 +369,16 @@ const AgendaEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect:
       type="button"
       onClick={() => onSelect(ev)}
       aria-label={`${when}: ${ev.summary}${label ? `, ${label}` : ''}`}
-      className="grid w-full grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-3 rounded-2xl px-1 py-1 text-left transition-colors hover:bg-[var(--os-paper-deep)] sm:grid-cols-[5.25rem_minmax(0,1fr)] sm:gap-4"
+      className="grid w-full grid-cols-[5em_minmax(0,1fr)] items-start gap-3 rounded-2xl px-1 py-1 text-left transition-colors hover:bg-[var(--os-paper-deep)] sm:grid-cols-[5.25rem_minmax(0,1fr)] sm:gap-4"
     >
       <span className="flex flex-col items-end gap-0.5 pt-2.5">
         <span
-          className={`whitespace-nowrap ${allDay ? 'text-[10px] font-bold uppercase tracking-wider' : 'text-xs font-bold tabular-nums'}`}
+          className={`whitespace-nowrap ${allDay ? 'text-xs font-bold uppercase tracking-wider' : 'text-xs font-bold tabular-nums'}`}
           style={{ color: allDay ? 'var(--os-ink-faint)' : 'var(--os-ink)' }}
         >
           {when}
         </span>
-        {end && <span className="whitespace-nowrap text-[10px] font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>to {end}</span>}
+        {end && <span className="whitespace-nowrap text-xs font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>to {end}</span>}
       </span>
       <span
         className="min-w-0 rounded-xl border px-3 py-2.5"
@@ -368,14 +389,14 @@ const AgendaEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect:
       >
         <span className="flex min-w-0 items-center gap-2">
           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-sm font-bold" style={{ color: 'var(--os-ink)' }}>{ev.summary}</span>
+          <span className="min-w-0 flex-1 text-sm font-bold [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink)' }}>{ev.summary}</span>
         </span>
-        <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pl-4 text-[11px] font-semibold" style={{ color: 'var(--os-ink-soft)' }}>
-          <span className="truncate">{label}</span>
+        <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pl-4 text-xs font-semibold" style={{ color: 'var(--os-ink-soft)' }}>
+          <span className="[overflow-wrap:anywhere]">{label}</span>
           {ev.location && (
             <span className="flex min-w-0 items-center gap-1">
               <MapPin size={11} aria-hidden="true" />
-              <span className="truncate">{ev.location}</span>
+              <span className="[overflow-wrap:anywhere]">{ev.location}</span>
             </span>
           )}
         </span>
@@ -398,7 +419,7 @@ const WeekEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect: (
       onClick={() => onSelect(ev)}
       aria-label={`${when}: ${ev.summary}${label ? `, ${label}` : ''}`}
       title={label}
-      className="w-full rounded-lg border px-2 py-1.5 text-left"
+      className="w-full rounded-lg border px-1.5 py-1.5 text-left"
       style={{
         background: allDay ? `color-mix(in srgb, ${color} 14%, var(--os-card))` : 'var(--os-card)',
         borderColor: allDay ? `color-mix(in srgb, ${color} 45%, var(--os-line))` : 'var(--os-line)',
@@ -406,10 +427,10 @@ const WeekEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect: (
     >
       <span className="flex min-w-0 items-center gap-1.5">
         <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />
-        <span className="truncate text-[10px] font-bold tabular-nums" style={{ color: 'var(--os-ink-soft)' }}>{when}</span>
+        <span className="whitespace-nowrap text-xs font-bold tabular-nums" style={{ color: 'var(--os-ink-soft)' }}>{when}</span>
       </span>
-      <span className="mt-0.5 block truncate text-xs font-bold" style={{ color: 'var(--os-ink)' }}>{ev.summary}</span>
-      {ev.location && <span className="mt-0.5 block truncate text-[10px] font-semibold" style={{ color: 'var(--os-ink-faint)' }}>{ev.location}</span>}
+      <span className="mt-0.5 block text-xs font-bold [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink)' }}>{ev.summary}</span>
+      {ev.location && <span className="mt-0.5 block text-xs font-semibold [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink-faint)' }}>{ev.location}</span>}
     </button>
   );
 };
@@ -487,7 +508,7 @@ const EditEventModal = ({ event, onClose, people, readOnly }: { event: CalendarE
             value={summary}
             readOnly={readOnly}
             onChange={(e) => setSummary(e.target.value)}
-            className="min-h-11 w-full rounded-xl border px-3 py-2 text-base outline-none sm:text-sm"
+            className="min-h-11 w-full rounded-xl border px-3 py-2 text-base outline-none"
             style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
           />
         </div>
@@ -499,14 +520,14 @@ const EditEventModal = ({ event, onClose, people, readOnly }: { event: CalendarE
             readOnly={readOnly}
             onChange={(e) => setStartInput(e.target.value)}
             placeholder="YYYY-MM-DD HH:MM"
-            className="min-h-11 w-full rounded-xl border px-3 py-2 text-base outline-none sm:text-sm"
+            className="min-h-11 w-full rounded-xl border px-3 py-2 text-base outline-none"
             style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
           />
           {!readOnly && (
-            <p className="mt-1 text-[11px]" style={{ color: 'var(--os-ink-faint)' }}>24-hour date/time, or e.g. "Friday 3pm". The length stays the same.</p>
+            <p className="mt-1 text-xs" style={{ color: 'var(--os-ink-faint)' }}>24-hour date/time, or e.g. "Friday 3pm". The length stays the same.</p>
           )}
           {!readOnly && whenProblem && (
-            <p role="alert" className="mt-1 text-[11px] font-semibold" style={{ color: 'var(--os-ember-deep)' }}>{whenProblem}</p>
+            <p role="alert" className="mt-1 text-xs font-semibold" style={{ color: 'var(--os-ember-deep)' }}>{whenProblem}</p>
           )}
         </div>
         {event.location && (
@@ -560,7 +581,9 @@ function dayFromLink(search: string): Date | null {
 
 const CalendarApp = () => {
   const { isDark } = useDarkModeSync();
-  const isMobile = useIsMobile();
+  const phone = useIsMobile();
+  const probeRef = useRef<HTMLSpanElement | null>(null);
+  const isMobile = !useSevenColumns(probeRef) || phone;
   const queryClient = useQueryClient();
   // A reminder opens the calendar on the event's day: /calendar?date=YYYY-MM-DD.
   const [linkedDay] = useState(() => dayFromLink(typeof window === 'undefined' ? '' : window.location.search));
@@ -804,7 +827,7 @@ const CalendarApp = () => {
   // Today highlight styles are defined at module scope (todayCell / todayNum).
 
   return (
-    <section className="os-calendar rounded-[1.25rem] p-4 md:p-6" style={{ background: 'var(--os-paper)' }}>
+    <section className="os-calendar rounded-[1.25rem] p-4 md:p-6" style={{ background: 'var(--os-paper)' }} data-testid="calendar-page">
       <style>{`
 .os-calendar{
 ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
@@ -826,7 +849,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
           {viewBtn('month', 'Month')}
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => setShowSources(!showSources)} aria-expanded={showSources} className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-[10px] font-black uppercase tracking-widest" style={{ background: 'var(--os-ember-soft)', color: 'var(--os-ember-deep)' }}>
+          <button onClick={() => setShowSources(!showSources)} aria-expanded={showSources} className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-xs font-black uppercase tracking-widest" style={{ background: 'var(--os-ember-soft)', color: 'var(--os-ember-deep)' }}>
             <SettingsIcon size={14} />Sources
           </button>
           <button onClick={() => refetch()} title="Refresh" aria-label="Refresh calendar" className="flex h-11 w-11 items-center justify-center rounded-full" style={{ background: 'var(--os-paper-deep)', color: 'var(--os-ink-soft)' }}>
@@ -895,7 +918,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                   style={{ borderColor: 'var(--os-line)' }}
                 >
                   {isToday && (
-                    <span className="rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-widest" style={{ background: 'var(--os-ember)', color: 'var(--os-on-ember)' }}>Today</span>
+                    <span className="rounded-full px-2 py-0.5 text-xs font-black uppercase tracking-widest" style={{ background: 'var(--os-ember)', color: 'var(--os-on-ember)' }}>Today</span>
                   )}
                   <span className="os-display text-lg font-bold leading-none" style={{ color: 'var(--os-ink)' }}>
                     {day.toLocaleDateString('en-US', { weekday: 'long' })}
@@ -904,7 +927,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                     {day.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}
                   </span>
                   <DayWeather dateKey={key} />
-                  <span className="ml-auto text-[10px] font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>
+                  <span className="ml-auto text-xs font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>
                     {evs.length} {evs.length === 1 ? 'event' : 'events'}
                   </span>
                   <ChevronRight size={14} className="shrink-0 opacity-40 transition-opacity group-hover:opacity-100" style={{ color: 'var(--os-ink-faint)' }} aria-hidden="true" />
@@ -927,12 +950,17 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
         </div>
       )}
 
+      {/* Clipped by its holder, so it never makes the page wider. */}
+      <div className="relative h-0 overflow-hidden" aria-hidden="true">
+        <span ref={probeRef} className="invisible absolute left-0 top-0 block h-px w-[calc(43em+215px)] text-xs" />
+      </div>
+
       {view === 'day' && (
         <div className="mx-auto max-w-3xl">
           <div className="mb-4 border-b pb-3" style={{ borderColor: 'var(--os-line)' }}>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               {dayKey === todayKey && (
-                <span className="rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-widest" style={{ background: 'var(--os-ember)', color: 'var(--os-on-ember)' }}>Today</span>
+                <span className="rounded-full px-2 py-0.5 text-xs font-black uppercase tracking-widest" style={{ background: 'var(--os-ember)', color: 'var(--os-on-ember)' }}>Today</span>
               )}
               <h4 className="os-display text-3xl font-bold leading-none" style={{ color: 'var(--os-ink)' }}>
                 {focused.toLocaleDateString('en-US', { weekday: 'long' })}
@@ -943,7 +971,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <DayWeather dateKey={dayKey} variant="full" />
-              <span className="ml-auto text-[10px] font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>
+              <span className="ml-auto text-xs font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>
                 {dayEvents.length} {dayEvents.length === 1 ? 'event' : 'events'}
               </span>
             </div>
@@ -966,7 +994,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
         isMobile ? (
           <MobileDayList days={days} byDay={byDay} todayKey={todayKey} people={people} onSelect={setEditing} onSelectDay={(key) => openDay(key)} />
         ) : (
-        <div className="grid grid-cols-7 gap-3">
+        <div className="grid grid-cols-7 gap-2">
           {days.map((day) => {
             const key = ymd(day);
             const evs = byDay.get(key) ?? [];
@@ -975,7 +1003,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
             return (
               <div
                 key={key}
-                className="flex min-h-0 flex-col rounded-2xl border p-2"
+                className="flex min-h-0 min-w-0 flex-col rounded-2xl border p-1.5"
                 style={isToday
                   ? { background: 'var(--os-sun-soft)', borderColor: 'var(--os-ember)' }
                   : { background: 'var(--os-card)', borderColor: 'var(--os-line)' }}
@@ -986,7 +1014,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                   className="group mb-2 flex min-h-11 w-full flex-wrap items-center gap-x-1.5 gap-y-1 border-b pb-2 text-left"
                   style={{ borderColor: isToday ? 'var(--os-sun)' : 'var(--os-line)' }}
                 >
-                  <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: isToday ? 'var(--os-ember-deep)' : 'var(--os-ink-faint)' }}>
+                  <span className="text-xs font-bold uppercase tracking-wider" style={{ color: isToday ? 'var(--os-ember-deep)' : 'var(--os-ink-faint)' }}>
                     {day.toLocaleDateString('en-US', { weekday: 'short' })}
                   </span>
                   <span
@@ -1018,7 +1046,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
               const hard = i.available === false && !i.soft;
               const soft = i.available === false && i.soft;
               return (
-                <span key={i.type} className="flex items-center gap-1.5 text-[10px] font-semibold" style={{ color: hard || soft ? 'var(--os-ink-faint)' : 'var(--os-ink-soft)', opacity: soft ? 0.7 : 1 }}>
+                <span key={i.type} className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: hard || soft ? 'var(--os-ink-faint)' : 'var(--os-ink-soft)', opacity: soft ? 0.7 : 1 }}>
                   <span className="h-1.5 w-1.5 rounded-full" style={{ background: hard ? 'var(--os-ink-faint)' : meta.color }} />
                   {meta.label}{soft ? ' | no data' : hard ? ' | unreachable' : ''}
                 </span>
@@ -1026,9 +1054,9 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
             })}
           </div>
           <div className="grid grid-cols-7 gap-x-2 pb-1">
-            {WEEKDAYS.map((w) => <div key={w} className="px-2 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-faint)' }}>{w}</div>)}
+            {WEEKDAYS.map((w) => <div key={w} className="px-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-faint)' }}>{w}</div>)}
           </div>
-          <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 gap-2">
+          <div className="grid flex-1 grid-cols-7 gap-2">
             {days.map((day) => {
               const key = ymd(day);
               const evs = byDay.get(key) ?? [];
@@ -1039,7 +1067,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                 <button
                   key={key}
                   onClick={() => openDay(key)}
-                  className="flex min-h-0 flex-col overflow-hidden rounded-xl border p-1.5 text-left"
+                  className="flex min-w-0 flex-col rounded-xl border p-1.5 text-left"
                   style={isToday
                     ? { background: 'var(--os-sun-soft)', borderColor: 'var(--os-ember)' }
                     : inMonth
@@ -1055,7 +1083,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                     </span>
                     <DayWeather dateKey={key} />
                   </span>
-                  <span className="flex min-h-0 flex-col gap-0.5 overflow-hidden">
+                  <span className="flex flex-col gap-0.5">
                     {evs.slice(0, 3).map((ev, idx) => {
                       const ad = isAllDay(ev);
                       const c = calendarColor(ev.calendar, people);
@@ -1067,15 +1095,18 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                           onClick={(e) => { e.stopPropagation(); setEditing(ev); }}
                           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setEditing(ev); } }}
                           title={calendarLabel(ev.calendar, people)}
-                          className="flex w-full cursor-pointer items-center gap-1 overflow-hidden rounded px-1 py-0.5 text-[10px] font-semibold hover:bg-[var(--os-paper-deep)]"
+                          className="block w-full cursor-pointer rounded px-1 py-0.5 text-xs font-semibold hover:bg-[var(--os-paper-deep)]"
                         >
-                          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: c }} aria-hidden="true" />
-                          <span className="shrink-0 font-bold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>{ad ? 'All day' : formatTimeCompact(ev.start_time)}</span>
-                          <span className="truncate" style={{ color: 'var(--os-ink)' }}>{ev.summary}</span>
+                          {/* The time stands above the title: beside it the title had room for three letters. */}
+                          <span className="flex items-center gap-1">
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: c }} aria-hidden="true" />
+                            <span className="whitespace-nowrap font-bold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>{ad ? 'All day' : formatTimeCompact(ev.start_time)}</span>
+                          </span>
+                          <span className="block [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink)' }}>{ev.summary}</span>
                         </span>
                       );
                     })}
-                    {overflow > 0 && <span className="px-1 text-[10px] font-semibold" style={{ color: 'var(--os-ink-faint)' }}>+{overflow} more</span>}
+                    {overflow > 0 && <span className="px-1 text-xs font-semibold" style={{ color: 'var(--os-ink-faint)' }}>+{overflow} more</span>}
                   </span>
                 </button>
               );
@@ -1094,7 +1125,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
         </div>
       )}
       {softUnavailable.length > 0 && (
-        <p className="my-2 text-[11px] italic" style={{ color: 'var(--os-ink-faint)' }}>
+        <p className="my-2 text-xs italic" style={{ color: 'var(--os-ink-faint)' }}>
           {softUnavailable.map((i) => integrationMeta(i.type).label).join(', ')} returned no events; retrying quietly.
         </p>
       )}
@@ -1103,18 +1134,18 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
       <div className="mt-6 rounded-2xl border p-4" style={{ background: 'var(--os-panel-bg)', borderColor: 'var(--os-line)' }}>
         <p className="mb-3 text-xs font-black uppercase tracking-widest" style={{ color: 'var(--os-ink-faint)' }}>Add Event</p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-          <input ref={addTitleRef} type="text" value={summary} onChange={(e) => setSummary(e.target.value)} aria-label="Event title" className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none sm:text-sm" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="Event title" />
-          <input type="text" value={startInput} onChange={(e) => setStartInput(e.target.value)} aria-label="Event time" className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none sm:text-sm" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="When (e.g. tomorrow at 2pm)" />
+          <input ref={addTitleRef} type="text" value={summary} onChange={(e) => setSummary(e.target.value)} aria-label="Event title" className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="Event title" />
+          <input type="text" value={startInput} onChange={(e) => setStartInput(e.target.value)} aria-label="Event time" className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="e.g. 2pm today" />
           <div className="flex gap-2">
-            <select aria-label="Target calendar" value={addIntegration} onChange={(e) => setAddIntegration(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}>
+            <select aria-label="Target calendar" value={addIntegration} onChange={(e) => setAddIntegration(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}>
               <option value="">Default ({integrationMeta(detail?.default).label})</option>
               {writable.map((i) => <option key={i.type} value={i.type}>{integrationMeta(i.type).label}</option>)}
             </select>
-            <button disabled={addMutation.isPending || !!addWhenProblem} onClick={() => { if (!summary.trim() || !startInput.trim()) { toast.error('Enter a title and time'); return; } addMutation.mutate(); }} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest text-[var(--os-on-ember)] disabled:opacity-60" style={{ background: 'var(--os-ember)' }}><Plus size={14} />Add</button>
+            <button disabled={addMutation.isPending || !!addWhenProblem} onClick={() => { if (!summary.trim() || !startInput.trim()) { toast.error('Enter a title and time'); return; } addMutation.mutate(); }} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-4 text-xs font-black uppercase tracking-widest text-[var(--os-on-ember)] disabled:opacity-60" style={{ background: 'var(--os-ember)' }}><Plus size={14} />Add</button>
           </div>
         </div>
         {addWhenProblem && (
-          <p role="alert" className="mt-2 text-[11px] font-semibold" style={{ color: 'var(--os-ember-deep)' }}>{addWhenProblem}</p>
+          <p role="alert" className="mt-2 text-xs font-semibold" style={{ color: 'var(--os-ember-deep)' }}>{addWhenProblem}</p>
         )}
       </div>
 
@@ -1135,10 +1166,10 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                   <span className="h-2.5 w-2.5 rounded-full" style={{ background: isHardDown ? 'var(--os-ink-faint)' : meta.color }} />
                   <div>
                     <p className="text-sm font-bold" style={{ color: 'var(--os-ink)' }}>{meta.label}{isHardDown ? ' (temporarily unreachable)' : ''}</p>
-                    <p className="text-[10px]" style={{ color: isSoftDown ? 'var(--os-ink-faint)' : 'var(--os-ink-soft)' }}>{isDisabled ? 'Disabled' : i.writable ? 'Read & write' : 'Read-only'}{isSoftDown ? ' | no data, retrying' : isHardDown ? ' | retrying' : ''}</p>
+                    <p className="text-xs" style={{ color: isSoftDown ? 'var(--os-ink-faint)' : 'var(--os-ink-soft)' }}>{isDisabled ? 'Disabled' : i.writable ? 'Read & write' : 'Read-only'}{isSoftDown ? ' | no data, retrying' : isHardDown ? ' | retrying' : ''}</p>
                   </div>
                 </div>
-                <button onClick={() => toggleDisabledMutation.mutate(i.type)} disabled={toggleDisabledMutation.isPending} className="flex min-h-11 items-center gap-1 rounded-full border px-4 text-[10px] font-bold transition disabled:opacity-50" style={isDisabled ? { borderColor: 'var(--os-line)', color: 'var(--os-ink-soft)' } : { borderColor: 'var(--os-line)', color: 'var(--os-ink-soft)' }}>
+                <button onClick={() => toggleDisabledMutation.mutate(i.type)} disabled={toggleDisabledMutation.isPending} className="flex min-h-11 items-center gap-1 rounded-full border px-4 text-xs font-bold transition disabled:opacity-50" style={isDisabled ? { borderColor: 'var(--os-line)', color: 'var(--os-ink-soft)' } : { borderColor: 'var(--os-line)', color: 'var(--os-ink-soft)' }}>
                   {isDisabled ? <Check size={12} /> : null}{isDisabled ? 'Enable' : 'Disable'}
                 </button>
               </div>
@@ -1147,30 +1178,30 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
           <div className="pt-2 border-t" style={{ borderColor: 'var(--os-line)' }}>
             <label className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-soft)' }}>Phone reminders</span>
-              <select aria-label="Event reminder" value={reminderMinutes} onChange={(e) => reminderMutation.mutate(Number(e.target.value))} className="min-h-11 rounded-xl border px-3 py-2 text-sm outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}>
+              <select aria-label="Event reminder" value={reminderMinutes} onChange={(e) => reminderMutation.mutate(Number(e.target.value))} className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}>
                 {[...new Set([...REMINDER_CHOICES, reminderMinutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m === 0 ? 'Off' : `${m} min before`}</option>)}
               </select>
             </label>
-            <p className="mt-1 text-[10px]" style={{ color: 'var(--os-ink-faint)' }}>All-day events remind at 8:00 am. Times in {deviceZone}.</p>
+            <p className="mt-1 text-xs" style={{ color: 'var(--os-ink-faint)' }}>All-day events remind at 8:00 am. Times in {deviceZone}.</p>
           </div>
           <div className="pt-2 border-t" style={{ borderColor: 'var(--os-line)' }}>
             <p className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-soft)' }}>iCal Subscriptions</p>
             <div className="flex gap-2">
-              <input type="url" value={icalUrl} onChange={(e) => setIcalUrl(e.target.value)} aria-label="iCal feed URL" className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 py-2 text-base outline-none sm:text-sm" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="https://example.com/feed.ics" />
+              <input type="url" value={icalUrl} onChange={(e) => setIcalUrl(e.target.value)} aria-label="iCal feed URL" className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="Feed link" />
               <button onClick={() => { if (!icalUrl.trim()) { toast.error('Enter a .ics URL'); return; } addIcalMutation.mutate(icalUrl.trim()); }} disabled={addIcalMutation.isPending}
-                  className="inline-flex min-h-11 items-center gap-1 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest text-[var(--os-on-ember)] disabled:opacity-50" style={{ background: 'var(--os-ember)' }}><Plus size={12} />Add</button>
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl px-4 text-xs font-black uppercase tracking-widest text-[var(--os-on-ember)] disabled:opacity-50" style={{ background: 'var(--os-ember)' }}><Plus size={12} />Add</button>
             </div>
             {(settingsData?.settings?.ical_urls ?? []).map((u) => {
               const visible = icalVisibility[u] !== false;
               return (
                 <div key={u} className="mt-2 flex items-center gap-2">
-                  <p className="min-w-0 flex-1 truncate text-xs" style={{ color: 'var(--os-ink-soft)' }}>{u}</p>
+                  <p className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink-soft)' }}>{u}</p>
                   <button
                     onClick={() => feedVisibilityMutation.mutate({ url: u, visible: !visible })}
                     disabled={feedVisibilityMutation.isPending}
                     aria-label={`${visible ? 'Hide' : 'Show'} ${u}`}
                     aria-pressed={visible}
-                    className="min-h-11 shrink-0 rounded-full border px-3 text-[10px] font-bold disabled:opacity-50"
+                    className="min-h-11 shrink-0 rounded-full border px-3 text-xs font-bold disabled:opacity-50"
                     style={{ borderColor: 'var(--os-line)', color: 'var(--os-ink-soft)' }}
                   >
                     {visible ? 'Visible' : 'Hidden'}
@@ -1179,7 +1210,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                 </div>
               );
             })}
-            <p className="mt-1 text-[10px]" style={{ color: 'var(--os-ink-faint)' }}>Hidden feeds stay subscribed but leave the household agenda and Daily Brief.</p>
+            <p className="mt-1 text-xs" style={{ color: 'var(--os-ink-faint)' }}>Hidden feeds stay subscribed but leave the household agenda and Daily Brief.</p>
           </div>
           <div className="pt-2 border-t" style={{ borderColor: 'var(--os-line)' }}>
             <p className="mb-1 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-soft)' }}>Duplicate events</p>
@@ -1196,17 +1227,17 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
           </div>
           <div className="pt-2 border-t" style={{ borderColor: 'var(--os-line)' }}>
             <p className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-soft)' }}>Private calendars</p>
-            <p className="mb-2 text-[10px]" style={{ color: 'var(--os-ink-faint)' }}>
+            <p className="mb-2 text-xs" style={{ color: 'var(--os-ink-faint)' }}>
               Owner-only CalDAV calendars (Nextcloud, MailCow/SOGo or generic). Only you can see them -- not in the shared agenda or Daily Brief. Passwords are stored encrypted on the server.
             </p>
             {privateCalendars.map((c, i) => (
               <div key={`${c.kind}-${c.base_url}-${i}`} className="mb-2 flex items-center gap-2">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold" style={{ color: 'var(--os-ink)' }}>
+                  <p className="text-xs font-semibold [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink)' }}>
                     {c.label || integrationMeta(c.kind).label}
                     {c.read_only ? ' (read-only)' : ''}
                   </p>
-                  <p className="truncate text-[10px]" style={{ color: 'var(--os-ink-soft)' }}>{c.base_url} - {c.username}{c.has_password ? '' : ' - no password'}</p>
+                  <p className="text-xs [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink-soft)' }}>{c.base_url} - {c.username}{c.has_password ? '' : ' - no password'}</p>
                 </div>
                 <button onClick={() => removePrivateMutation.mutate(i)} disabled={removePrivateMutation.isPending} aria-label={`Remove private calendar ${c.base_url}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-50" style={{ color: 'var(--os-ink-soft)' }}><X size={14} /></button>
               </div>
@@ -1216,7 +1247,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                 aria-label="Private calendar provider"
                 value={privateForm.kind}
                 onChange={(e) => setPrivateForm({ ...privateForm, kind: e.target.value })}
-                className="min-h-11 rounded-xl border px-3 py-2 text-sm outline-none"
+                className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none"
                 style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
               >
                 {PRIVATE_CALENDAR_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
@@ -1226,16 +1257,16 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                 value={privateForm.base_url}
                 onChange={(e) => setPrivateForm({ ...privateForm, base_url: e.target.value })}
                 aria-label="Private calendar host"
-                className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none sm:text-sm"
+                className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none"
                 style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
-                placeholder="https://calendar.example.com"
+                placeholder="Server address"
               />
               <input
                 type="text"
                 value={privateForm.username}
                 onChange={(e) => setPrivateForm({ ...privateForm, username: e.target.value })}
                 aria-label="Private calendar username"
-                className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none sm:text-sm"
+                className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none"
                 style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
                 placeholder="Account username"
               />
@@ -1243,7 +1274,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                 value={privateForm.password}
                 onChange={(e) => setPrivateForm({ ...privateForm, password: e.target.value })}
                 aria-label="Private calendar password"
-                className="min-h-11 w-full rounded-xl border px-3 py-2 text-base outline-none sm:text-sm"
+                className="min-h-11 w-full rounded-xl border px-3 py-2 text-base outline-none"
                 style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
                 placeholder="App password"
               />
@@ -1264,7 +1295,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                   savePrivateMutation.mutate();
                 }}
                 disabled={savePrivateMutation.isPending}
-                className="inline-flex min-h-11 items-center gap-1 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest text-[var(--os-on-ember)] disabled:opacity-50"
+                className="inline-flex min-h-11 items-center gap-1 rounded-xl px-4 text-xs font-black uppercase tracking-widest text-[var(--os-on-ember)] disabled:opacity-50"
                 style={{ background: 'var(--os-ember)' }}
               ><Plus size={12} />Add private calendar</button>
             </div>

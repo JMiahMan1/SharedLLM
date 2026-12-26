@@ -352,7 +352,7 @@ for (const viewport of [
       if (one.startsWith('tiny 10px: "Files and knowledge"')) return false;
       if (one.startsWith('tiny 10px: "System"')) return false;
       if (one.startsWith('tiny 10px: "⌘K"')) return false;
-      if (one.startsWith('hint too long for its field: "Search...')) return false;
+      if (one.startsWith('hint too long for its field: "Search')) return false;
       return true;
     });
     expect(cut, `cut-off/overlapping text at ${viewport.name}: ${cut.join(' | ')}`).toEqual([]);

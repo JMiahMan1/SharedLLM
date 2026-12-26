@@ -35,11 +35,11 @@ export default function ActiveMinutesCard() {
   return (
     <section className="glass-panel rounded-2xl border border-white/5 p-4" aria-labelledby="active-minutes-heading" data-testid="active-minutes-card">
       <div className="flex items-center justify-between gap-2">
-        <h3 id="active-minutes-heading" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <h3 id="active-minutes-heading" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
           <Zap size={13} className="text-amber-300" />
           Active minutes this week
         </h3>
-        {data && <span className="text-[10px] text-slate-500">{formatDayLabel(data.week_start)} - {formatDayLabel(data.week_end)}</span>}
+        {data && <span className="text-xs text-slate-500">{formatDayLabel(data.week_start)} - {formatDayLabel(data.week_end)}</span>}
       </div>
 
       {isError || !data ? (
@@ -72,19 +72,19 @@ export default function ActiveMinutesCard() {
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
                 <span className="text-xl font-bold tabular-nums text-white">{data.total_minutes ?? '-'}</span>
-                <span className="text-[9px] uppercase tracking-wider text-slate-500">min</span>
+                <span className="text-xs uppercase tracking-wider text-slate-500">min</span>
               </div>
             </div>
             <div className="min-w-0 text-xs">
               <p className="text-slate-200" data-testid="active-minutes-line">{activeMinutesLine(data)}</p>
               {data.target_minutes === null && (
-                <p className="mt-1 text-[11px] text-slate-500">
+                <p className="mt-1 text-xs text-slate-500">
                   Set a weekly target in Health &gt; Health. Guidelines suggest 150 minutes a week for adults and
                   an hour a day for children.
                 </p>
               )}
               {data.sources.length > 0 && (
-                <p className="mt-1 text-[10px] text-slate-500">From {data.sources.map((source) => SOURCE_LABELS[source]).join(', ')}</p>
+                <p className="mt-1 text-xs text-slate-500">From {data.sources.map((source) => SOURCE_LABELS[source]).join(', ')}</p>
               )}
             </div>
           </div>
@@ -96,14 +96,14 @@ export default function ActiveMinutesCard() {
                     <div className="w-full rounded bg-amber-400/80" style={{ height: `${Math.round((entry.minutes / maxDay) * 100)}%` }} />
                   )}
                 </div>
-                <span className="text-[9px] text-slate-500">
+                <span className="text-xs text-slate-500">
                   {new Date(`${entry.day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'narrow' })}
                 </span>
               </div>
             ))}
           </div>
           {[...data.notes, ...data.unavailable.map((name) => `${name === 'steps' ? 'Steps' : 'Workouts'} could not be read just now.`)].map((note) => (
-            <p key={note} className="mt-2 text-[10px] text-slate-500">
+            <p key={note} className="mt-2 text-xs text-slate-500">
               {note}
             </p>
           ))}

@@ -189,12 +189,12 @@ export default function HealthToday({ onNavigate }: Props) {
   return (
     <div className="space-y-3 sm:space-y-4" data-testid="health-today">
       <div className="flex items-center justify-between gap-2 px-1">
-        <p className="text-[11px] text-slate-500">{formatDayLabel(day)}</p>
+        <p className="text-xs text-slate-500">{formatDayLabel(day)}</p>
         <button
           type="button"
           onClick={() => setSharing(true)}
           data-testid="share-my-day"
-          className="flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-[11px] font-semibold text-purple-300 hover:text-white"
+          className="flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-purple-300 hover:text-white"
         >
           <Share2 size={13} /> Share my day
         </button>
@@ -239,13 +239,13 @@ export default function HealthToday({ onNavigate }: Props) {
           <div className="flex items-center justify-between gap-3">
             <h2
               id="readiness-heading"
-              className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+              className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
             >
               <Sun size={13} className="text-amber-300" />
               Readiness
             </h2>
             {readiness && (
-              <span className="text-[10px] uppercase tracking-wider text-slate-500">
+              <span className="text-xs uppercase tracking-wider text-slate-500">
                 {readiness.confidence} confidence
               </span>
             )}
@@ -259,16 +259,16 @@ export default function HealthToday({ onNavigate }: Props) {
                 <span className={`text-2xl font-bold tabular-nums ${readinessTone.text}`}>
                   {readiness.score}
                 </span>
-                <span className="text-[9px] uppercase tracking-wider text-slate-500">of 100</span>
+                <span className="text-xs uppercase tracking-wider text-slate-500">of 100</span>
               </div>
               <div className="min-w-0">
                 <p className={`text-lg font-bold capitalize ${readinessTone.text}`}>{readiness.label}</p>
                 <p className="mt-0.5 text-xs leading-relaxed text-slate-300">{readiness.detail}</p>
                 {confidenceLabel(readiness) && (
-                  <p className="mt-1 text-[11px] text-slate-500">{confidenceLabel(readiness)}</p>
+                  <p className="mt-1 text-xs text-slate-500">{confidenceLabel(readiness)}</p>
                 )}
                 {readiness.missing.length > 0 && (
-                  <p className="mt-1 text-[11px] text-slate-500">
+                  <p className="mt-1 text-xs text-slate-500">
                     Missing: {readiness.missing.join(', ')}.
                   </p>
                 )}
@@ -297,7 +297,7 @@ export default function HealthToday({ onNavigate }: Props) {
             <div className="flex items-center justify-between gap-2">
               <h3
                 id="today-sleep-heading"
-                className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+                className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
               >
                 <Moon size={13} className="text-sky-300" />
                 Last night
@@ -311,14 +311,14 @@ export default function HealthToday({ onNavigate }: Props) {
                 <p className="mt-2 text-2xl font-bold text-white">
                   {formatMinutes(sleep.last_night.duration_minutes)}
                 </p>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   {sleepWindowLabel(sleep.last_night.bedtime, sleep.last_night.wake_time) ??
                     (sleep.last_night.quality ? `Felt ${sleep.last_night.quality}/5` : 'Times not recorded')}
                   {' | '}
                   {healthSourceName(sleep.last_night.source)}
                 </p>
                 {sleep.score && (
-                  <p className="mt-1 text-[11px] text-slate-400">{sleep.score.label} | {sleep.score.detail}</p>
+                  <p className="mt-1 text-xs text-slate-400">{sleep.score.label} | {sleep.score.detail}</p>
                 )}
               </>
             ) : (
@@ -348,12 +348,12 @@ export default function HealthToday({ onNavigate }: Props) {
             <div className="flex items-center justify-between gap-2">
               <h3
                 id="today-nutrition-heading"
-                className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+                className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
               >
                 <Utensils size={13} className="text-emerald-300" />
                 Food
               </h3>
-              {!kid && <span className="text-[10px] text-slate-500">{targetLabel(nutritionTarget)}</span>}
+              {!kid && <span className="text-xs text-slate-500">{targetLabel(nutritionTarget)}</span>}
             </div>
             {kid ? (
               <p className="mt-2 text-2xl font-bold text-white" data-testid="today-nutrition-kid">
@@ -368,7 +368,7 @@ export default function HealthToday({ onNavigate }: Props) {
                     ? `${Math.round(nutrition.totals.calories).toLocaleString()} kcal`
                     : 'Nothing logged'}
                 </p>
-                <p className="text-[11px] text-slate-500">{calorieSummary(nutrition)}</p>
+                <p className="text-xs text-slate-500">{calorieSummary(nutrition)}</p>
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.06]">
                   <div
                     className={`h-full rounded-full ${nutritionProgressValue.over ? 'bg-amber-500' : 'bg-emerald-500'}`}
@@ -377,7 +377,7 @@ export default function HealthToday({ onNavigate }: Props) {
                 </div>
               </>
             )}
-            <div className="mt-2 flex gap-3 text-[10px] text-slate-500">
+            <div className="mt-2 flex gap-3 text-xs text-slate-500">
               <span>P {Math.round(nutrition.totals.protein_g)}g</span>
               <span>C {Math.round(nutrition.totals.carbs_g)}g</span>
               <span>F {Math.round(nutrition.totals.fat_g)}g</span>
@@ -403,19 +403,19 @@ export default function HealthToday({ onNavigate }: Props) {
             <div className="flex items-center justify-between gap-2">
               <h3
                 id="today-water-heading"
-                className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+                className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
               >
                 <Droplets size={13} className="text-sky-300" />
                 Water
               </h3>
-              <span className="text-[10px] text-slate-500">
+              <span className="text-xs text-slate-500">
                 {summary.defaults_used.includes('water_goal_ml') ? 'guideline goal' : 'goal'}
               </span>
             </div>
             <p className="mt-2 text-2xl font-bold text-white">
               {water.logged ? `${water.ml.toLocaleString()} ml` : 'Nothing logged'}
             </p>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs text-slate-500">
               {water.goal_ml ? `of ${water.goal_ml.toLocaleString()} ml` : 'Set a goal in Health'}
             </p>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.06]">
@@ -437,7 +437,7 @@ export default function HealthToday({ onNavigate }: Props) {
                   +{ml} ml
                 </button>
               ))}
-              <div className="flex min-w-0 flex-1 gap-1">
+              <div className="flex min-w-[8.5em] flex-1 gap-1">
                 <input
                   type="number"
                   min={1}
@@ -446,7 +446,7 @@ export default function HealthToday({ onNavigate }: Props) {
                   onChange={(event) => setWaterDraft(event.target.value)}
                   aria-label="Custom water amount in millilitres"
                   placeholder="ml"
-                  className="glass-input h-10 w-full min-w-0 px-2 text-xs pointer-coarse:h-11"
+                  className="glass-input h-10 w-full min-w-0 px-2 text-base pointer-coarse:min-h-11"
                 />
                 <button
                   type="button"
@@ -479,12 +479,12 @@ export default function HealthToday({ onNavigate }: Props) {
             <div className="flex items-center justify-between gap-2">
               <h3
                 id="today-steps-heading"
-                className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+                className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
               >
                 <Footprints size={13} className="text-emerald-300" />
                 Steps
               </h3>
-              <span className="text-[10px] text-slate-500">from your device</span>
+              <span className="text-xs text-slate-500">from your device</span>
             </div>
             {stepsQuery.isError ? (
               // "No reading yet" is a claim about the phone. A failed fetch is
@@ -506,7 +506,7 @@ export default function HealthToday({ onNavigate }: Props) {
                 <p className="mt-2 text-2xl font-bold text-white">
                   {steps.hasData ? steps.today.toLocaleString() : 'No reading yet'}
                 </p>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   {steps.hasData ? `of ${steps.goal.toLocaleString()} goal` : 'Open the app on your phone or tablet to sync'}
                 </p>
               </>
@@ -542,11 +542,11 @@ export default function HealthToday({ onNavigate }: Props) {
           <div className="flex items-center justify-between gap-3">
             <h3
               id="checkin-heading"
-              className="text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+              className="text-xs font-semibold uppercase tracking-wider text-slate-400"
             >
               Morning check-in
             </h3>
-            {checkin && <span className="text-[10px] text-emerald-300">Saved today</span>}
+            {checkin && <span className="text-xs text-emerald-300">Saved today</span>}
           </div>
           <p className="mt-1 text-xs text-slate-500">
             Two taps is enough. With no watch, this is the signal readiness uses.

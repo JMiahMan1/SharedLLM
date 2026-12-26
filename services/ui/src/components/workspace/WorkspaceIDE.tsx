@@ -3327,7 +3327,7 @@ export default function WorkspaceIDE({
                     ) : (
                       <FileText size={13} className="text-indigo-400 shrink-0" />
                     )}
-                    <span className="truncate max-w-[160px]">{t.kind === 'chat' ? t.content || 'Chat' : t.path.split('/').pop()}</span>
+                    <span className="w-max max-w-[18em] shrink-0 whitespace-normal text-left leading-snug [overflow-wrap:anywhere]">{t.kind === 'chat' ? t.content || 'Chat' : t.path.split('/').pop()}</span>
                     {t.dirty && (
                       <span className="text-amber-400 text-xs leading-tight" title="Unsaved changes">
                         *

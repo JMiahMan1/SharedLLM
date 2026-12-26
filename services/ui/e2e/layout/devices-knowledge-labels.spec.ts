@@ -1,7 +1,7 @@
 import { test, expect as baseExpect, type Page, type TestInfo } from '@playwright/test';
 import { mockHome } from '../fixtures/homeMocks';
 import { mockLibraryPages, UNBROKEN } from '../fixtures/libraryPagesMocks';
-import { findCutText, enlargeText } from '../fixtures/cutText';
+import { findCutText, enlargeText, findCollisions } from '../fixtures/cutText';
 import { expectNoHorizontalOverflow } from '../fixtures/layoutChecks';
 import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 
@@ -82,11 +82,12 @@ async function look(page: Page, scope: string, where: string, zoom: number, info
   await settle(page);
   if (zoom !== 1) await enlargeText(page, zoom);
   await page.waitForTimeout(150);
-  const found = await page.evaluate(findCutText, scope);
   await expectNoHorizontalOverflow(page);
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: size.width, height: 3600 });
   await page.waitForTimeout(200);
+  // Measured with the whole page on the screen: the bottom bar always covers a line of a page that scrolls.
+  const found = [...await page.evaluate(findCutText, scope), ...await page.evaluate(findCollisions, scope)];
   await shot(page, info, where);
   await page.setViewportSize(size);
   expect(found, found.join('\n')).toEqual([]);

@@ -1,7 +1,7 @@
 import { test, expect as baseExpect } from '@playwright/test';
 import { mockHome } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
-import { enlargeText, findCutText } from '../fixtures/cutText';
+import { enlargeText, findCutText, findCollisions } from '../fixtures/cutText';
 import { settle, shot } from '../fixtures/pageAudit';
 
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -65,7 +65,7 @@ test('frame labels stay readable at 100% and 130% text', async ({ page }, info) 
     });
     if (!name) findings.push(`${where}: the name runs out of the header`);
     await settle(page);
-    const cut = await page.evaluate(findCutText, scope);
+    const cut = [...await page.evaluate(findCutText, scope), ...await page.evaluate(findCollisions, scope)];
     for (const f of cut) findings.push(`${where}: ${f}`);
     await shot(page, info, where);
   };

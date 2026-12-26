@@ -245,7 +245,7 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                   onClick={() => void exportConcerns(format)}
                   disabled={exporting !== null}
                   title={`Download all ${total} retained concerns as ${format.toUpperCase()}`}
-                  className="relative max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-2.5 max-sm:before:content-[''] inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-1.5 py-1 text-[10px] sm:py-0.5 font-semibold uppercase tracking-wide text-slate-200 transition hover:border-sky-300/40 hover:text-white disabled:cursor-wait disabled:opacity-50"
+                  className="relative max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-2.5 max-sm:before:content-[''] inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-1.5 py-1 text-xs sm:py-0.5 font-semibold uppercase tracking-wide text-slate-200 transition hover:border-sky-300/40 hover:text-white disabled:cursor-wait disabled:opacity-50"
                 >
                   <Download size={10} />
                   {exporting === format ? '...' : format}
@@ -257,16 +257,16 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
       }
     >
       {exportError && (
-        <p className="mb-2 rounded-lg border border-amber-400/20 bg-amber-400/5 px-2.5 py-2 text-[11px] text-amber-300" data-testid="concerns-export-error">
+        <p className="mb-2 rounded-lg border border-amber-400/20 bg-amber-400/5 px-2.5 py-2 text-xs text-amber-300" data-testid="concerns-export-error">
           {exportError}
         </p>
       )}
       {isParent && rules && (
         <div className="mb-3 space-y-1.5" data-testid="concern-notify-level">
-          <p id={`notify-level-${username}`} className="text-[11px] font-semibold text-slate-200">
+          <p id={`notify-level-${username}`} className="text-xs font-semibold text-slate-200">
             Notify me about
           </p>
-          <div role="radiogroup" aria-labelledby={`notify-level-${username}`} className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          <div role="radiogroup" aria-labelledby={`notify-level-${username}`} className="grid grid-cols-[repeat(auto-fit,minmax(8em,1fr))] gap-1.5 text-xs">
             {NOTIFY_CHOICES.map(({ level, word }) => (
               <button
                 key={level}
@@ -275,7 +275,7 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                 aria-checked={myLevel === level}
                 onClick={() => void chooseLevel(level)}
                 disabled={levelSaving}
-                className={`min-h-11 rounded-lg border px-2 text-[11px] font-semibold transition disabled:cursor-wait ${
+                className={`min-h-11 rounded-lg border px-2 text-xs font-semibold transition disabled:cursor-wait ${
                   myLevel === level
                     ? 'border-sky-300/60 bg-sky-400/15 text-white'
                     : 'border-white/10 bg-white/5 text-slate-300 hover:border-sky-300/40'
@@ -285,41 +285,41 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
               </button>
             ))}
           </div>
-          <p className="text-[10px] leading-relaxed text-slate-400">
+          <p className="text-xs leading-relaxed text-slate-400">
             Just for you, for {name}. Anything below waits for the weekly recap. Self-harm and exploitation always notify.
           </p>
-          {levelError && <p className="text-[11px] text-amber-300" role="alert">{levelError}</p>}
+          {levelError && <p className="text-xs text-amber-300" role="alert">{levelError}</p>}
         </div>
       )}
       {canExport && total > 0 && (
         <div className="mb-2 flex flex-wrap items-center justify-end gap-1.5" data-testid="concerns-clear-all">
           {confirmClear === 'all' ? (
             <>
-              <span className="text-[11px] text-slate-300">Clear all {total} concerns and their images?</span>
+              <span className="text-xs text-slate-300">Clear all {total} concerns and their images?</span>
               <button type="button" onClick={() => void clearConcerns('all')} disabled={clearing}
-                className="inline-flex min-h-11 items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-red-300/40 bg-red-400/15 text-red-100 hover:border-red-200/70">
+                className="inline-flex min-h-11 items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-50 border-red-300/40 bg-red-400/15 text-red-100 hover:border-red-200/70">
                 <Trash2 size={11} /> {clearing ? 'Clearing...' : 'Yes, clear all'}
               </button>
               <button type="button" onClick={() => setConfirmClear(null)} disabled={clearing}
-                className="inline-flex min-h-11 items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-sky-300/40">
+                className="inline-flex min-h-11 items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-sky-300/40">
                 Cancel
               </button>
             </>
           ) : (
             <button type="button" onClick={() => setConfirmClear('all')} disabled={clearing}
-              className="inline-flex min-h-11 items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-red-300/40 hover:text-white">
+              className="inline-flex min-h-11 items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-red-300/40 hover:text-white">
               <Trash2 size={11} /> Clear all
             </button>
           )}
         </div>
       )}
       {reviewNote && !reviewError && (
-        <p className="mb-2 rounded-lg border border-emerald-400/20 bg-emerald-400/5 px-2.5 py-2 text-[11px] text-emerald-300" data-testid="concerns-review-note" role="status">
+        <p className="mb-2 rounded-lg border border-emerald-400/20 bg-emerald-400/5 px-2.5 py-2 text-xs text-emerald-300" data-testid="concerns-review-note" role="status">
           {reviewNote}
         </p>
       )}
       {reviewError && (
-        <p className="mb-2 rounded-lg border border-amber-400/20 bg-amber-400/5 px-2.5 py-2 text-[11px] text-amber-300" data-testid="concerns-review-error">
+        <p className="mb-2 rounded-lg border border-amber-400/20 bg-amber-400/5 px-2.5 py-2 text-xs text-amber-300" data-testid="concerns-review-error">
           {reviewError}
         </p>
       )}
@@ -346,7 +346,7 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                 <p className="flex items-center gap-1.5 font-semibold">
                   <Icon size={14} className="shrink-0" /> {c.label} | {level.word}
                 </p>
-                {c.at && <span className="rounded-full bg-black/20 px-2 py-0.5 font-normal text-[10px] opacity-80" title={when}>{relativeTime(c.at)}</span>}
+                {c.at && <span className="rounded-full bg-black/20 px-2 py-0.5 font-normal text-xs opacity-80" title={when}>{relativeTime(c.at)}</span>}
               </div>
               {callLine && (
                 <div className="flex flex-wrap items-center gap-1.5" data-testid="concern-video-call">
@@ -355,7 +355,7 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                   </span>
                   {alertText && (
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                         c.alert?.state === 'unsure' ? 'bg-black/25 text-slate-200' : 'bg-white/15 text-white'
                       }`}
                       data-testid="concern-alert-state"
@@ -369,12 +369,12 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                 <div className="rounded-lg border border-white/10 bg-black/10 px-2.5 py-2 leading-relaxed" data-testid="concern-message-context">
                   <p className="font-semibold opacity-90">{fromMessage}</p>
                   {(c.message_context?.app || c.message_context?.conversation) && (
-                    <p className="text-[11px] opacity-75">
+                    <p className="text-xs opacity-75">
                       {[c.message_context?.app, c.message_context?.conversation].filter(Boolean).join(' | ')}
                     </p>
                   )}
                   {c.message_context?.message_text && (
-                    <p className="mt-0.5 text-[11px] opacity-85">Message: "{c.message_context.message_text}"</p>
+                    <p className="mt-0.5 text-xs opacity-85">Message: "{c.message_context.message_text}"</p>
                   )}
                 </div>
               )}
@@ -382,7 +382,7 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                 In {whereText(c.feature, c.action)}{c.item && c.action !== 'voice_message' ? ` from ${c.item}` : ''}: "{c.excerpt}"
               </p>
               {(context || when || c.file_name) && (
-                <details className="rounded-lg border border-white/10 bg-black/10 px-2.5 py-2 text-[11px] leading-relaxed">
+                <details className="rounded-lg border border-white/10 bg-black/10 px-2.5 py-2 text-xs leading-relaxed">
                   <summary className="cursor-pointer font-semibold opacity-85">More context</summary>
                   <div className="mt-1.5 space-y-1 opacity-85">
                     {when && <p><span className="opacity-70">When: </span>{when}</p>}
@@ -397,7 +397,7 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                   type="button"
                   onClick={() => void downloadImage(c)}
                   disabled={imageBusy !== null}
-                  className="inline-flex min-h-11 items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-semibold text-slate-200 transition hover:border-sky-300/40 hover:text-white sm:min-h-8 disabled:cursor-wait disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-xs font-semibold text-slate-200 transition hover:border-sky-300/40 hover:text-white sm:min-h-8 disabled:cursor-wait disabled:opacity-50"
                   data-testid="concern-image-export"
                   title="Images are never shown in Jarvis. Download the file to review it safely."
                 >
@@ -406,13 +406,13 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                 </button>
               )}
               {c.review?.reason && (
-                <p className="text-[11px] leading-relaxed opacity-85">
+                <p className="text-xs leading-relaxed opacity-85">
                   {dismissed ? <span className="font-semibold text-emerald-300">Probably fine: </span> : ''}
                   {c.review.reason}
                 </p>
               )}
               {c.review?.second_check && (
-                <p className="text-[11px] leading-relaxed opacity-85" data-testid="concern-second-check">
+                <p className="text-xs leading-relaxed opacity-85" data-testid="concern-second-check">
                   <span className="font-semibold">Second check: </span>
                   {c.review.second_check.confirmed ? 'agreed' : 'did not agree'}
                   {c.review.second_check.reason ? `. ${c.review.second_check.reason}` : ''}
@@ -420,13 +420,13 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
               )}
               {c.feature === 'video_call' && isParent && rules && (
                 videoBlocked ? (
-                  <p className="text-[11px] opacity-85" data-testid="concern-video-blocked">Video calls are blocked for {name}.</p>
+                  <p className="text-xs opacity-85" data-testid="concern-video-blocked">Video calls are blocked for {name}.</p>
                 ) : (
                   <button
                     type="button"
                     onClick={() => void blockVideoCalls()}
                     disabled={blocking}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-red-300/40 bg-red-400/15 px-3 text-[11px] font-semibold text-red-100 transition hover:border-red-200/70 disabled:cursor-wait disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-red-300/40 bg-red-400/15 px-3 text-xs font-semibold text-red-100 transition hover:border-red-200/70 disabled:cursor-wait disabled:opacity-50"
                     data-testid="concern-block-video-calls"
                   >
                     <Ban size={13} aria-hidden /> {blocking ? 'Blocking...' : `Block video calls for ${name}`}
@@ -434,7 +434,7 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                 )
               )}
               {c.human_review && (
-                <p className="rounded-lg border border-emerald-300/20 bg-emerald-300/5 px-2.5 py-2 text-[11px] leading-relaxed text-emerald-100" data-testid="concern-human-review">
+                <p className="rounded-lg border border-emerald-300/20 bg-emerald-300/5 px-2.5 py-2 text-xs leading-relaxed text-emerald-100" data-testid="concern-human-review">
                   <span className="font-semibold">
                     {c.human_review.verdict === 'confirmed' ? 'Confirmed' : 'Marked as a false alarm'}
                   </span>
@@ -452,7 +452,7 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                     type="button"
                     onClick={() => void reviewConcern(c.id!, 'confirmed')}
                     disabled={reviewing !== null}
-                    className="inline-flex min-h-11 items-center gap-1 rounded-md border border-emerald-300/30 bg-emerald-300/10 px-2 py-1 sm:min-h-8 text-[10px] font-semibold text-emerald-100 transition hover:border-emerald-200/60 disabled:cursor-wait disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center gap-1 rounded-md border border-emerald-300/30 bg-emerald-300/10 px-2 py-1 sm:min-h-8 text-xs font-semibold text-emerald-100 transition hover:border-emerald-200/60 disabled:cursor-wait disabled:opacity-50"
                   >
                     <Check size={11} /> Confirm
                   </button>
@@ -460,25 +460,25 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                     type="button"
                     onClick={() => void reviewConcern(c.id!, 'dismissed')}
                     disabled={reviewing !== null}
-                    className="inline-flex min-h-11 items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-semibold text-slate-200 transition hover:border-sky-300/40 sm:min-h-8 disabled:cursor-wait disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-xs font-semibold text-slate-200 transition hover:border-sky-300/40 sm:min-h-8 disabled:cursor-wait disabled:opacity-50"
                   >
                     <X size={11} /> False alarm
                   </button>
                   {confirmClear === c.id ? (
                     <>
                       <button type="button" onClick={() => void clearConcerns(c.id!)} disabled={clearing}
-                        className="inline-flex min-h-11 items-center sm:min-h-8 gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-red-300/40 bg-red-400/15 text-red-100 hover:border-red-200/70"
+                        className="inline-flex min-h-11 items-center sm:min-h-8 gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-50 border-red-300/40 bg-red-400/15 text-red-100 hover:border-red-200/70"
                         data-testid="concern-clear-confirm">
                         <Trash2 size={11} /> {clearing ? 'Clearing...' : 'Yes, clear'}
                       </button>
                       <button type="button" onClick={() => setConfirmClear(null)} disabled={clearing}
-                        className="inline-flex min-h-11 items-center sm:min-h-8 gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-sky-300/40">
+                        className="inline-flex min-h-11 items-center sm:min-h-8 gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-sky-300/40">
                         Cancel
                       </button>
                     </>
                   ) : (
                     <button type="button" onClick={() => setConfirmClear(c.id!)} disabled={clearing}
-                      className="inline-flex min-h-11 items-center sm:min-h-8 gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-red-300/40"
+                      className="inline-flex min-h-11 items-center sm:min-h-8 gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-red-300/40"
                       data-testid="concern-clear">
                       <Trash2 size={11} /> Clear
                     </button>
@@ -489,7 +489,7 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                     placeholder="Note (optional)"
                     aria-label="Review note (optional)"
                     maxLength={500}
-                    className="min-h-11 min-w-[8rem] flex-1 rounded-md border border-white/10 bg-black/20 px-2 py-1 text-[10px] sm:min-h-8 text-slate-100 placeholder:text-slate-400 focus:border-sky-300/40 focus:outline-none"
+                    className="min-h-11 min-w-[8rem] flex-1 rounded-md border border-white/10 bg-black/20 px-2 py-1 text-base sm:min-h-8 text-slate-100 placeholder:text-slate-400 focus:border-sky-300/40 focus:outline-none"
                   />
                 </div>
               )}

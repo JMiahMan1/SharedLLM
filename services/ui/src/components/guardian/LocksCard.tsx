@@ -29,7 +29,7 @@ function Chips({ history }: { history: GuardianLocks }) {
   return (
     <div className="flex min-w-0 flex-wrap gap-1.5" data-testid="locks-chips">
       {chips.map((chip) => (
-        <span key={chip} className="max-w-full break-words rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-slate-300">
+        <span key={chip} className="max-w-full break-words rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs text-slate-300">
           {chip}
         </span>
       ))}
@@ -55,7 +55,7 @@ function LockChart({ history }: { history: GuardianLocks }) {
                 if (!active || !payload?.length) return null;
                 const counts = payload.filter((p) => Number(p.value) > 0);
                 return (
-                  <div className="rounded-lg border border-white/10 bg-slate-900/95 px-2 py-1 text-[11px] text-slate-100">
+                  <div className="rounded-lg border border-white/10 bg-slate-900/95 px-2 py-1 text-xs text-slate-100">
                     <p className="font-semibold">{label}</p>
                     {counts.map((p) => (
                       <p key={String(p.dataKey)}>{p.name}: {Number(p.value)}</p>
@@ -72,7 +72,7 @@ function LockChart({ history }: { history: GuardianLocks }) {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400">
+      <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
         {reasonsHere.map((reason) => (
           <span key={reason.key} className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: reason.color }} aria-hidden />
@@ -103,16 +103,16 @@ function SessionRow({ session, unlocks }: { session: GuardianLockSession; unlock
           {reasonWord(session.reason)} <span className="font-normal text-slate-400">| {lockWhen(session.start, session.end)}</span>
         </p>
         {session.duration_minutes !== null && session.duration_minutes > 0 && (
-          <span className="shrink-0 text-[10px] text-slate-500">{duration(session.duration_minutes * 60000)}</span>
+          <span className="shrink-0 text-xs text-slate-500">{duration(session.duration_minutes * 60000)}</span>
         )}
       </div>
-      <p className="mt-0.5 break-words text-[11px] text-slate-400">
+      <p className="mt-0.5 break-words text-xs text-slate-400">
         {lockEnding(session, unlocks)}
         {session.unlocked_by && session.unlocked_kind && session.how !== 'parent_unlock' && session.how !== 'time_granted'
           ? ` | ${session.unlocked_by} (${UNLOCK_KIND_WORDS[session.unlocked_kind] || session.unlocked_kind})`
           : ''}
       </p>
-      {session.source === 'offline' && <p className="text-[10px] text-amber-300/80">The device decided this while offline.</p>}
+      {session.source === 'offline' && <p className="text-xs text-amber-300/80">The device decided this while offline.</p>}
     </li>
   );
 }
@@ -164,7 +164,7 @@ export default function LocksCard({ username, name }: { username: string; name: 
           {notices.length > 0 && (
             <div className="space-y-1.5 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-2.5" role="status" data-testid="locks-health">
               {notices.map((notice) => (
-                <p key={notice.key} className="flex items-start gap-1.5 break-words text-[11px] leading-relaxed text-amber-100">
+                <p key={notice.key} className="flex items-start gap-1.5 break-words text-xs leading-relaxed text-amber-100">
                   <ShieldAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
                   <span>{notice.text}</span>
                 </p>
@@ -187,7 +187,7 @@ export default function LocksCard({ username, name }: { username: string; name: 
             </ul>
           </section>
           {data.summary.blocked_apps.length > 0 && (
-            <p className="flex min-w-0 items-start gap-1.5 break-words text-[11px] text-slate-400" data-testid="locks-blocked-apps">
+            <p className="flex min-w-0 items-start gap-1.5 break-words text-xs text-slate-400" data-testid="locks-blocked-apps">
               <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
               <span>
                 Blocked most: {data.summary.blocked_apps.slice(0, 3).map((app) => `${appName(app.package)} ${app.blocks}×`).join(', ')}

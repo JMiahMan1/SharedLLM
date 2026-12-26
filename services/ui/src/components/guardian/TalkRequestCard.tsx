@@ -28,7 +28,7 @@ export default function TalkRequestCard() {
         </div>
         <div>
           <h3 className="text-sm font-semibold text-white">I need to talk</h3>
-          <p className="text-[11px] text-slate-400">Let a parent know quietly that you would like a moment together.</p>
+          <p className="text-xs text-slate-400">Let a parent know quietly that you would like a moment together.</p>
         </div>
       </div>
       {ask.isSuccess ? (

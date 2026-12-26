@@ -162,7 +162,7 @@ export default function ChatComposer({
           {queued.map((q, i) => (
             <li key={`${i}-${q}`} className="flex items-center gap-2 rounded-lg border border-dashed border-white/15 bg-white/5 px-2 py-1 text-xs text-slate-300">
               <ListPlus size={12} className="shrink-0 text-slate-500" />
-              <span className="flex-1 truncate">{q}</span>
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{q}</span>
               <span className="shrink-0 text-xs text-slate-500">sends after this turn</span>
               {onUnqueue && (
                 <button type="button" aria-label="Remove queued message" onClick={() => onUnqueue(i)} className="text-slate-500 hover:text-slate-200">
@@ -199,7 +199,7 @@ export default function ChatComposer({
               <div className="min-w-0">
                 <span className="font-mono text-xs font-semibold text-indigo-300">{cmd.command}</span>
                 <span className="ml-2 text-xs font-medium text-slate-100">{cmd.label}</span>
-                <p className="truncate text-xs text-slate-400">{cmd.description}</p>
+                <p className="text-xs text-slate-400">{cmd.description}</p>
               </div>
               {cmd.mode && (
                 <span className="shrink-0 rounded-full border border-white/10 bg-black/40 px-2 py-0.5 text-xs uppercase tracking-wider text-slate-400">
@@ -212,7 +212,7 @@ export default function ChatComposer({
       )}
 
       {isPhone ? (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setModeSheet(true)}
@@ -225,7 +225,7 @@ export default function ChatComposer({
             <span>{askModeMeta(mode).label}</span>
             <ChevronDown size={14} className="text-slate-500" />
           </button>
-          <span className="min-w-0 truncate text-xs text-slate-500">{askModeMeta(mode).blurb}</span>
+          <span className="min-w-0 flex-1 basis-[9em] text-xs text-slate-500">{askModeMeta(mode).blurb}</span>
           {availableModels.length > 0 && onSelectModel && (
             <label className="ml-auto inline-flex min-h-9 max-w-[140px] shrink-0 items-center gap-1 rounded-full border border-white/10 bg-black/40 px-2 text-xs text-slate-300">
               <Cpu size={11} className="shrink-0 text-indigo-300" />
@@ -365,7 +365,7 @@ export default function ChatComposer({
           aria-label="Workspace prompt"
           rows={compact ? 2 : 1}
           placeholder={isPhone ? (running ? 'Ask next...' : 'Ask something...') : running ? 'Type to queue a follow-up...' : askModeMeta(mode).placeholder}
-          className="min-h-12 md:min-h-11 max-h-[40dvh] flex-1 resize-none rounded-2xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-base md:text-sm text-white placeholder-slate-500 outline-none focus:border-indigo-500"
+          className="min-h-12 md:min-h-11 max-h-[40dvh] flex-1 resize-none rounded-2xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-base md:pointer-fine:text-sm text-white placeholder-slate-500 outline-none focus:border-indigo-500"
         />
         {running && onStop && (
           <button

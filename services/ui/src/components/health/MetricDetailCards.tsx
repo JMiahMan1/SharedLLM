@@ -81,7 +81,7 @@ export default function MetricDetailCards({ range, userId }: Props) {
       {SHOWN_ELSEWHERE.size > 0 && (
         <p
           data-testid="metric-moved-note"
-          className="sm:col-span-2 xl:col-span-4 text-[11px] text-slate-500"
+          className="sm:col-span-2 xl:col-span-4 text-xs text-slate-500"
         >
           Driving distance is on the Wander page, next to fuel and cost.
         </p>
@@ -143,7 +143,7 @@ function MetricCard({
           <p data-testid={`metric-total-${metricKey}`} className="text-2xl font-bold text-white tabular-nums">
             {formatMetricValue(data.total, format)}
           </p>
-          <p className="text-[11px] text-slate-500">{metricAverageLabel(data)}</p>
+          <p className="text-xs text-slate-500">{metricAverageLabel(data)}</p>
           <MetricHistoryChart
             buckets={data.buckets}
             format={format}
@@ -151,7 +151,7 @@ function MetricCard({
             className="pt-1"
           />
           {data.best && (
-            <p className="text-[10px] text-slate-500">
+            <p className="text-xs text-slate-500">
               Best: {formatMetricValue(data.best.value, format)} on {data.best.label}
             </p>
           )}
@@ -181,7 +181,7 @@ function UnavailableMetrics({ reasons }: { reasons: Record<string, string> }) {
       </p>
       <ul className="mt-2 space-y-1">
         {entries.map(([key, reason]) => (
-          <li key={key} className="text-[11px] text-slate-500">
+          <li key={key} className="text-xs text-slate-500">
             <span className="text-slate-400 font-medium capitalize">{key.replace(/_/g, ' ')}</span>: {reason}
           </li>
         ))}

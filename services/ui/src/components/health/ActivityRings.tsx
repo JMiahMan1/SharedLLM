@@ -76,7 +76,7 @@ function Ring({
   const numberSize = size >= 120 ? 'text-2xl' : 'text-lg';
   return (
     <div
-      className={`relative aspect-square shrink-0 ${fit ? 'w-full' : ''}`}
+      className={`relative aspect-square shrink-0 ${fit ? 'w-full [container-type:inline-size]' : ''}`}
       style={fit ? { maxWidth: size } : { width: size, height: size }}
     >
       <svg
@@ -110,11 +110,15 @@ function Ring({
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className={`${numberSize} font-bold text-white tabular-nums leading-none`}>
+        <span
+          className={`${numberSize} font-bold text-white tabular-nums leading-none`}
+          // In a narrow column the number shrinks with its ring, with room left for enlarged text.
+          style={fit ? { fontSize: `min(1.125rem, ${Math.round(95 / spec.actual.toLocaleString().length)}cqw)` } : undefined}
+        >
           {spec.actual.toLocaleString()}
         </span>
         {showUnit && (
-          <span className="text-[10px] uppercase tracking-wider text-slate-400 mt-1">{unit}</span>
+          <span className="text-xs uppercase tracking-wider text-slate-400 mt-1">{unit}</span>
         )}
       </div>
     </div>
@@ -176,12 +180,12 @@ export default function ActivityRings({
           <div className="text-center">
             <p className="text-xs font-medium text-slate-300">{s.input.label}</p>
             {s.zone && (
-              <p className={`text-[11px] font-semibold ${ZONE_STYLES[s.zone].text}`} data-testid={`ring-zone-${s.input.id}`}>
+              <p className={`text-xs font-semibold ${ZONE_STYLES[s.zone].text}`} data-testid={`ring-zone-${s.input.id}`}>
                 {ZONE_STYLES[s.zone].label}
               </p>
             )}
             {!thin && (
-              <p className="text-[10px] text-slate-500 tabular-nums">
+              <p className="text-xs text-slate-500 tabular-nums">
                 {s.ring.reached
                   ? 'Goal met'
                   : `${s.ring.remaining.toLocaleString()} ${s.input.unit} to go`}
@@ -194,7 +198,7 @@ export default function ActivityRings({
       {thin && showThinNote && (
         <p
           data-testid="rings-thin"
-          className={`text-[11px] text-slate-400 text-left ${compact ? 'basis-full text-center' : 'max-w-[10rem]'}`}
+          className={`text-xs text-slate-400 text-left ${compact ? 'basis-full text-center' : 'max-w-[10rem]'}`}
         >
           {baselineMinDays
             ? `Needs ${baselineMinDays} days of history for a fair comparison`

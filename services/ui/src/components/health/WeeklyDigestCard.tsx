@@ -55,13 +55,13 @@ export default function WeeklyDigestCard() {
       <div className="flex items-center justify-between gap-3">
         <h3
           id="weekly-digest-heading"
-          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+          className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
         >
           <CalendarRange size={13} className="text-sky-300" />
           This week
         </h3>
         {data && (
-          <span className="text-[10px] text-slate-500">
+          <span className="text-xs text-slate-500">
             {formatDayLabel(data.start)} - {formatDayLabel(data.end)}
           </span>
         )}
@@ -75,7 +75,7 @@ export default function WeeklyDigestCard() {
         </p>
       ) : (
         <div className="mt-3 space-y-3">
-          <p className="text-[11px] text-slate-500">
+          <p className="text-xs text-slate-500">
             Daily averages over the {data.days_logged} day{data.days_logged === 1 ? '' : 's'} with something logged.
           </p>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -84,7 +84,7 @@ export default function WeeklyDigestCard() {
               if (value === null || value === undefined) return null;
               return (
                 <div key={metric} className="rounded-xl border border-white/5 bg-white/[0.03] p-2.5">
-                  <p className="text-[10px] uppercase tracking-wider text-slate-500">{LABELS[metric]}</p>
+                  <p className="text-xs uppercase tracking-wider text-slate-500">{LABELS[metric]}</p>
                   <p className="text-sm font-semibold text-slate-100" data-testid={`weekly-avg-${metric}`}>
                     {formatWeeklyValue(metric, value)}
                   </p>

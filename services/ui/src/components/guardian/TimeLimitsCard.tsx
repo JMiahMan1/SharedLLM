@@ -32,7 +32,7 @@ function Chips({ history }: { history: GuardianInsights }) {
   return (
     <div className="flex min-w-0 flex-wrap gap-1.5" data-testid="time-metrics-chips">
       {chips.map((chip) => (
-        <span key={chip} className="max-w-full break-words rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-slate-300">
+        <span key={chip} className="max-w-full break-words rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs text-slate-300">
           {chip}
         </span>
       ))}
@@ -56,7 +56,7 @@ function MetricChart({ history }: { history: GuardianInsights }) {
               content={({ active, payload, label }) => {
                 if (!active || !payload?.length) return null;
                 return (
-                  <div className="rounded-lg border border-white/10 bg-slate-900/95 px-2 py-1 text-[11px] text-slate-100">
+                  <div className="rounded-lg border border-white/10 bg-slate-900/95 px-2 py-1 text-xs text-slate-100">
                     <p className="font-semibold">{label}</p>
                     {payload.filter((p) => p.value !== null).map((p) => (
                       <p key={String(p.dataKey)}>{p.name}: {hm(Number(p.value))}</p>
@@ -71,7 +71,7 @@ function MetricChart({ history }: { history: GuardianInsights }) {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400">
+      <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: USED }} aria-hidden />Used</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: EXTRA }} aria-hidden />Extra given</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-3" style={{ background: LIMIT }} aria-hidden />Daily limit</span>
@@ -94,12 +94,12 @@ function InsightRow({ insight, onApply }: { insight: GuardianInsight; onApply?: 
         <Lightbulb size={13} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
         <span className="min-w-0 break-words">{label(insight.title)}</span>
       </p>
-      <p className="mt-1 break-words text-[11px] leading-relaxed text-slate-400">{label(insight.detail)}</p>
+      <p className="mt-1 break-words text-xs leading-relaxed text-slate-400">{label(insight.detail)}</p>
       {insight.action?.type === 'limit' && onApply && (
         <button
           type="button"
           onClick={() => onApply(insight.action!.minutes)}
-          className="mt-2 min-h-8 rounded-lg border border-amber-300/30 bg-amber-300/10 px-2.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-300/20 pointer-coarse:min-h-10"
+          className="mt-2 min-h-8 rounded-lg border border-amber-300/30 bg-amber-300/10 px-2.5 text-xs font-semibold text-amber-100 hover:bg-amber-300/20 pointer-coarse:min-h-10"
           data-testid={`apply-${insight.id}`}
         >
           Use {hm(insight.action.minutes)} (review & save)
@@ -140,7 +140,7 @@ export default function TimeLimitsCard({
           <Chips history={data} />
           <MetricChart history={data} />
           <div>
-            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
               <Sparkles size={12} aria-hidden /> Suggestions
             </p>
             {data.insights.length ? (
@@ -150,7 +150,7 @@ export default function TimeLimitsCard({
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 text-[11px] text-slate-400" data-testid="time-insights-empty">
+              <p className="mt-1 text-xs text-slate-400" data-testid="time-insights-empty">
                 Nothing stands out in {name}&rsquo;s screen time. The settings look like a good fit.
               </p>
             )}

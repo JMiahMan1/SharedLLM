@@ -81,7 +81,7 @@ function DayMap({ data }: { data: PersonDay }) {
       element.style.cssText =
         'display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:9999px;' +
         'box-sizing:border-box;background:#0891b2;border:2px solid #fff;color:#fff;' +
-        'font:700 11px/1 ui-sans-serif,system-ui,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.4);';
+        'font:700 12px/1 ui-sans-serif,system-ui,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.4);';
       element.title = stop.place || `Stop ${i + 1}`;
       element.setAttribute('role', 'img');
       element.setAttribute('aria-label', stop.place || `Stop ${i + 1}`);
@@ -131,10 +131,10 @@ function Entry({ entry, index }: { entry: DayTimelineEntry; index: number }) {
   if (entry.kind === 'stop') {
     return (
       <li className="flex gap-2.5 rounded-xl border border-white/10 bg-white/5 p-2.5 text-xs" data-testid="day-history-stop">
-        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-600 text-[10px] font-bold text-white">{index}</span>
+        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-600 text-xs font-bold text-white">{index}</span>
         <span className="min-w-0">
           <span className="block break-words text-slate-200">{entry.place || 'A place with no name'}</span>
-          <span className="block text-[10px] text-slate-500">
+          <span className="block text-xs text-slate-500">
             {clock(entry.since)} - {clock(entry.until)} | {duration(entry.until - entry.since)}
           </span>
         </span>
@@ -148,7 +148,7 @@ function Entry({ entry, index }: { entry: DayTimelineEntry; index: number }) {
         <span className="block break-words text-slate-200">
           {placeName(entry.start_location)} to {placeName(entry.end_location)}
         </span>
-        <span className="block text-[10px] text-slate-500">
+        <span className="block text-xs text-slate-500">
           {clock(entry.start_time)}
           {entry.end_time ? ` - ${clock(entry.end_time)}` : ''} | {(entry.distance_miles ?? 0).toFixed(1)} mi
           {entry.duration_seconds ? ` | ${duration(entry.duration_seconds)}` : ''}

@@ -14,7 +14,7 @@ function LockRow({ lock }: { lock: EntityProtection }) {
   return (
     <div className="glass-card flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4 pointer-coarse:min-h-11">
       <div className="min-w-0 flex-1">
-        <p className="font-mono text-sm text-white truncate" title={lock.entity_id}>
+        <p className="font-mono text-sm text-white break-words [overflow-wrap:anywhere]" title={lock.entity_id}>
           {lock.entity_id}
         </p>
         <div className="mt-1 flex flex-wrap gap-1.5 text-xs text-slate-400">
@@ -23,7 +23,7 @@ function LockRow({ lock }: { lock: EntityProtection }) {
           <span>{lock.area_id || 'no area'}</span>
         </div>
       </div>
-      <span className="shrink-0 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-200">
+      <span className="shrink-0 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
         Locked
       </span>
     </div>
@@ -90,7 +90,7 @@ export default function LockAssignmentsCard({ name }: { username: string; name: 
             <Lock size={14} className="text-emerald-300" aria-hidden />
             Entity locks
           </h3>
-          <p className="mt-0.5 text-[11px] text-slate-400">
+          <p className="mt-0.5 text-xs text-slate-400">
             Home Assistant entities locked to admins and the users named on their permit list.
           </p>
         </div>

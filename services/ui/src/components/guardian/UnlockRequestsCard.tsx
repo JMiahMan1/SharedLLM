@@ -29,7 +29,7 @@ function UnlockRow({ request }: { request: UnlockRequest }) {
           {unlockLine(request)}
           {request.note ? `: "${request.note}"` : ''}
         </p>
-        <span className="shrink-0 rounded-full border border-sky-400/20 bg-sky-400/10 px-2 py-0.5 text-[10px] font-medium text-sky-200">
+        <span className="shrink-0 rounded-full border border-sky-400/20 bg-sky-400/10 px-2 py-0.5 text-xs font-medium text-sky-200">
           {relativeTime(request.created_at)}
         </span>
       </div>
@@ -56,7 +56,7 @@ function UnlockRow({ request }: { request: UnlockRequest }) {
         <button type="button" className={no} disabled={decide.isPending} onClick={() => decide.mutate({ approve: false })}>
           Deny
         </button>
-        <span className="text-[11px] text-slate-400">{expiresIn(request.expires_at)}</span>
+        <span className="text-xs text-slate-400">{expiresIn(request.expires_at)}</span>
       </div>
       {failure && <p className="text-xs text-amber-300" role="alert">{failure}</p>}
     </li>

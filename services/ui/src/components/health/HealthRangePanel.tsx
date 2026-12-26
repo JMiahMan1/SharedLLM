@@ -92,8 +92,8 @@ export default function HealthRangePanel({
     <section className="space-y-3 sm:space-y-4" data-testid={`${testId}-history`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">History</h2>
-          <p className="mt-0.5 text-[10px] text-slate-500 capitalize">{periodLabel}</p>
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">History</h2>
+          <p className="mt-0.5 text-xs text-slate-500 capitalize">{periodLabel}</p>
         </div>
         <StepRangeSelector value={range} onChange={setRange} narrow />
       </div>
@@ -112,13 +112,13 @@ export default function HealthRangePanel({
         <div className="space-y-3">
           <div className="grid grid-cols-3 gap-2 sm:gap-3" data-testid={`${testId}-history-stats`}>
             <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-              <p className="text-[9px] uppercase tracking-wider text-slate-500">Total</p>
+              <p className="text-xs uppercase tracking-wider text-slate-500">Total</p>
               <p data-testid={`${testId}-history-total`} className="mt-0.5 text-lg font-bold tabular-nums text-white">
                 {formatValue(stats.total)}
               </p>
             </div>
             <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-              <p className="text-[9px] uppercase tracking-wider text-slate-500">
+              <p className="text-xs uppercase tracking-wider text-slate-500">
                 {range === 'D' ? 'Busiest hour' : `Average ${unitNoun}`}
               </p>
               <p data-testid={`${testId}-history-average`} className="mt-0.5 text-lg font-bold tabular-nums text-white">
@@ -130,14 +130,14 @@ export default function HealthRangePanel({
               </p>
             </div>
             <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-              <p className="text-[9px] uppercase tracking-wider text-slate-500">
+              <p className="text-xs uppercase tracking-wider text-slate-500">
                 {range === 'D' ? 'Peak' : `Best ${unitNoun}`}
               </p>
-              <p data-testid={`${testId}-history-best`} className="mt-0.5 truncate text-lg font-bold tabular-nums text-white" title={stats.best?.label}>
+              <p data-testid={`${testId}-history-best`} className="mt-0.5 break-words [overflow-wrap:anywhere] text-lg font-bold tabular-nums text-white" title={stats.best?.label}>
                 {stats.best ? formatValue(stats.best.value) : '-'}
               </p>
               {stats.best && (
-                <p className="truncate text-[9px] text-slate-500" title={stats.best.label}>
+                <p className="break-words [overflow-wrap:anywhere] text-xs text-slate-500" title={stats.best.label}>
                   {stats.best.label}
                 </p>
               )}
@@ -155,7 +155,7 @@ export default function HealthRangePanel({
           {insight && (
             <p
               data-testid={`${testId}-history-insight`}
-              className="rounded-lg border border-purple-500/20 bg-purple-500/10 px-3 py-2 text-[11px] font-medium text-purple-100"
+              className="rounded-lg border border-purple-500/20 bg-purple-500/10 px-3 py-2 text-xs font-medium text-purple-100"
             >
               {insight}
             </p>

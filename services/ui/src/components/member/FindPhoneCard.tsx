@@ -40,7 +40,7 @@ export default function FindPhoneCard({ username, name }: { username: string; na
         {ring.isPending ? 'Ringing...' : `Ring ${name}'s phone`}
       </button>
       {message && (
-        <p className="mt-2 text-[11px] text-slate-400" data-testid="member-find-phone-message">
+        <p className="mt-2 text-xs text-slate-400" data-testid="member-find-phone-message">
           {message}
         </p>
       )}

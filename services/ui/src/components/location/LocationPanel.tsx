@@ -559,11 +559,11 @@ const LocationPanel = () => {
               <MapPin size={13} className="text-purple-400" />
               <span>Current Zone</span>
             </div>
-            <p className="text-white text-sm font-semibold truncate">
+            <p className="text-white text-sm font-semibold break-words [overflow-wrap:anywhere]">
               {telemetry?.current_zone || (telemetry?.is_moving ? 'In Transit' : 'Away')}
             </p>
             {telemetry?.closest_zone && !telemetry.current_zone && (
-              <p className="text-[11px] text-slate-400 truncate mt-0.5">
+              <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere] mt-0.5">
                 Near {telemetry.closest_zone} ({typeof telemetry.closest_zone_distance_miles === 'number' ? telemetry.closest_zone_distance_miles.toFixed(1) : '0.0'} mi)
               </p>
             )}
@@ -579,12 +579,12 @@ const LocationPanel = () => {
               )}
               <span>{telemetry?.is_moving ? 'Motion' : 'Dwell Time'}</span>
             </div>
-            <p className="text-white text-sm font-semibold truncate">
+            <p className="text-white text-sm font-semibold break-words [overflow-wrap:anywhere]">
               {telemetry?.is_moving
                 ? `${typeof telemetry?.current_speed_mph === 'number' ? telemetry.current_speed_mph.toFixed(0) : '-'} mph`
                 : telemetry?.dwell_time_formatted || (telemetry ? 'Stationary' : '-')}
             </p>
-            <p className="text-[11px] text-slate-400 truncate mt-0.5">
+            <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere] mt-0.5">
               {telemetry?.is_moving ? 'Traveling' : `Stationary for ${telemetry?.dwell_time_formatted || '0m'}`}
             </p>
           </div>
@@ -620,7 +620,7 @@ const LocationPanel = () => {
               {telemetry.frequented_locations.map((loc, idx) => (
                 <span
                   key={idx}
-                  className="inline-flex max-w-full items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 text-[11px] text-slate-300 border border-white/5"
+                  className="inline-flex max-w-full items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 text-xs text-slate-300 border border-white/5"
                 >
                   <MapPin size={11} className="shrink-0 text-purple-400" />
                   <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{loc.name}</span>
@@ -661,7 +661,7 @@ const LocationPanel = () => {
           <select id="loc-active-vehicle"
             value={assignedVehicleId || 'none'}
             onChange={(e) => handleSelectVehicle(e.target.value)}
-            className="w-full bg-slate-800/80 border border-slate-700/80 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-purple-500"
+            className="w-full bg-slate-800/80 border border-slate-700/80 text-white rounded-xl px-3 py-2 text-base focus:outline-none focus:border-purple-500"
           >
             <option value="none">None / Passenger / Walking</option>
             {vehicles.map((v) => (
@@ -687,13 +687,13 @@ const LocationPanel = () => {
 
             <div className="grid grid-cols-3 gap-2 pt-1 border-t border-white/10 text-center">
               <div>
-                <p className="text-[10px] text-slate-400">Distance</p>
+                <p className="text-xs text-slate-400">Distance</p>
                 <p className="text-xs font-bold text-white">
                   {typeof telemetry?.distance_traveled_miles === 'number' ? `${telemetry.distance_traveled_miles.toFixed(1)} mi` : '-'}
                 </p>
               </div>
               <div>
-                <p className="text-[10px] text-slate-400">Fuel Used</p>
+                <p className="text-xs text-slate-400">Fuel Used</p>
                 <p className="text-xs font-bold text-white">
                   {typeof telemetry?.vehicle?.gallons_used === 'number'
                     ? `${telemetry.vehicle.gallons_used.toFixed(2)} ${currentVehicle.fuel_type === 'electric' ? 'kWh' : 'gal'}`
@@ -701,7 +701,7 @@ const LocationPanel = () => {
                 </p>
               </div>
               <div>
-                <p className="text-[10px] text-slate-400">Est. Trip Cost</p>
+                <p className="text-xs text-slate-400">Est. Trip Cost</p>
                 <p className="text-xs font-bold text-emerald-400">
                   {typeof telemetry?.vehicle?.estimated_cost_usd === 'number'
                     ? `$${telemetry.vehicle.estimated_cost_usd.toFixed(2)}`
@@ -713,7 +713,7 @@ const LocationPanel = () => {
         ) : (
           <div className="p-3 rounded-xl bg-white/5 border border-white/5 text-xs text-slate-400 space-y-1">
             <p className="font-medium text-slate-300">No vehicle designated</p>
-            <p className="text-[11px] leading-relaxed">
+            <p className="text-xs leading-relaxed">
               Designate a vehicle to calculate your MPG usage, fuel consumption, and travel costs in real-time as you travel.
             </p>
           </div>
@@ -744,10 +744,10 @@ const LocationPanel = () => {
                 {/* Vehicle Lookup Section */}
                 <div className="space-y-2 p-2.5 rounded-lg bg-slate-800/50 border border-slate-700/50">
                   <div className="flex items-center justify-between">
-                    <p className="text-[11px] font-medium text-purple-300 flex items-center gap-1">
+                    <p className="text-xs font-medium text-purple-300 flex items-center gap-1">
                       <span>🔍</span> Vehicle &amp; Heavy-Duty Diesel Lookup
                     </p>
-                    <span className="text-[10px] text-emerald-400/80">Includes F-250/3500 &amp; Diesels</span>
+                    <span className="text-xs text-emerald-400/80">Includes F-250/3500 &amp; Diesels</span>
                   </div>
 
                   {/* VIN Lookup Row */}
@@ -765,7 +765,7 @@ const LocationPanel = () => {
                       type="button"
                       onClick={handleVinLookup}
                       disabled={isLoadingVin || lookupVin.trim().length !== 17}
-                      className="px-2.5 py-1.5 min-h-11 sm:min-h-0 shrink-0 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-medium whitespace-nowrap disabled:opacity-40 transition-colors"
+                      className="px-2.5 py-1.5 min-h-11 sm:min-h-0 shrink-0 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-medium whitespace-nowrap disabled:opacity-40 transition-colors"
                     >
                       {isLoadingVin ? '...' : 'Decode VIN'}
                     </button>
@@ -773,7 +773,7 @@ const LocationPanel = () => {
 
                   <div className="flex items-center gap-2">
                     <div className="h-px bg-slate-700/50 flex-1" />
-                    <span className="text-[9px] text-slate-500 uppercase">OR SELECT YEAR / MAKE</span>
+                    <span className="text-xs text-slate-500 uppercase">OR SELECT YEAR / MAKE</span>
                     <div className="h-px bg-slate-700/50 flex-1" />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -782,7 +782,7 @@ const LocationPanel = () => {
                       value={lookupYear}
                       onChange={(e) => handleYearChange(e.target.value)}
                       onFocus={() => lookupYears.length === 0 && loadLookupYears()}
-                      className="bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:border-purple-500"
+                      className="bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-base focus:outline-none focus:border-purple-500"
                     >
                       <option value="">Year...</option>
                       {lookupYears.map((y) => (
@@ -794,7 +794,7 @@ const LocationPanel = () => {
                       value={lookupMake}
                       onChange={(e) => handleMakeChange(e.target.value)}
                       disabled={!lookupYear || lookupMakes.length === 0}
-                      className="bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:border-purple-500 disabled:opacity-40"
+                      className="bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-base focus:outline-none focus:border-purple-500 disabled:opacity-40"
                     >
                       <option value="">Make...</option>
                       {lookupMakes.map((m) => (
@@ -808,7 +808,7 @@ const LocationPanel = () => {
                       value={lookupModel}
                       onChange={(e) => handleModelChange(e.target.value)}
                       disabled={!lookupMake || lookupModels.length === 0}
-                      className="bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:border-purple-500 disabled:opacity-40"
+                      className="bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-base focus:outline-none focus:border-purple-500 disabled:opacity-40"
                     >
                       <option value="">Model...</option>
                       {lookupModels.map((m) => (
@@ -820,7 +820,7 @@ const LocationPanel = () => {
                       value={lookupOption}
                       onChange={(e) => handleOptionChange(e.target.value)}
                       disabled={!lookupModel || lookupOptions.length === 0}
-                      className="bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:border-purple-500 disabled:opacity-40"
+                      className="bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-base focus:outline-none focus:border-purple-500 disabled:opacity-40"
                     >
                       <option value="">Trim / Engine...</option>
                       {lookupOptions.map((o) => (
@@ -829,38 +829,38 @@ const LocationPanel = () => {
                     </select>
                   </div>
                   {isLoadingLookup && (
-                    <p className="text-[10px] text-purple-300 animate-pulse">Loading...</p>
+                    <p className="text-xs text-purple-300 animate-pulse">Loading...</p>
                   )}
                 </div>
 
                 {/* Manual / Auto-filled Fields */}
                 <div>
-                  <label htmlFor="loc-vehicle-name" className="block text-[11px] text-slate-400 mb-1">Vehicle Name / Model</label>
+                  <label htmlFor="loc-vehicle-name" className="block text-xs text-slate-400 mb-1">Vehicle Name / Model</label>
                   <input id="loc-vehicle-name"
                     type="text"
                     placeholder="e.g. 2022 Ford F-150"
                     value={newVehicleName}
                     onChange={(e) => setNewVehicleName(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-purple-500"
+                    className="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-2.5 py-1.5 text-base focus:outline-none focus:border-purple-500"
                     required
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label htmlFor="loc-vehicle-mpg" className="block text-[11px] text-slate-400 mb-1">Fuel Efficiency (MPG)</label>
+                    <label htmlFor="loc-vehicle-mpg" className="block text-xs text-slate-400 mb-1">Fuel Efficiency (MPG)</label>
                     <input id="loc-vehicle-mpg"
                       type="number"
                       step="0.1"
                       placeholder="e.g. 18.5"
                       value={newVehicleMpg}
                       onChange={(e) => setNewVehicleMpg(e.target.value)}
-                      className="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-purple-500"
+                      className="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-2.5 py-1.5 text-base focus:outline-none focus:border-purple-500"
                       required
                     />
                   </div>
                   <div>
-                    <label htmlFor="loc-vehicle-fuel-type" className="block text-[11px] text-slate-400 mb-1">Fuel Type</label>
+                    <label htmlFor="loc-vehicle-fuel-type" className="block text-xs text-slate-400 mb-1">Fuel Type</label>
                     <select id="loc-vehicle-fuel-type"
                       value={newVehicleFuelType}
                       onChange={(e) => {
@@ -889,7 +889,7 @@ const LocationPanel = () => {
 
                 {/* Fuel Price Lookup */}
                 <div className="space-y-1.5">
-                  <label htmlFor="location-vehicle-cost" className="block text-[11px] text-slate-400">
+                  <label htmlFor="location-vehicle-cost" className="block text-xs text-slate-400">
                     Cost per {newVehicleFuelType === 'electric' ? 'kWh' : 'Gallon'} ($)
                   </label>
                   <div className="flex gap-2">
@@ -910,24 +910,24 @@ const LocationPanel = () => {
                         placeholder="ZIP code"
                         value={fuelPriceZip}
                         onChange={(e) => setFuelPriceZip(e.target.value)}
-                        className="w-20 min-w-0 bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:border-purple-500"
+                        className="w-20 min-w-0 bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-base focus:outline-none focus:border-purple-500"
                       />
                       <button
                         type="button"
                         onClick={handleFetchFuelPrice}
                         disabled={isLoadingFuelPrice}
-                        className="px-2 py-1.5 min-h-11 sm:min-h-0 shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-medium whitespace-nowrap disabled:opacity-50"
+                        className="px-2 py-1.5 min-h-11 sm:min-h-0 shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium whitespace-nowrap disabled:opacity-50"
                       >
                         {isLoadingFuelPrice ? '...' : '⛽ Fetch'}
                       </button>
                     </div>
                   </div>
                   {fuelPriceSource && (
-                    <p className="text-[10px] text-emerald-400/70 italic">
+                    <p className="text-xs text-emerald-400/70 italic">
                       Auto-filled from {fuelPriceSource}
                     </p>
                   )}
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     Gas and diesel prices refresh automatically once a day for this vehicle.
                   </p>
                 </div>
@@ -983,8 +983,8 @@ const LocationPanel = () => {
                         <Car size={16} />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-white truncate">{v.name}</p>
-                        <p className="text-[11px] text-slate-400 truncate">
+                        <p className="text-xs font-semibold text-white break-words [overflow-wrap:anywhere]">{v.name}</p>
+                        <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere]">
                           {v.mpg} MPG | ${typeof v.cost_per_gallon === 'number' ? v.cost_per_gallon.toFixed(2) : '0.00'}/{v.fuel_type === 'electric' ? 'kWh' : 'gal'} |{' '}
                           <span className="capitalize">{v.fuel_type}</span>
                         </p>
@@ -993,7 +993,7 @@ const LocationPanel = () => {
 
                     <div className="flex items-center gap-1.5">
                       {assignedVehicleId === v.id ? (
-                        <span className="text-[10px] uppercase font-bold text-purple-400 bg-purple-500/20 px-2 py-0.5 rounded">
+                        <span className="text-xs uppercase font-bold text-purple-400 bg-purple-500/20 px-2 py-0.5 rounded">
                           Active
                         </span>
                       ) : (

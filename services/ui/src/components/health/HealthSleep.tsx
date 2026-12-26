@@ -181,12 +181,12 @@ export default function HealthSleep() {
         <div className="flex items-center justify-between gap-3">
           <h2
             id="sleep-score-heading"
-            className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
           >
             <Moon size={13} className="text-sky-300" />
             Last night
           </h2>
-          <span className="text-[10px] text-slate-500">
+          <span className="text-xs text-slate-500">
             {summary?.sleep.need_minutes
               ? `need ${formatMinutes(summary.sleep.need_minutes)}`
               : ''}
@@ -203,7 +203,7 @@ export default function HealthSleep() {
               <span className={`text-2xl font-bold tabular-nums ${tone.text}`}>
                 {score?.score ?? '-'}
               </span>
-              <span className="text-[9px] uppercase tracking-wider text-slate-500">of 100</span>
+              <span className="text-xs uppercase tracking-wider text-slate-500">of 100</span>
             </div>
             <div className="min-w-0">
               <p className="text-2xl font-bold text-white">{formatMinutes(lastNight.duration_minutes)}</p>
@@ -211,12 +211,12 @@ export default function HealthSleep() {
                 {sleepWindowLabel(lastNight.bedtime, lastNight.wake_time) ?? 'Times not recorded'}
                 {lastNight.quality ? ` | felt ${QUALITY_WORDS[lastNight.quality]}` : ''}
               </p>
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 {sourceLabel(lastNight.source, true)}
               </p>
               {score && <p className="mt-1 text-xs text-slate-300">{score.detail}</p>}
               {score && score.missing.length > 0 && (
-                <p className="mt-0.5 text-[10px] text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-500">
                   Add {score.missing.join(' and ')} for a fuller score.
                 </p>
               )}
@@ -236,7 +236,7 @@ export default function HealthSleep() {
 
       <section className="glass-panel rounded-2xl border border-white/5 p-4" aria-labelledby="log-sleep-heading">
         <div className="flex items-center justify-between gap-2">
-          <h3 id="log-sleep-heading" className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <h3 id="log-sleep-heading" className="text-xs font-semibold uppercase tracking-wider text-slate-400">
             {editingId !== null ? `Edit ${formatDayLabel(night)}` : 'Log a night'}
           </h3>
           <button
@@ -244,14 +244,14 @@ export default function HealthSleep() {
             onClick={() => estimateSleep.mutate()}
             disabled={estimateSleep.isPending}
             data-testid="estimate-sleep"
-            className="glass-button flex min-h-11 items-center gap-1.5 px-3 text-[11px] font-semibold disabled:opacity-50"
+            className="glass-button flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold disabled:opacity-50"
           >
             {estimateSleep.isPending ? <Loader2 size={12} className="animate-spin" /> : <Smartphone size={12} />}
             Estimate from my devices
           </button>
         </div>
         {estimate && (
-          <p className="mt-2 text-[11px] text-sky-300" data-testid="sleep-estimate-note">
+          <p className="mt-2 text-xs text-sky-300" data-testid="sleep-estimate-note">
             Estimated {formatMinutes(estimate.duration_minutes)} from {estimate.devices} device
             {estimate.devices === 1 ? '' : 's'}
             {estimate.wakeups > 0
@@ -261,35 +261,35 @@ export default function HealthSleep() {
           </p>
         )}
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <label className="col-span-2 text-[11px] text-slate-500 sm:col-span-1">
+          <label className="col-span-2 text-xs text-slate-500 sm:col-span-1">
             Woke on
             <input
               type="date"
               value={night}
               max={localDay()}
               onChange={(event) => setNight(event.target.value)}
-              className="glass-input mt-1 h-10 w-full px-2 text-xs pointer-coarse:h-11"
+              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </label>
-          <label className="text-[11px] text-slate-500">
+          <label className="text-xs text-slate-500">
             Bedtime
             <input
               type="time"
               value={bedtime}
               onChange={(event) => setBedtime(event.target.value)}
-              className="glass-input mt-1 h-10 w-full px-2 text-xs pointer-coarse:h-11"
+              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </label>
-          <label className="text-[11px] text-slate-500">
+          <label className="text-xs text-slate-500">
             Wake
             <input
               type="time"
               value={wakeTime}
               onChange={(event) => setWakeTime(event.target.value)}
-              className="glass-input mt-1 h-10 w-full px-2 text-xs pointer-coarse:h-11"
+              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </label>
-          <label className="text-[11px] text-slate-500">
+          <label className="text-xs text-slate-500">
             Or duration (min)
             <input
               type="number"
@@ -298,10 +298,10 @@ export default function HealthSleep() {
               value={duration}
               onChange={(event) => setDuration(event.target.value)}
               placeholder="450"
-              className="glass-input mt-1 h-10 w-full px-2 text-xs pointer-coarse:h-11"
+              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </label>
-          <label className="text-[11px] text-slate-500">
+          <label className="text-xs text-slate-500">
             Efficiency % (optional)
             <input
               type="number"
@@ -309,13 +309,13 @@ export default function HealthSleep() {
               max={100}
               value={efficiency}
               onChange={(event) => setEfficiency(event.target.value)}
-              placeholder="device only"
-              className="glass-input mt-1 h-10 w-full px-2 text-xs pointer-coarse:h-11"
+              placeholder="e.g. 90"
+              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </label>
         </div>
 
-        <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-slate-400">How did it feel?</span>
           <div className="flex gap-1" role="group" aria-label="Sleep quality">
             {[1, 2, 3, 4, 5].map((value) => (
@@ -325,7 +325,7 @@ export default function HealthSleep() {
                 aria-pressed={quality === value}
                 aria-label={`Sleep quality: ${QUALITY_WORDS[value]}`}
                 onClick={() => setQuality(value)}
-                className={`h-9 min-w-9 rounded-lg border px-1 text-[11px] font-semibold pointer-coarse:h-11 pointer-coarse:min-w-11 ${
+                className={`h-9 min-w-9 rounded-lg border px-1 text-xs font-semibold pointer-coarse:h-11 pointer-coarse:min-w-11 ${
                   quality === value
                     ? 'border-sky-500/40 bg-sky-500/20 text-sky-200'
                     : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
@@ -342,8 +342,8 @@ export default function HealthSleep() {
           value={note}
           onChange={(event) => setNote(event.target.value)}
           aria-label="Morning note"
-          placeholder="Anything worth remembering? (optional)"
-          className="glass-input mt-3 h-10 w-full px-3 text-xs pointer-coarse:h-11"
+          placeholder="A note (optional)"
+          className="glass-input mt-3 h-10 w-full px-3 text-base pointer-coarse:min-h-11"
         />
 
         <button
@@ -370,7 +370,7 @@ export default function HealthSleep() {
       <section className="glass-panel rounded-2xl border border-white/5 p-4" aria-labelledby="sleep-history-heading">
         <h3
           id="sleep-history-heading"
-          className="text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+          className="text-xs font-semibold uppercase tracking-wider text-slate-400"
         >
           Recent nights
         </h3>
@@ -389,7 +389,7 @@ export default function HealthSleep() {
                     {formatDayLabel(session.night)}
                     <span className="ml-2 text-slate-500">{formatMinutes(session.duration_minutes)}</span>
                   </p>
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     {sleepWindowLabel(session.bedtime, session.wake_time) ?? 'Times not recorded'}
                     {session.quality ? ` | felt ${QUALITY_WORDS[session.quality]}` : ''}
                     {' | '}

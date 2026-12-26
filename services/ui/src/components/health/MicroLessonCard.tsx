@@ -16,11 +16,11 @@ export default function MicroLessonCard() {
   return (
     <section className="glass-panel rounded-2xl border border-white/5 p-4" aria-labelledby="lesson-heading" data-testid="micro-lesson">
       <div className="flex items-center justify-between gap-2">
-        <h3 id="lesson-heading" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <h3 id="lesson-heading" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
           <BookOpen size={13} className="text-sky-300" />
           {offset === 0 ? "Today's lesson" : 'Lesson'} | {TOPIC_LABELS[lesson.topic]}
         </h3>
-        <span className="text-[10px] tabular-nums text-slate-500">
+        <span className="text-xs tabular-nums text-slate-500">
           {index + 1} of {LESSONS.length}
         </span>
       </div>
@@ -41,7 +41,7 @@ export default function MicroLessonCard() {
           <ChevronLeft size={16} />
         </button>
         {offset !== 0 && (
-          <button type="button" onClick={() => setOffset(0)} className="text-[11px] text-purple-300 underline underline-offset-2">
+          <button type="button" onClick={() => setOffset(0)} className="text-xs text-purple-300 underline underline-offset-2">
             Back to today&apos;s
           </button>
         )}
@@ -54,7 +54,7 @@ export default function MicroLessonCard() {
           <ChevronRight size={16} />
         </button>
       </div>
-      <p className="mt-2 text-[10px] text-slate-600">General wellbeing ideas, not medical advice.</p>
+      <p className="mt-2 text-xs text-slate-600">General wellbeing ideas, not medical advice.</p>
     </section>
   );
 }

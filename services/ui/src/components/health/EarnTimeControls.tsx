@@ -47,7 +47,7 @@ function halfDone(draft: Draft): string | null {
   return null;
 }
 
-const box = 'min-h-11 w-20 shrink-0 rounded-xl border border-white/10 bg-white/5 px-2.5 text-center text-sm font-medium text-slate-100 focus:border-emerald-400/50 focus:outline-none';
+const box = 'min-h-11 w-20 shrink-0 rounded-xl border border-white/10 bg-white/5 px-2.5 text-center text-base font-medium text-slate-100 focus:border-emerald-400/50 focus:outline-none';
 
 export default function EarnTimeControls({ username, name }: { username: string; name: string }) {
   const queryClient = useQueryClient();
@@ -81,7 +81,7 @@ export default function EarnTimeControls({ username, name }: { username: string;
 
   const row = (label: string, body: ReactNode) => (
     <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
+      <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{label}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-300">{body}</div>
     </div>
   );

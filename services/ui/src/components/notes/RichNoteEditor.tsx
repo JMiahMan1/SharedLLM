@@ -330,7 +330,7 @@ const RichNoteEditor = forwardRef<
           onScroll={measure}
           // On a touch screen a checklist row is as tall as its thumb-sized grip and delete
           // buttons, with room beside it for both (important: index.css sets the row unlayered).
-          className="note-rich glass-input pointer-coarse:[&_[data-task]]:min-h-11! pointer-coarse:[&_[data-task]]:pr-24! min-h-48 max-h-[50vh] w-full overflow-y-auto p-3 text-base sm:text-sm"
+          className="note-rich glass-input pointer-coarse:[&_[data-task]]:min-h-11! pointer-coarse:[&_[data-task]]:pr-24! min-h-48 max-h-[50vh] w-full overflow-y-auto p-3 text-base"
         />
         {renderAttachment &&
           attachmentBlocks.map((block, index) =>

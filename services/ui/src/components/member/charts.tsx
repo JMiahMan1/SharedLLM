@@ -38,7 +38,7 @@ export function TimeRing({ used, limit, size = 120, label = true }: { used: numb
       {label && (
         <figcaption className="absolute inset-0 flex flex-col items-center justify-center text-center leading-tight">
           <span className="text-sm font-semibold text-white">{duration(used * 60000)}</span>
-          <span className="text-[10px] text-slate-400">{limit === null ? 'no limit' : over ? 'over the limit' : `of ${duration(limit * 60000)}`}</span>
+          <span className="text-xs text-slate-400">{limit === null ? 'no limit' : over ? 'over the limit' : `of ${duration(limit * 60000)}`}</span>
         </figcaption>
       )}
     </figure>
@@ -99,7 +99,7 @@ export function DailyBars({ data, format, tickFormat = format, limit = null, lim
                 const point = active ? (payload?.[0]?.payload as DailyPoint | undefined) : undefined;
                 if (!point) return null;
                 return (
-                  <div className="rounded-lg border border-white/10 bg-slate-900/95 px-2 py-1 text-[11px] text-slate-100">
+                  <div className="rounded-lg border border-white/10 bg-slate-900/95 px-2 py-1 text-xs text-slate-100">
                     {point.label}: {point.value === null ? 'nothing reported' : `${format(point.value)}${point.over ? ' (over the limit)' : ''}`}
                   </div>
                 );
@@ -115,7 +115,7 @@ export function DailyBars({ data, format, tickFormat = format, limit = null, lim
           </BarChart>
         </ResponsiveContainer>
       </div>
-      <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400" data-testid={`${testId}-summary`}>
+      <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400" data-testid={`${testId}-summary`}>
         {/* The legend for the two lines, drawn as they are drawn on the chart. */}
         {average !== null && (
           <span className="inline-flex items-center gap-1.5">
@@ -160,7 +160,7 @@ export function HourHeatmap({ days, cells, max, title, testId, dayLabel }: {
         <div className="grid min-w-[24rem] gap-[2px]" style={{ gridTemplateColumns: 'minmax(2.5rem, auto) repeat(24, minmax(0, 1fr))' }}>
           {days.map((day) => (
             <div key={day} className="contents">
-              <span className="pr-1 text-[9px] leading-3 text-slate-500 truncate">{dayLabel(day)}</span>
+              <span className="pr-1 text-xs leading-3 text-slate-500 truncate">{dayLabel(day)}</span>
               {Array.from({ length: 24 }, (_, h) => {
                 const count = at.get(`${day}|${h}`) || 0;
                 const shade = max ? 0.15 + 0.85 * (count / max) : 0;
@@ -178,11 +178,11 @@ export function HourHeatmap({ days, cells, max, title, testId, dayLabel }: {
           ))}
           <span />
           {Array.from({ length: 24 }, (_, h) => (
-            <span key={h} className="text-[9px] text-slate-500">{HOUR_TICKS.includes(h) ? hour(h) : ''}</span>
+            <span key={h} className="text-xs text-slate-500">{HOUR_TICKS.includes(h) ? hour(h) : ''}</span>
           ))}
         </div>
       </div>
-      <figcaption className="text-[11px] text-slate-400">{title}</figcaption>
+      <figcaption className="text-xs text-slate-400">{title}</figcaption>
     </figure>
   );
 }

@@ -69,14 +69,14 @@ export default function AchievementsPanel({ userId }: AchievementsPanelProps) {
           <Trophy size={16} className="text-amber-300" />
           <h2 className="text-sm font-semibold text-slate-200">Achievements</h2>
           {data && (
-            <span className="text-[11px] text-slate-400" data-testid="achievement-points">
+            <span className="text-xs text-slate-400" data-testid="achievement-points">
               {earned.length} unlocked | <strong className="text-amber-300">{data.points}</strong> pts
             </span>
           )}
         </div>
         <button
           type="button"
-          className="glass-button min-h-11 px-2.5 py-1 text-[11px] sm:min-h-0"
+          className="glass-button min-h-11 px-2.5 py-1 text-xs sm:min-h-0"
           onClick={() => (editingGoals ? setEditingGoals(false) : startEditing())}
         >
           <Target size={12} /> Goals
@@ -116,7 +116,7 @@ export default function AchievementsPanel({ userId }: AchievementsPanelProps) {
           <button type="button" className="glass-button px-3 py-1.5 text-xs" onClick={() => setEditingGoals(false)}>
             Cancel
           </button>
-          <span className="text-[10px] text-slate-500">
+          <span className="text-xs text-slate-500">
             Daily goal ({goals.daily_steps.toLocaleString()}) is edited on the steps card.
           </span>
         </div>
@@ -130,7 +130,7 @@ export default function AchievementsPanel({ userId }: AchievementsPanelProps) {
             <div className="space-y-2" data-testid="next-up">
               {nextUp.slice(0, 3).map((item) => (
                 <div key={item.id} className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px]">
+                  <div className="flex items-center justify-between text-xs">
                     <span className="text-slate-300">{item.name}</span>
                     <span className="text-slate-500">
                       {Math.round(item.current).toLocaleString()} / {Math.round(item.target).toLocaleString()}
@@ -155,7 +155,7 @@ export default function AchievementsPanel({ userId }: AchievementsPanelProps) {
                 <span
                   key={badge.id}
                   title={`${badge.description} | ${badge.earned_on}`}
-                  className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-200 border border-amber-500/25"
+                  className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-200 border border-amber-500/25"
                 >
                   <Award size={11} />
                   {badge.name}
