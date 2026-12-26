@@ -166,7 +166,7 @@ export default function AdminAudiobookshelf() {
   });
 
   const passwordMutation = useMutation({
-    mutationFn: ({ accountId, username }: { accountId: string; username: string }) => api.absAdminResetPassword(accountId),
+    mutationFn: ({ accountId }: { accountId: string; username: string }) => api.absAdminResetPassword(accountId),
     onMutate: ({ accountId }) => { setBusyAccountId(accountId); setCopied(false); },
     onSuccess: (data, vars) => {
       setBusyAccountId(null);
