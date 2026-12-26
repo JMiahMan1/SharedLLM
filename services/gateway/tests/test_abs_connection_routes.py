@@ -40,6 +40,7 @@ class _FakeClient:
         self.calls = []
         self.abs_key = "GOOD-KEY"
         self.abs_user = "admin"
+        self.abs_user_type = "admin"
 
     def _handle(self, method, url, **kwargs):
         self.calls.append(
@@ -50,7 +51,7 @@ class _FakeClient:
         if "/api/me" in url:
             auth = (kwargs.get("headers") or {}).get("Authorization", "")
             if auth == f"Bearer {self.abs_key}":
-                return _Resp(200, {"user": {"username": self.abs_user}})
+                return _Resp(200, {"user": {"username": self.abs_user, "type": self.abs_user_type}})
             return _Resp(401, {"detail": "bad key"})
         return _Resp(200, {})
 
@@ -143,6 +144,37 @@ def test_test_refuses_a_bad_key(client):
     body = resp.json()
     assert body["ok"] is False
     assert "not accepted" in body["message"]
+
+
+def test_test_refuses_a_non_admin_key(client):
+    fake = _FakeClient()
+    fake.abs_user_type = "user"
+    with pytest.MonkeyPatch.context() as mp:
+        _admin(mp)
+        _wire(mp, fake)
+        resp = client.post("/api/media/audiobookshelf/admin/connection/test", json=FORM)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["ok"] is False
+    assert "administrator" in body["message"].lower()
+    assert "administrator" in (body.get("hint") or "").lower()
+
+
+def test_test_explains_an_unexpected_server_answer(client):
+    class _Weird(_FakeClient):
+        def _handle(self, method, url, **kwargs):
+            if "/api/me" in url:
+                return _Resp(500, {"detail": "broken"})
+            return super()._handle(method, url, **kwargs)
+
+    with pytest.MonkeyPatch.context() as mp:
+        _admin(mp)
+        _wire(mp, _Weird())
+        resp = client.post("/api/media/audiobookshelf/admin/connection/test", json=FORM)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["ok"] is False
+    assert "500" in body["message"]
 
 
 def test_test_refuses_a_non_https_address(client):

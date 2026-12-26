@@ -462,7 +462,14 @@ async def _abs_check(root: str, secret: str) -> dict[str, Any]:
         data = {}
     if status == 200:
         user = data.get("user") or {}
-        name = str(user.get("username") or "an administrator")
+        name = str(user.get("username") or "this account")
+        user_type = str(user.get("type") or "").strip().lower()
+        if user_type not in ("admin", "root") and user.get("isAdmin") is not True:
+            return {
+                "ok": False,
+                "message": "That key works, but it does not belong to an administrator.",
+                "hint": "Use an administrator's API key from Audiobookshelf.",
+            }
         return {
             "ok": True,
             "message": f"The server answers, and the key belongs to {name}.",
@@ -476,7 +483,7 @@ async def _abs_check(root: str, secret: str) -> dict[str, Any]:
         }
     return {
         "ok": False,
-        "message": f"The server answered {resp.status}",
+        "message": f"The server answered {status}",
         "hint": "Check the address and try again.",
     }
 

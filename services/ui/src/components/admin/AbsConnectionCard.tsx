@@ -20,7 +20,7 @@ const KEY = ['abs', 'abs-connection'];
 
 function Editor({ stored, onSaved }: { stored: AbsConnection; onSaved: (message: string) => void }) {
   const [form, setForm] = useState<AbsConnectionInput>({
-    url: stored.url, auth: stored.auth, admin_user: stored.admin_user, secret: '',
+    url: stored.url, auth: 'api_key', admin_user: '', secret: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -29,8 +29,7 @@ function Editor({ stored, onSaved }: { stored: AbsConnection; onSaved: (message:
     setForm((before) => ({ ...before, ...values }));
     setCheck(null);
   };
-  const withKey = form.auth === 'api_key';
-  const keeps = stored.has_secret && stored.auth === form.auth;
+  const keeps = stored.has_secret;
 
   const run = async (save: boolean) => {
     setBusy(true);
@@ -56,21 +55,8 @@ function Editor({ stored, onSaved }: { stored: AbsConnection; onSaved: (message:
         <span>Audiobookshelf address</span>
         <input className={INPUT} value={form.url} onChange={(e) => change({ url: e.target.value })} required inputMode="url" placeholder="https://abs.example.com" autoComplete="off" autoCapitalize="none" />
       </label>
-      <label className={LABEL}>
-        <span>Sign in with</span>
-        <select className={INPUT} value={form.auth} onChange={(e) => change({ auth: e.target.value as 'api_key' | 'password', secret: '' })}>
-          <option value="api_key" className="bg-slate-950">API key (recommended)</option>
-          <option value="password" className="bg-slate-950">Administrator name and password</option>
-        </select>
-      </label>
-      {!withKey ? (
-        <label className={LABEL}>
-          <span>Administrator name</span>
-          <input className={INPUT} value={form.admin_user} onChange={(e) => change({ admin_user: e.target.value })} required autoComplete="off" autoCapitalize="none" />
-        </label>
-      ) : null}
       <div className={LABEL}>
-        <label htmlFor="abs-secret">{withKey ? 'API key' : 'Administrator password'}{keeps ? ' (leave blank to keep the saved one)' : ''}</label>
+        <label htmlFor="abs-secret">Administrator API key{keeps ? ' (leave blank to keep the saved one)' : ''}</label>
         <PasswordField id="abs-secret" className={INPUT} value={form.secret} onChange={(e) => change({ secret: e.target.value })} required={!keeps} autoComplete="new-password" />
       </div>
       <div aria-live="polite" className="text-sm">

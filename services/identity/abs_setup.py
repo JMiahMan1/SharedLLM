@@ -33,7 +33,7 @@ class AbsConnectionWrite(BaseModel):
     """What the admin page saves. A blank secret keeps the one that is stored."""
 
     url: str = Field(max_length=300)
-    auth: str = Field(default="api_key", pattern="^(api_key|password)$")
+    auth: str = Field(default="api_key", pattern="^api_key$")
     admin_user: str = Field(default="", max_length=200)
     secret: str = Field(default="", max_length=500)
 
