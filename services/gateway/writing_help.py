@@ -39,10 +39,12 @@ MAX_PARAGRAPHS_PER_CALL = 2
 
 _TOO_LONG = "The text is too long to improve right now. Try a shorter passage."
 
-_KEEP_NOTE = (
-    "Some paragraphs kept their original words because the improvement changed "
-    "a name, number, date or link."
-)
+def _keep_note(count: int) -> str:
+    plural = "" if count == 1 else "s"
+    return (
+        f"{count} paragraph{plural} kept their original words because the improvement changed "
+        "a name, number, date or link."
+    )
 
 
 def _changed_fact(original: str, improved: str) -> str:
@@ -190,7 +192,7 @@ async def improve_text(text: str, *, source: str) -> dict:
             out.append(batch_text)
             kept += 1
     if kept:
-        notes.append(_KEEP_NOTE)
+        notes.append(_keep_note(kept))
     improved_text = "\n".join(out)
     return {
         "ok": True,
