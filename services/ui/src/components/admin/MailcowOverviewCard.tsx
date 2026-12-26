@@ -6,6 +6,7 @@ import {
   type MailcowOverviewPart,
 } from '../../lib/mail';
 import { HEADER_ACTION } from '../ui/PageHeader';
+import MailcowLogsSection from './MailcowLogsSection';
 
 const KEY = ['mail', 'mailcow-overview'];
 
@@ -154,6 +155,7 @@ export default function MailcowOverviewCard() {
           </dl>
         )}
       </div>
+      <MailcowLogsSection configured={overview.data?.configured === true} />
     </section>
   );
 }
