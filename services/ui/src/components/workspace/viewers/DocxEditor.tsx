@@ -10,6 +10,7 @@ import { useSpelling } from '../../../lib/writingHelp/useSpelling';
 import { improveDocumentText, improveErrorText } from '../../../lib/writingHelp/documents';
 import { useImproveText } from '../../../lib/writingHelp/useImproveText';
 import { readEditor } from '../../../lib/writingHelp/editorText';
+import { improveTarget, replaceEditorRange } from '../../../lib/writingHelp/editorImprove';
 import { blobToBase64 } from '../../../lib/base64';
 
 // DOCX is a ZIP whose body lives in word/document.xml. We render its
@@ -202,6 +203,10 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
     selectionEnd: 0,
   });
 
+  // The range (start, end) in editorField that the current improve offer covers,
+  // so the replace callback can splice only that stretch back in.
+  const improveRangeRef = useRef<{ start: number; end: number } | null>(null);
+
   // Fresh editor text for useImproveText: read from DOM on mount so the hook
   // gets a non-empty field (contentEditable ref is null on first render).
   const [editorField, setEditorField] = useState('');
@@ -211,10 +216,6 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
       if (text !== editorField) setEditorField(text);
     }
   });
-
-  const editorText = useCallback(() => {
-    return editorRef.current ? readEditor(editorRef.current).text : '';
-  }, []);
 
   // "Improve my text" from the shared hook: the same parts as the mail
   // composer, over this editor's text. Changes go in through the editor's own
@@ -226,8 +227,12 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
       const root = editorRef.current;
       if (!root) return;
       root.focus();
-      document.execCommand('selectAll', false);
-      document.execCommand('insertText', false, next);
+      const range = improveRangeRef.current;
+      if (range) {
+        replaceEditorRange(root, range.start, range.end, next.slice(range.start, range.end));
+      } else {
+        replaceEditorRange(root, 0, editorField.length, next);
+      }
     },
     editorField.length,
     true,
@@ -238,14 +243,15 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
   const improveSelection = useCallback(() => {
     const root = editorRef.current;
     if (!root) return;
-    const text = editorText();
-    if (!text.trim()) {
+    const target = improveTarget(root);
+    if (!target) {
       toast.error('Nothing to improve. Put the cursor in a paragraph or mark some text first.');
       return;
     }
-    selectionRef.current = { selectionStart: 0, selectionEnd: text.length };
+    selectionRef.current = { selectionStart: target.start, selectionEnd: target.end };
+    improveRangeRef.current = target;
     void improve.improve();
-  }, [improve, editorText]);
+  }, [improve]);
 
   const makeW = (doc: Document, local: string, attrs: Record<string, string> = {}) => {
     const el = doc.createElementNS(W, qn(local));
