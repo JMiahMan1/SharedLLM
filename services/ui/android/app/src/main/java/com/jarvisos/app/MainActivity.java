@@ -75,6 +75,7 @@ registerPlugin(CommsPlugin.class);
         registerPlugin(ChatShortcutPlugin.class);
         registerPlugin(KeyboardMediaPlugin.class);
         registerPlugin(AppIconsPlugin.class);
+        registerPlugin(ShareTargetPlugin.class);
         super.onCreate(savedInstanceState);
         kioskHardwarePlugin = getKioskHardwarePlugin();
         // The chat's inline video players keep their own iframe navigations
@@ -107,6 +108,7 @@ registerPlugin(CommsPlugin.class);
         applyOverLockScreen();
         SelfUpdate.maybeContinue(this, getIntent());
         maybeOpenPath(getIntent());
+        maybeAcceptShare(getIntent());
         if (savedInstanceState == null) {
             maybeOpenDefaultStartRoute(getIntent());
         }
@@ -135,6 +137,7 @@ registerPlugin(CommsPlugin.class);
             applyOverLockScreen();
             SelfUpdate.maybeContinue(this, intent);
             maybeOpenPath(intent);
+            maybeAcceptShare(intent);
         }
     }
 
@@ -216,6 +219,15 @@ registerPlugin(CommsPlugin.class);
         if (handle != null && handle.getInstance() instanceof PushPlugin) {
             ((PushPlugin) handle.getInstance()).open(route);
         }
+    }
+
+    /**
+     * A share from another app (plain text): hold it for the web side's
+     * "Share to" sheet. The text is never opened as a link and never acted on
+     * here; it is handed over once (ShareTargetPlugin marks the intent).
+     */
+    private void maybeAcceptShare(Intent intent) {
+        ShareTargetPlugin.accept(intent);
     }
 
     /** A notification tap or a chat's home-screen shortcut carries the page to open (a chat, the player). */
