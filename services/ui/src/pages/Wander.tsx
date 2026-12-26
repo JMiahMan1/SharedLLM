@@ -889,7 +889,7 @@ const Wander = () => {
               </div>
             ) : (
               <div
-                className="flex items-center gap-1.5 text-[11px] text-slate-500 px-2 py-1 bg-white/[0.02] rounded-lg border border-white/5"
+                className="flex items-center gap-1.5 text-xs text-slate-500 px-2 py-1 bg-white/[0.02] rounded-lg border border-white/5"
                 title={`Only ${trip.user_name || 'the trip owner'} can edit this trip`}
               >
                 <Lock size={11} className="text-slate-500" />
@@ -937,12 +937,12 @@ const Wander = () => {
 
                     {/* Status Badge */}
                     {trip.status === 'in_progress' ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                      <span className="px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
                         In Progress
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                      <span className="px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
                         <CheckCircle2 size={10} />
                         Completed
                       </span>
@@ -978,14 +978,14 @@ const Wander = () => {
                       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openTripLocations(trip); } }}
                     >
                       <div>
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold">Start</span>
-                        <p className="text-xs font-medium text-slate-200 truncate">
+                        <span className="text-xs text-slate-500 uppercase font-semibold">Start</span>
+                        <p className="text-xs font-medium text-slate-200 break-words [overflow-wrap:anywhere]">
                           {formatTripLocation(trip.start_location, 'Starting Point')}
                         </p>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold">Destination</span>
-                        <p className="text-xs font-medium text-slate-200 truncate">
+                        <span className="text-xs text-slate-500 uppercase font-semibold">Destination</span>
+                        <p className="text-xs font-medium text-slate-200 break-words [overflow-wrap:anywhere]">
                           {formatTripLocation(trip.end_location, 'Destination')}
                         </p>
                       </div>
@@ -995,7 +995,7 @@ const Wander = () => {
                   {/* Telemetry Metrics */}
                   <div className="md:col-span-6 grid grid-cols-3 gap-2 text-center pt-2 md:pt-0 border-t md:border-t-0 md:border-l border-white/5 md:pl-4">
                     <div className="flex flex-col items-center justify-center p-2 rounded-lg bg-white/[0.02]">
-                      <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                      <span className="text-xs text-slate-400 flex items-center gap-1">
                         <span title="GPS Distance is locked and immutable" className="inline-flex">
                           <Lock size={10} className="text-slate-500" aria-label="GPS Distance is locked and immutable" />
                         </span>
@@ -1005,7 +1005,7 @@ const Wander = () => {
                     </div>
 
                     <div className="flex flex-col items-center justify-center p-2 rounded-lg bg-white/[0.02]">
-                      <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                      <span className="text-xs text-slate-400 flex items-center gap-1">
                         <Zap size={10} className="text-amber-400" />
                         Top Speed
                       </span>
@@ -1013,7 +1013,7 @@ const Wander = () => {
                     </div>
 
                     <div className="flex flex-col items-center justify-center p-2 rounded-lg bg-white/[0.02]">
-                      <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                      <span className="text-xs text-slate-400 flex items-center gap-1">
                         {isDrive ? <DollarSign size={10} className="text-emerald-400" /> : <Activity size={10} className="text-purple-400" />}
                         {isDrive ? 'Trip Cost' : 'Activity'}
                       </span>
@@ -1047,7 +1047,7 @@ const Wander = () => {
                       {vehicleSourceLabel(trip.vehicle_source) && (
                         <span
                           data-testid="trip-vehicle-source"
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${
+                          className={`text-xs font-semibold px-2 py-0.5 rounded border ${
                             trip.vehicle_source === 'bluetooth'
                               ? 'bg-sky-500/15 text-sky-200 border-sky-500/30'
                               : 'bg-white/5 text-slate-300 border-white/10'
@@ -1059,7 +1059,7 @@ const Wander = () => {
 
                       {/* Fuel Type Badge */}
                       <span
-                        className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded border ${
+                        className={`text-xs uppercase font-bold px-2 py-0.5 rounded border ${
                           (trip.fuel_type || '').toLowerCase() === 'diesel'
                             ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
                             : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30'
@@ -1096,7 +1096,7 @@ const Wander = () => {
                 )}
 
                 {trip.notes && (
-                  <p className="text-[11px] text-slate-400 mt-2 italic flex items-center gap-1.5">
+                  <p className="text-xs text-slate-400 mt-2 italic flex items-center gap-1.5">
                     <Activity size={11} className="text-slate-500" />
                     {trip.notes}
                   </p>
@@ -1143,13 +1143,13 @@ const Wander = () => {
               <h3 className="font-semibold text-slate-100 flex items-center gap-2">
                 {member.name}
                 {member.name.toLowerCase() === currentUsername && (
-                  <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                  <span className="text-xs uppercase font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
                     You
                   </span>
                 )}
               </h3>
               {nearOf(nearQuery.data?.near, person?.username ?? member.id) && (
-                <span data-testid="member-near" className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-200 border border-emerald-500/30">
+                <span data-testid="member-near" className="inline-block text-xs font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-200 border border-emerald-500/30">
                   {bandLabel(nearOf(nearQuery.data?.near, person?.username ?? member.id)?.band)}
                 </span>
               )}
@@ -1157,7 +1157,7 @@ const Wander = () => {
                 <MapPin size={12} className="text-purple-400" />
                 <span>{member.zone}</span>
                 {member.accuracy != null && (
-                  <span className="text-[10px] text-slate-500" title="GPS accuracy">
+                  <span className="text-xs text-slate-500" title="GPS accuracy">
                     ±{Math.round(member.accuracy)} m
                   </span>
                 )}
@@ -1187,7 +1187,7 @@ const Wander = () => {
             {member.inZones!.slice(0, 3).map((zone) => (
               <span
                 key={zone}
-                className="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25"
+                className="text-xs px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25"
               >
                 {zone.replace(/^zone\./, '').replace(/_/g, ' ')}
               </span>
@@ -1207,7 +1207,7 @@ const Wander = () => {
             </span>
           </div>
           {member.lastUpdated && (
-            <span className="text-[10px] text-slate-500" title={new Date(member.lastUpdated).toLocaleString()}>
+            <span className="text-xs text-slate-500" title={new Date(member.lastUpdated).toLocaleString()}>
               {relativeTime(member.lastUpdated)}
             </span>
           )}
@@ -1271,7 +1271,7 @@ const Wander = () => {
               <h3 className="font-semibold text-slate-100">{group.members.length} people</h3>
               <div className="flex items-center gap-1.5 text-xs text-slate-400">
                 <MapPin size={12} className="text-purple-400 shrink-0" />
-                <span className="truncate capitalize">{group.label}</span>
+                <span className="min-w-0 break-words [overflow-wrap:anywhere] capitalize">{group.label}</span>
               </div>
             </div>
           </div>
@@ -1280,14 +1280,14 @@ const Wander = () => {
           </span>
         </div>
 
-        <p className="text-xs text-slate-400 truncate">{group.members.map((m) => m.name).join(', ')}</p>
+        <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere]">{group.members.map((m) => m.name).join(', ')}</p>
 
         <div className="flex items-center justify-between text-xs pt-2 border-t border-white/5 text-slate-400">
           <div className="flex items-center gap-1.5">
             <Gauge size={13} className={anyMoving ? 'text-emerald-400 animate-pulse' : 'text-slate-500'} />
             <span>{anyMoving ? 'Some in motion' : 'All stationary'}</span>
           </div>
-          <span className="text-[10px] text-slate-500">{expanded ? 'Tap to collapse' : 'Tap to expand'}</span>
+          <span className="text-xs text-slate-500">{expanded ? 'Tap to collapse' : 'Tap to expand'}</span>
         </div>
       </div>
     );
@@ -1323,39 +1323,39 @@ const Wander = () => {
         />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-sm font-semibold text-slate-100">{member.name}</span>
+            <span className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-semibold text-slate-100">{member.name}</span>
             {member.name.toLowerCase() === currentUsername && (
-              <span className="shrink-0 rounded bg-purple-500/20 px-1 text-[10px] font-bold uppercase text-purple-300">
+              <span className="shrink-0 rounded bg-purple-500/20 px-1 text-xs font-bold uppercase text-purple-300">
                 You
               </span>
             )}
             {near && (
               <span
                 data-testid="member-near"
-                className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/15 px-1 text-[10px] font-semibold text-emerald-200"
+                className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/15 px-1 text-xs font-semibold text-emerald-200"
               >
                 {bandLabel(near.band)}
               </span>
             )}
           </div>
-          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-slate-400">
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-slate-400">
             <MapPin size={11} className="shrink-0 text-purple-400" />
-            <span className="truncate">{member.zone}</span>
+            <span className="min-w-0 break-words [overflow-wrap:anywhere]">{member.zone}</span>
             {room && (
               <span
                 data-testid="member-room"
-                className={`min-w-0 truncate ${member.roomStale ? 'text-slate-500' : 'text-emerald-300'}`}
+                className={`min-w-0 break-words [overflow-wrap:anywhere] ${member.roomStale ? 'text-slate-500' : 'text-emerald-300'}`}
               >
                 {room}
               </span>
             )}
           </div>
-          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500">
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
             <Gauge
               size={11}
               className={`shrink-0 ${member.isMoving || member.activity === 'driving' ? 'animate-pulse text-emerald-400' : 'text-slate-500'}`}
             />
-            <span data-testid="member-motion" className="truncate">
+            <span data-testid="member-motion" className="min-w-0 break-words [overflow-wrap:anywhere]">
               {member.isMoving ? `${member.speedMph} mph (In Motion)` : motionLabel(member) ?? 'Speed not known'}
             </span>
           </div>
@@ -1368,7 +1368,7 @@ const Wander = () => {
         </div>
         <div className="flex shrink-0 flex-col items-end gap-0.5">
           {member.lastUpdated && (
-            <span className="text-[10px] text-slate-500" title={new Date(member.lastUpdated).toLocaleString()}>
+            <span className="text-xs text-slate-500" title={new Date(member.lastUpdated).toLocaleString()}>
               {relativeTime(member.lastUpdated)}
             </span>
           )}
@@ -1425,10 +1425,10 @@ const Wander = () => {
             })}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-slate-100">{group.members.length} people</p>
-            <p className="truncate text-[11px] capitalize text-slate-400">{group.label}</p>
+            <p className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-semibold text-slate-100">{group.members.length} people</p>
+            <p className="min-w-0 break-words [overflow-wrap:anywhere] text-xs capitalize text-slate-400">{group.label}</p>
           </div>
-          <span className="shrink-0 text-[11px] text-slate-500">{anyMoving ? 'Some in motion' : 'All stationary'}</span>
+          <span className="shrink-0 text-xs text-slate-500">{anyMoving ? 'Some in motion' : 'All stationary'}</span>
           <span className="shrink-0 text-slate-400" aria-hidden>
             {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           </span>
@@ -1498,27 +1498,27 @@ const Wander = () => {
     {/* Aggregate Statistics Ribbon */}
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
       <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
-        <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Total Trips</span>
+        <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Total Trips</span>
         <span className="text-xl sm:text-2xl font-bold text-white mt-1">{stats.count}</span>
-        <span className="text-[10px] text-slate-500 mt-0.5">{stats.sharedCount} shared rides</span>
+        <span className="text-xs text-slate-500 mt-0.5">{stats.sharedCount} shared rides</span>
       </div>
 
       <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
-        <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Total Distance</span>
+        <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Total Distance</span>
         <span className="text-xl sm:text-2xl font-bold text-indigo-400 mt-1">{Number.isFinite(stats.miles) ? stats.miles.toFixed(1) : '0.0'} mi</span>
-        <span className="text-[10px] text-slate-500 mt-0.5">Immutable GPS distance</span>
+        <span className="text-xs text-slate-500 mt-0.5">Immutable GPS distance</span>
       </div>
 
       <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
-        <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Fuel Consumed</span>
+        <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Fuel Consumed</span>
         <span className="text-xl sm:text-2xl font-bold text-purple-400 mt-1">{formatFuelSummary(stats.fuel)}</span>
-        <span className="text-[10px] text-slate-500 mt-0.5">Driving trips only</span>
+        <span className="text-xs text-slate-500 mt-0.5">Driving trips only</span>
       </div>
 
       <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
-        <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Estimated Cost</span>
+        <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Estimated Cost</span>
         <span className="text-xl sm:text-2xl font-bold text-emerald-400 mt-1">{formatCostSummary(stats.cost)}</span>
-        <span className="text-[10px] text-slate-500 mt-0.5">Gas / Diesel fuel price</span>
+        <span className="text-xs text-slate-500 mt-0.5">Gas / Diesel fuel price</span>
       </div>
     </div>
     </>
@@ -1638,7 +1638,7 @@ const Wander = () => {
               </button>
               <div className="text-center min-w-0">
                 <p className="text-sm font-semibold text-slate-100" data-testid="period-title">{periodView.title}</p>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   {periodView.stats.count} trip{periodView.stats.count === 1 ? '' : 's'} | {roundForDisplay(periodView.stats.miles)} mi | {formatCostSummary(periodView.stats.cost)}
                 </p>
               </div>
@@ -1663,7 +1663,7 @@ const Wander = () => {
                 <section key={group.key} className="space-y-3" data-testid="trip-group">
                   <div className="flex items-baseline justify-between gap-3 border-b border-white/5 pb-1.5">
                     <h3 className="text-sm font-semibold text-slate-200">{group.label}</h3>
-                    <span className="text-[11px] text-slate-500">
+                    <span className="text-xs text-slate-500">
                       {group.stats.count} trip{group.stats.count === 1 ? '' : 's'} | {roundForDisplay(group.stats.miles)} mi | {formatCostSummary(group.stats.cost)}
                     </span>
                   </div>
@@ -1726,17 +1726,17 @@ const Wander = () => {
               { target: 'end' as const, label: 'Destination', value: editEndName, setValue: setEditEndName, address: editEndAddress },
             ].map((field) => (
               <div key={field.target} className="space-y-1.5 p-3 rounded-xl bg-slate-900/50 border border-white/5">
-                <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">{field.label}</p>
+                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">{field.label}</p>
                 <input
                   type="text"
                   value={field.value}
                   onChange={(e) => field.setValue(e.target.value)}
                   placeholder={field.target === 'start' ? 'Starting place' : 'Destination'}
                   aria-label={field.label}
-                  className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+                  className="w-full min-h-11 bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-base text-white focus:outline-none focus:border-purple-500"
                 />
                 {field.address && (
-                  <p className="text-[11px] text-slate-500 truncate" title={field.address}>
+                  <p className="text-xs text-slate-500 break-words [overflow-wrap:anywhere]" title={field.address}>
                     {field.address}
                   </p>
                 )}
@@ -1755,9 +1755,9 @@ const Wander = () => {
                 </button>
                 {suggestTarget === field.target && (
                   <div className="flex flex-wrap gap-2 pt-1" data-testid={`suggestions-${field.target}`}>
-                    {suggestLoading && <p className="text-[11px] text-slate-500">Looking around...</p>}
+                    {suggestLoading && <p className="text-xs text-slate-500">Looking around...</p>}
                     {!suggestLoading && suggestions.length === 0 && (
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-xs text-slate-500">
                         No named places nearby. Keep the address or type a name.
                       </p>
                     )}
@@ -1768,7 +1768,7 @@ const Wander = () => {
                         onClick={() => applySuggestion(s)}
                         className="inline-flex max-sm:min-h-11 items-center gap-1.5 px-3 py-1.5 rounded-full text-xs bg-slate-800/80 border border-white/10 text-slate-200 hover:border-purple-500/50 hover:text-white transition-colors max-w-full"
                       >
-                        <span className="truncate">{s.name}</span>
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere]">{s.name}</span>
                         <span className="text-slate-500 shrink-0">
                           | {s.kind}
                           {formatDistanceMeters(s.distance_m)}
@@ -1790,7 +1790,7 @@ const Wander = () => {
             <select id="wander-activity-type"
               value={editActivityType}
               onChange={(e) => setEditActivityType(e.target.value)}
-              className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-purple-500"
+              className="w-full min-h-11 bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2.5 text-base text-white focus:outline-none focus:border-purple-500"
             >
               {Object.entries(ACTIVITY_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>
@@ -1799,7 +1799,7 @@ const Wander = () => {
               ))}
             </select>
             {editActivityType !== 'driving' && (
-              <p className="text-[11px] text-slate-500">Non-driving activities don&apos;t consume fuel, so cost fields will be zeroed.</p>
+              <p className="text-xs text-slate-500">Non-driving activities don&apos;t consume fuel, so cost fields will be zeroed.</p>
             )}
           </div>
 
@@ -1812,7 +1812,7 @@ const Wander = () => {
             <select id="wander-saved-vehicle"
               value={selectedVehicleId}
               onChange={(e) => handleVehicleSelect(e.target.value)}
-              className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-purple-500"
+              className="w-full min-h-11 bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2.5 text-base text-white focus:outline-none focus:border-purple-500"
             >
               <option value="">Custom Vehicle Override</option>
               {vehicles.map((v) => (
@@ -1848,7 +1848,7 @@ const Wander = () => {
               value={editVehicleName}
               onChange={(e) => setEditVehicleName(e.target.value)}
               placeholder="e.g. 2011 Ford F-250 Super Duty"
-              className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+              className="w-full min-h-11 bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-base text-white focus:outline-none focus:border-purple-500"
             />
           </div>
 
@@ -1862,7 +1862,7 @@ const Wander = () => {
               <select id="wander-fuel-type"
                 value={editFuelType}
                 onChange={(e) => setEditFuelType(e.target.value)}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+                className="w-full min-h-11 bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-base text-white focus:outline-none focus:border-purple-500"
               >
                 <option value="gasoline">Gasoline</option>
                 <option value="diesel">Diesel</option>
@@ -1882,7 +1882,7 @@ const Wander = () => {
                 min="1"
                 value={editMpg}
                 onChange={(e) => setEditMpg(e.target.value)}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+                className="w-full min-h-11 bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-base text-white focus:outline-none focus:border-purple-500"
               />
             </div>
 
@@ -1897,7 +1897,7 @@ const Wander = () => {
                 min="0"
                 value={editCostPerGallon}
                 onChange={(e) => setEditCostPerGallon(e.target.value)}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+                className="w-full min-h-11 bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-base text-white focus:outline-none focus:border-purple-500"
               />
             </div>
           </div>
@@ -1912,22 +1912,22 @@ const Wander = () => {
               value={editNotes}
               onChange={(e) => setEditNotes(e.target.value)}
               placeholder="e.g. Evening trail ride"
-              className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+              className="w-full min-h-11 bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-base text-white focus:outline-none focus:border-purple-500"
             />
           </div>
 
           {/* Live Recalculation Preview */}
           <div className="p-4 rounded-xl bg-slate-900/80 border border-white/10 grid grid-cols-3 gap-3 text-center">
             <div>
-              <span className="text-[10px] text-slate-400 uppercase font-semibold">Distance</span>
+              <span className="text-xs text-slate-400 uppercase font-semibold">Distance</span>
               <p className="text-base font-bold text-white mt-0.5">{roundForDisplay(editingTrip.distance_miles)} mi</p>
             </div>
             <div>
-              <span className="text-[10px] text-slate-400 uppercase font-semibold">New Fuel Used</span>
+              <span className="text-xs text-slate-400 uppercase font-semibold">New Fuel Used</span>
               <p className="text-base font-bold text-purple-300 mt-0.5">{previewFuelUsed} gal</p>
             </div>
             <div>
-              <span className="text-[10px] text-slate-400 uppercase font-semibold">Recalculated Cost</span>
+              <span className="text-xs text-slate-400 uppercase font-semibold">Recalculated Cost</span>
               <p className="text-base font-bold text-emerald-400 mt-0.5">${previewCost}</p>
             </div>
           </div>
@@ -2011,7 +2011,7 @@ const Wander = () => {
                       </div>
                       <div>
                         <p className="text-sm font-semibold text-slate-200">{member.name}</p>
-                        <p className="text-[10px] text-slate-500">{member.zone}</p>
+                        <p className="text-xs text-slate-500">{member.zone}</p>
                       </div>
                     </label>
                   );
@@ -2065,7 +2065,7 @@ const Wander = () => {
             <div className="bg-black/30 rounded-lg p-3">
               <div className="flex items-center gap-2 text-emerald-400 mb-1">
                 <div className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span className="font-semibold uppercase text-[10px]">{tripLocations.start.name}</span>
+                <span className="font-semibold uppercase text-xs">{tripLocations.start.name}</span>
               </div>
               {tripLocations.start.lat != null && tripLocations.start.lon != null ? (
                 <p className="text-slate-400">{tripLocations.start.lat.toFixed(4)}, {tripLocations.start.lon.toFixed(4)}</p>
@@ -2076,7 +2076,7 @@ const Wander = () => {
             <div className="bg-black/30 rounded-lg p-3">
               <div className="flex items-center gap-2 text-rose-400 mb-1">
                 <div className="w-2 h-2 rounded-full bg-rose-400" />
-                <span className="font-semibold uppercase text-[10px]">{tripLocations.end.name}</span>
+                <span className="font-semibold uppercase text-xs">{tripLocations.end.name}</span>
               </div>
               {tripLocations.end.lat != null && tripLocations.end.lon != null ? (
                 <p className="text-slate-400">{tripLocations.end.lat.toFixed(4)}, {tripLocations.end.lon.toFixed(4)}</p>
@@ -2219,7 +2219,7 @@ const Wander = () => {
               <div className="flex items-start justify-between gap-2 px-1">
                 <div>
                   <h2 className="text-base font-bold text-slate-100">Family</h2>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-400">
                     {sharingCount} of {familyMembers.length} sharing
                   </p>
                 </div>
@@ -2295,7 +2295,7 @@ const Wander = () => {
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div data-testid="wander-page" className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* A phone that stopped reporting must never look like "nobody moved". */}
       <SensorStatusBanner />
 
@@ -2331,7 +2331,7 @@ const Wander = () => {
             <h1 className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-purple-300 via-pink-300 to-indigo-300 bg-clip-text text-transparent">
               Wander
             </h1>
-            <p className="text-xs sm:text-sm text-slate-400">
+            <p className="text-sm text-slate-400">
               Family presence, places, and trips. Inspired by Elijah&apos;s journey in the wilderness (1 Kings 17:3-6). Steps and workouts live on Health.
             </p>
           </div>

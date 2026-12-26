@@ -130,7 +130,7 @@ export default function VehicleBluetoothPanel({ vehicles, currentUser, isAdmin, 
           return (
             <li key={v.id} className="space-y-2 rounded-xl border border-white/5 bg-white/5 p-3" data-testid={`vehicle-bt-${v.id}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-sm font-semibold text-white">{v.name}</span>
+                <span className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-semibold text-white">{v.name}</span>
                 {android && (
                   <button
                     type="button"
@@ -154,8 +154,8 @@ export default function VehicleBluetoothPanel({ vehicles, currentUser, isAdmin, 
                       className="flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 py-1 pl-3 pr-1 text-xs text-sky-100"
                     >
                       <Bluetooth size={12} className="shrink-0" />
-                      <span className="min-w-0 truncate">{linkLabel(l)}</span>
-                      <span className="shrink-0 font-mono text-[10px] text-sky-300/70">{shortAddress(l.address)}</span>
+                      <span className="min-w-0 break-words [overflow-wrap:anywhere]">{linkLabel(l)}</span>
+                      <span className="shrink-0 font-mono text-xs text-sky-300/70">{shortAddress(l.address)}</span>
                       {mayUnlink(l) && (
                         <button
                           type="button"
@@ -253,11 +253,11 @@ function DevicePicker({
           >
             <Bluetooth size={14} className={`mt-0.5 shrink-0 ${row.connected ? 'text-sky-300' : 'text-slate-500'}`} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm text-white">{row.name || 'Unnamed device'}</span>
-              <span className="block text-[11px] text-slate-400">
+              <span className="block break-words [overflow-wrap:anywhere] text-sm text-white">{row.name || 'Unnamed device'}</span>
+              <span className="block text-xs text-slate-400">
                 <span className="font-mono">{row.address}</span>
               </span>
-              <span className={`block text-[11px] ${row.pickable ? 'text-emerald-300' : 'text-slate-400'}`}>{row.note}</span>
+              <span className={`block text-xs ${row.pickable ? 'text-emerald-300' : 'text-slate-400'}`}>{row.note}</span>
             </span>
           </button>
         </li>

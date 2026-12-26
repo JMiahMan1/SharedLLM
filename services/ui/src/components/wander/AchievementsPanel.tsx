@@ -95,7 +95,7 @@ export default function AchievementsPanel({ userId }: AchievementsPanelProps) {
               value={weeklyDraft}
               onChange={(e) => setWeeklyDraft(e.target.value)}
               aria-label="Weekly step goal"
-              className="glass-input px-2 py-1 text-xs w-28 block"
+              className="glass-input min-h-11 px-2 py-1 text-base w-28 block"
             />
           </label>
           <label className="space-y-1 text-slate-400">
@@ -107,13 +107,13 @@ export default function AchievementsPanel({ userId }: AchievementsPanelProps) {
               value={workoutsDraft}
               onChange={(e) => setWorkoutsDraft(e.target.value)}
               aria-label="Workouts per week goal"
-              className="glass-input px-2 py-1 text-xs w-20 block"
+              className="glass-input min-h-11 px-2 py-1 text-base w-20 block"
             />
           </label>
-          <button type="button" className="glass-button px-3 py-1.5 text-xs" onClick={() => void saveGoals()}>
+          <button type="button" className="glass-button min-h-11 px-3 py-1.5 text-xs" onClick={() => void saveGoals()}>
             Save
           </button>
-          <button type="button" className="glass-button px-3 py-1.5 text-xs" onClick={() => setEditingGoals(false)}>
+          <button type="button" className="glass-button min-h-11 px-3 py-1.5 text-xs" onClick={() => setEditingGoals(false)}>
             Cancel
           </button>
           <span className="text-xs text-slate-500">

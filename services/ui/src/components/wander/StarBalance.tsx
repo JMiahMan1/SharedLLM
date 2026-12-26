@@ -185,7 +185,7 @@ export default function StarBalance({ userId, admin = false }: { userId?: string
       {data && data.grants.length > 0 && (
         <ul className="space-y-1 text-xs text-slate-400" data-testid="star-ledger">
           {data.grants.slice(0, 5).map((grant_, i) => (
-            <li key={`${grant_.at}-${i}`} className="truncate">
+            <li key={`${grant_.at}-${i}`} className="break-words [overflow-wrap:anywhere]">
               <span className={grant_.stars >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
                 {grant_.stars >= 0 ? `+${grant_.stars}` : grant_.stars}
               </span>{' '}
