@@ -151,11 +151,13 @@ export default function VehicleBluetoothPanel({ vehicles, currentUser, isAdmin, 
                   {links.map((l) => (
                     <li
                       key={l.address}
-                      className="flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 py-1 pl-3 pr-1 text-xs text-sky-100"
+                      className="flex min-w-0 max-w-full items-center gap-1.5 rounded-3xl border border-sky-500/30 bg-sky-500/10 py-1 pl-3 pr-1 text-xs text-sky-100"
                     >
                       <Bluetooth size={12} className="shrink-0" />
-                      <span className="min-w-0 break-words [overflow-wrap:anywhere]">{linkLabel(l)}</span>
-                      <span className="shrink-0 font-mono text-xs text-sky-300/70">{shortAddress(l.address)}</span>
+                      <span className="flex min-w-0 flex-wrap gap-x-1.5">
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere]">{linkLabel(l)}</span>
+                        <span className="font-mono text-xs text-sky-300/70">{shortAddress(l.address)}</span>
+                      </span>
                       {mayUnlink(l) && (
                         <button
                           type="button"
