@@ -175,7 +175,7 @@ const ChoresProgressWidget = ({ settingsButton }: IWidgetProps) => {
               marginLeft: i === 0 ? 0 : -size * 0.3,
               background: color,
               color: textOn(color),
-              fontSize: Math.max(9, size * 0.4),
+              fontSize: Math.max(12, size * 0.4),
               zIndex: names.length - i,
             }}
           >
@@ -250,7 +250,7 @@ const ChoresProgressWidget = ({ settingsButton }: IWidgetProps) => {
         {chore.completed && <Check size={24} style={{ color: textOn(color) }} />}
       </span>
       <span
-        className={`min-w-0 flex-1 truncate text-lg font-bold ${chore.completed ? 'line-through' : ''}`}
+        className={`min-w-0 flex-1 text-lg font-bold [overflow-wrap:anywhere] ${chore.completed ? 'line-through' : ''}`}
         style={{ color: chore.completed ? 'var(--os-ink-faint)' : 'var(--os-ink)' }}
       >
         {chore.emoji_icon ? `${chore.emoji_icon} ` : ''}
@@ -302,7 +302,7 @@ const ChoresProgressWidget = ({ settingsButton }: IWidgetProps) => {
             {initials(name)}
           </span>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-xl font-bold" style={{ color: 'var(--os-ink)' }}>
+            <div className="text-xl font-bold [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink)' }}>
               {name}
             </div>
             <div className="text-sm font-bold" style={{ color: 'var(--os-ink-faint)' }}>
@@ -457,7 +457,7 @@ const ChoresProgressWidget = ({ settingsButton }: IWidgetProps) => {
       </div>
 
       <div className="flex-1 text-left min-w-0">
-        <p className={`text-sm truncate ${chore.completed ? 'text-slate-400 line-through' : 'text-white'}`}>
+        <p className={`text-sm min-w-0 [overflow-wrap:anywhere] ${chore.completed ? 'text-slate-400 line-through' : 'text-white'}`}>
           {chore.emoji_icon ? `${chore.emoji_icon} ` : ''}
           {chore.title}
         </p>

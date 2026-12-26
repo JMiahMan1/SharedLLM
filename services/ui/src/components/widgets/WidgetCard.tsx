@@ -121,7 +121,7 @@ export const WidgetCard: React.FC<WidgetCardProps> = ({
             {icon}
           </span>
         )}
-        <h4 className="text-sm font-bold text-white tracking-wide truncate">{title}</h4>
+        <h4 className="text-sm font-bold text-white tracking-wide min-w-0 [overflow-wrap:anywhere]">{title}</h4>
       </div>
 
       {/* Right: actions + expand + settings */}

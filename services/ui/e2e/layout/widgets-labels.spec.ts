@@ -93,7 +93,7 @@ test.describe('Widgets readable labels', () => {
       const errors = await open(page);
       await page.locator('[data-widget="climate"]').getByRole('button', { name: 'Devices' }).click();
       await expect(page.getByRole('dialog', { name: 'Climate widget devices' })).toBeVisible();
-      await expect(page.getByText('Upstairs bonus room over the garage')).toBeVisible();
+      await expect(page.getByRole('dialog').getByText('Upstairs bonus room over the garage')).toBeVisible();
       await look(page, 'body', `climate-dialog-${width}-${zoom * 100}`.toLowerCase(), zoom, info);
       expect(errors).toEqual([]);
     });
@@ -104,7 +104,7 @@ test.describe('Widgets readable labels', () => {
       const errors = await open(page);
       await page.locator('[data-widget="climate"]').getByRole('button', { name: 'Devices' }).click();
       await expect(page.getByRole('dialog', { name: 'Climate widget devices' })).toBeVisible();
-      await expect(page.getByText('Upstairs bonus room over the garage')).toBeVisible();
+      await expect(page.getByRole('dialog').getByText('Upstairs bonus room over the garage')).toBeVisible();
       await look(page, 'body', `climate-dialog-${zoom * 100}`.toLowerCase(), zoom, info);
       expect(errors).toEqual([]);
     });
