@@ -22,7 +22,7 @@ from services.gateway.config import IDENTITY_SVC, INTERNAL_SECRET
 from services.gateway import local_ai
 from services.gateway.llm_providers import get_provider, strip_thinking_blocks
 from services.gateway.messaging import PRIORITY_LOW
-from services.gateway.writing_help import MAX_TOTAL
+
 
 log = logging.getLogger("gateway.writing_voice")
 
