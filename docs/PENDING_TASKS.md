@@ -517,6 +517,8 @@ existing Nextcloud private calendars need migration.
 - **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
   Memories. Adding a frame and sending one picture are done. Still open: a whole
   selection at once, a caption, and a try with the frame in the house.
+
+- Frame around every page: labels large enough to read (asked 2026-12-26): UI bars, menus and notices around every page have words at least 12 px (text-xs) at all widths; fields at least 16 px (text-base). Bottom bar keeps six entries at 320 px at 130 % text: shorter words or two lines, never cut one, tap targets of 44 px stay. Rows wrap, boxes grow with min-h- instead of h-; names shown whole with [overflow-wrap:anywhere]. New browser test opens the bottom bar's "More" sheet, the notices and the profile menu on all browser sizes at 100 % and 130 % text with long made-up names. No finding may be filtered out or skipped: repair the page, not the test. UI must work at 320 and 360 px with 130 % text: no cut-off words, no sideways scrolling, tap targets of 44 px.
 - **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`):
   in use since 2026-12-25, with the old messages and files copied; the switch
   back to Talk (`family_chat_backend`) stays. Links have cards and play, as in

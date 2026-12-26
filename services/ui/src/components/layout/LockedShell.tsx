@@ -87,11 +87,11 @@ function NavItem({ to, label, icon: Icon, end }: { to: string; label: string; ic
     <NavLink
       to={to}
       end={end}
-      className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-[11px] ${active ? 'text-purple-300' : 'text-slate-400'}`}
+      className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-xs ${active ? 'text-purple-300' : 'text-slate-400'}`}
       aria-current={active ? 'page' : undefined}
     >
       <Icon size={20} aria-hidden />
-      <span className="truncate">{label}</span>
+      <span className="w-full whitespace-normal break-words [overflow-wrap:anywhere] text-center leading-tight">{label}</span>
     </NavLink>
   );
 }
