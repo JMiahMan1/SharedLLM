@@ -7,7 +7,7 @@ import type { TelemetryNotification } from '../../types/api';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
 import { useSystemHealth } from '../../hooks/useSystemHealth';
-import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { relativeTime } from '../../lib/wanderTrips';
 import { useClearedAt, useDismissed, newerThan } from '../../lib/clearedAt';
 import SwipeToDismiss from '../ui/SwipeToDismiss';
@@ -124,10 +124,10 @@ const Header = () => {
   
   const { data: health, isLoading, error } = useSystemHealth();
 
-  // The full prompt overflows the phone header (the bar shares its row with the
-  // mic), so the narrow screen gets a short one. The aria-label stays the full
+  // The full prompt overflows a phone's or an upright tablet's header (the bar shares
+  // its row with the mic), so the narrow screen gets a short one. The aria-label stays the full
   // sentence, so the control is still described the same way everywhere.
-  const isPhone = useMediaQuery(PHONE_QUERY);
+  const isNarrow = useMediaQuery('(max-width: 1023px)');
 
   // The bell shows this user's own notices from the telemetry outbox: family
   // arrivals/departures, leave-by reminders, finished reports: the same
@@ -180,12 +180,12 @@ const Header = () => {
   const statusText = error ? 'Offline' : (isLoading ? 'Polling...' : (health?.status || 'Unknown'));
 
   return (
-    <header className="h-14 md:h-20 flex items-center justify-between px-4 md:px-8 bg-transparent">
+    <header className="min-h-14 md:min-h-20 flex items-center justify-between px-4 md:px-8 bg-transparent">
       {/* On a phone this used to be `md:flex hidden`, so the only way to reach
           the pages that are not pinned to the bottom bar was to scroll the More
           sheet. The phone header renders it too now, just smaller. */}
       <div className="flex-1 min-w-0 max-w-2xl relative group flex mr-3 md:mr-6" ref={navRef}>
-        <div className="absolute inset-y-0 left-3 md:left-4 flex items-center pointer-events-none text-slate-400 group-focus-within:text-purple-400 transition-colors">
+        <div className="absolute inset-y-0 left-3 md:left-4 z-10 flex items-center pointer-events-none text-slate-400 group-focus-within:text-purple-400 transition-colors">
           <Search size={20} />
         </div>
         <input
@@ -212,13 +212,13 @@ const Header = () => {
               setNavOpen(false); setNavQuery(''); setNavActiveIndex(0);
             }
           }}
-          placeholder={isPhone ? 'Search...' : 'Search everything...'}
+          placeholder={isNarrow ? 'Search...' : 'Search everything...'}
           data-global-search
-          className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-sm md:h-12 md:text-lg"
+          className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-base md:h-12 md:text-lg"
           aria-label="Search pages, tabs and settings"
         />
         {!navQuery && (
-          <kbd className="pointer-events-none hidden lg:inline-flex items-center gap-0.5 absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+          <kbd className="pointer-events-none hidden lg:inline-flex items-center gap-0.5 absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-xs text-slate-400">
             ⌘K
           </kbd>
         )}
@@ -235,7 +235,7 @@ const Header = () => {
                   className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 pointer-coarse:min-h-11 rounded-lg text-left transition-colors ${idx === navActiveIndex ? 'bg-white/10' : 'hover:bg-white/5'}`}
                 >
                   <span className="text-sm text-white font-medium">{m.label}</span>
-                  <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 bg-white/5 px-2 py-0.5 rounded-md">
+                  <span className="text-xs font-black uppercase tracking-widest text-slate-500 bg-white/5 px-2 py-0.5 rounded-md">
                     {m.section}
                   </span>
                 </button>
@@ -288,7 +288,7 @@ const Header = () => {
           </button>
 
           {showNotifications && (
-            <div className="fixed left-4 right-4 top-[calc(4rem+var(--safe-top))] sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-4 sm:w-80 glass-menu p-4 z-50 animate-in slide-in-from-top-2 duration-200">
+            <div data-testid="notifications-panel" className="fixed left-4 right-4 top-[calc(4rem+var(--safe-top))] sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-4 sm:w-80 glass-menu p-4 z-50 animate-in slide-in-from-top-2 duration-200">
               <div className="mb-3 flex items-center justify-between gap-3 border-b border-white/5 pb-2">
                 <h4 className="text-sm font-bold text-white">Notifications</h4>
                 {visible.length > 0 && (
@@ -335,9 +335,9 @@ const Header = () => {
                         <>
                           <p className="text-xs text-white font-medium break-words">{n.title}</p>
                           {(n.body || n.error) && (
-                            <p className="text-[11px] text-slate-300 mt-1 break-words whitespace-pre-line">{n.body || n.error}</p>
+                            <p className="text-xs text-slate-300 mt-1 break-words whitespace-pre-line">{n.body || n.error}</p>
                           )}
-                          <p className="text-[10px] text-slate-500 mt-1.5">{relativeTime(n.created_at)}</p>
+                          <p className="text-xs text-slate-500 mt-1.5">{relativeTime(n.created_at)}</p>
                         </>
                       );
                       const open = (path: string) => {
@@ -379,8 +379,8 @@ const Header = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="text-right hidden sm:block">
-            <p className="text-sm font-semibold text-white">{account?.username || 'Guest'}</p>
+          <div className="text-right hidden sm:block" data-testid="header-account">
+            <p className="ml-auto max-w-[12em] lg:max-w-[21em] text-sm font-semibold leading-tight text-white [overflow-wrap:anywhere]">{account?.username || 'Guest'}</p>
             <p className="text-xs text-slate-500">{account?.is_admin ? 'Admin' : 'Family Member'}</p>
           </div>
           <div className="relative" ref={profileRef} data-testid="profile-menu-root">
@@ -420,8 +420,8 @@ const Header = () => {
                     size={32}
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-white truncate">{account?.username || 'Guest'}</p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-sm font-semibold text-white break-words [overflow-wrap:anywhere]">{account?.username || 'Guest'}</p>
+                    <p className="text-xs text-slate-500">
                       {account?.is_admin ? 'Admin' : 'Family Member'}
                     </p>
                   </div>
