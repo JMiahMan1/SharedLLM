@@ -90,7 +90,7 @@ import type {
   StudioRunResult,
   StudioVerdict,
 } from '../lib/studio';
-import type { MixFormat, MixTrack, SongChangeRequest, SongOrder, SongRequest, WorkspaceSong, WorkspaceSongs } from '../lib/songs';
+import type { MixFormat, MixTrack, SongChangeRequest, TalkRequest, SongOrder, SongRequest, WorkspaceSong, WorkspaceSongs } from '../lib/songs';
 import { Capacitor } from '@capacitor/core';
 import { nativeBinaryAdapter, wantsNativeBinary } from '../lib/nativeBinary';
 import { nearbyState, type NearbyParts, type NearbySettingsState } from '../lib/nearbySettings';
@@ -7186,6 +7186,11 @@ export const api = {
   async workspaceSongs(workspaceId: string): Promise<WorkspaceSongs> {
     const resp = await apiClient.post('/api/studio/music/list', { workspace_id: workspaceId }, { timeout: 90_000 });
     return resp.data;
+  },
+
+  /** A podcast or a scene in lifelike voices; answers with the order. */
+  async orderWorkspaceTalk(workspaceId: string, talk: TalkRequest): Promise<void> {
+    await apiClient.post('/api/studio/assets/narration', { workspace_id: workspaceId, ...talk });
   },
 
   async orderWorkspaceSong(workspaceId: string, song: SongRequest): Promise<{ job: SongOrder }> {

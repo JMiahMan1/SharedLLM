@@ -41,6 +41,10 @@ async function openMusic(page: Page) {
   await page.route('**/api/workspaces/song/integrations', (route) => route.fulfill({ json: { workspace_id: 'song', alpaca: {}, curator: {}, services: [] } }));
   await page.route('**/api/studio/profile**', (route) => route.fulfill({ json: { stack: 'unknown', commands: {} } }));
   await page.route('**/api/studio/assets**', (route) => route.fulfill({ json: { assets: [], updated_at: null } }));
+  await page.route('**/api/studio/assets/narration', (route) => {
+    asked.push({ path: 'narration', body: route.request().postDataJSON() as Record<string, unknown> });
+    return route.fulfill({ json: { ok: true, job: { id: 'job00003', status: 'queued', path: 'assets/on-the-porch.wav' } } });
+  });
   await page.route('**/api/studio/music/*', (route) => {
     const path = route.request().url().split('/').pop() ?? '';
     const body = route.request().postDataJSON() as Record<string, unknown>;
@@ -155,4 +159,30 @@ test('shows the chords and notes of a song, and writes new ones', async ({ page 
   expect(asked[0].body).toEqual({ workspace_id: 'song', path: 'assets/coming-home.wav', change: 'sheets', lyrics: WORDS });
   await enlargeText(page);
   await looksRight(page);
+});
+
+test('records a podcast of two people', async ({ page }, info) => {
+  const { studio, asked } = await openMusic(page);
+  await studio.getByRole('button', { name: 'New podcast' }).click();
+  const talk = studio.getByTestId('new-talk');
+  await talk.getByLabel('Name').first().fill('On the porch');
+  const guest = talk.getByTestId('talk-voice').nth(1);
+  await guest.getByLabel('Name').fill('Tessa');
+  await guest.getByRole('combobox', { name: 'Voice' }).selectOption('Older woman, kind');
+  const words = talk.getByRole('textbox', { name: 'What they say' });
+  const record = talk.getByRole('button', { name: 'Record it' });
+  await words.fill('Welcome to the porch.');
+  await expect(talk.getByRole('alert')).toContainText('must begin with a name');
+  await expect(record).toBeDisabled();
+  await words.fill('Host: Welcome to the porch.\nTessa (amused): (laugh) Thank you!');
+  await snap(page, info, 'new-podcast');
+  await looksRight(page);
+  await enlargeText(page);
+  await looksRight(page);
+  await record.click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0].body).toMatchObject({ workspace_id: 'song', name: 'On the porch', text: 'Host: Welcome to the porch.\nTessa (amused): (laugh) Thank you!' });
+  expect(Object.keys(asked[0].body.voices as object)).toEqual(['Host', 'Tessa']);
+  expect((asked[0].body.voices as Record<string, string>).Tessa).toContain('kind old woman');
+  await expect(talk).toHaveCount(0);
 });
