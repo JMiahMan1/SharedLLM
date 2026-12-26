@@ -90,6 +90,7 @@ import type {
   StudioRunResult,
   StudioVerdict,
 } from '../lib/studio';
+import type { MixFormat, MixTrack, SongChangeRequest, SongOrder, SongRequest, WorkspaceSong, WorkspaceSongs } from '../lib/songs';
 import { Capacitor } from '@capacitor/core';
 import { nativeBinaryAdapter, wantsNativeBinary } from '../lib/nativeBinary';
 import { nearbyState, type NearbyParts, type NearbySettingsState } from '../lib/nearbySettings';
@@ -7159,6 +7160,31 @@ export const api = {
   },
 
   /** Which parts of the sandbox shell work, and what is wrong when one is not. */
+  // The workspace's music studio. Songs are ordered; the list says when they are there.
+  async workspaceSongs(workspaceId: string): Promise<WorkspaceSongs> {
+    const resp = await apiClient.post('/api/studio/music/list', { workspace_id: workspaceId }, { timeout: 90_000 });
+    return resp.data;
+  },
+
+  async orderWorkspaceSong(workspaceId: string, song: SongRequest): Promise<{ job: SongOrder }> {
+    const resp = await apiClient.post('/api/studio/music/song', { workspace_id: workspaceId, ...song }, { timeout: 90_000 });
+    return resp.data;
+  },
+
+  async changeWorkspaceSong(workspaceId: string, change: SongChangeRequest): Promise<{ job: SongOrder }> {
+    const resp = await apiClient.post('/api/studio/music/change', { workspace_id: workspaceId, ...change }, { timeout: 90_000 });
+    return resp.data;
+  },
+
+  async mixWorkspaceSongs(workspaceId: string, tracks: MixTrack[], name: string, format: MixFormat): Promise<WorkspaceSong> {
+    const resp = await apiClient.post('/api/studio/music/mix', { workspace_id: workspaceId, tracks, name, format }, { timeout: 600_000 });
+    return resp.data;
+  },
+
+  async forgetWorkspaceSong(workspaceId: string, jobId: string): Promise<void> {
+    await apiClient.post('/api/studio/music/forget', { workspace_id: workspaceId, job_id: jobId });
+  },
+
   async studioDiagnose(workspaceId: string): Promise<StudioDiagnosis> {
     const resp = await apiClient.post('/api/studio/diagnose', { workspace_id: workspaceId });
     return resp.data;
