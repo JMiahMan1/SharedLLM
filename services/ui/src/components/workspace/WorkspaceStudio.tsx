@@ -203,7 +203,7 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
 
   const state = previewState(preview);
   const field =
-    'w-full rounded-lg border border-white/10 bg-black/30 min-h-11 px-3 py-2 text-base text-white placeholder:text-slate-500 md:text-sm';
+    'w-full rounded-lg border border-white/10 bg-black/30 min-h-11 px-3 py-2 text-base text-white placeholder:text-slate-500';
 
 
   const parts: Record<StudioPart, ReactNode> = {
