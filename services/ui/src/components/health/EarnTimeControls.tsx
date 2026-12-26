@@ -47,7 +47,7 @@ function halfDone(draft: Draft): string | null {
   return null;
 }
 
-const box = 'min-h-11 w-20 shrink-0 rounded-xl border border-white/10 bg-white/5 px-2.5 text-center text-sm font-medium text-slate-100 focus:border-emerald-400/50 focus:outline-none';
+const box = 'min-h-11 w-20 shrink-0 rounded-xl border border-white/10 bg-white/5 px-2.5 text-center text-base font-medium text-slate-100 focus:border-emerald-400/50 focus:outline-none';
 
 export default function EarnTimeControls({ username, name }: { username: string; name: string }) {
   const queryClient = useQueryClient();
