@@ -605,6 +605,18 @@ def _resolve_audiobookshelf_creds(
         return merged, "own", None
     if shared and _abs_login_usable(shared):
         return shared, "household", None
+    from services.identity import abs_setup as _abs_setup
+
+    saved = _abs_setup.stored_connection(session)
+    if saved:
+        mapped = {
+            "audiobookshelf_url": saved.get("url", ""),
+            "audiobookshelf_user": saved.get("admin_user", ""),
+            "audiobookshelf_pass": saved.get("secret", "") if saved.get("auth") == "password" else None,
+            "audiobookshelf_api_key": saved.get("secret", "") if saved.get("auth") != "password" else None,
+        }
+        if _abs_login_usable(mapped):
+            return mapped, "household_connection", None
     return own, "absent", None
 
 
@@ -13935,6 +13947,12 @@ app.include_router(_account_export.build_router(get_session, require_internal, _
 from services.identity import mail_setup as _mail_setup  # noqa: E402
 
 app.include_router(_mail_setup.build_router(get_session, require_api_key, require_internal, _audit))
+
+
+# The household's Audiobookshelf connection, saved once by an administrator.
+from services.identity import abs_setup as _abs_setup  # noqa: E402
+
+app.include_router(_abs_setup.build_router(get_session, require_api_key, require_internal, _audit))
 
 
 # --- Mail accounts (generic IMAP/SMTP, per-user) ---------------------------------

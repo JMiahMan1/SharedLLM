@@ -4,6 +4,7 @@ import { BookOpen, Link2, Loader2, RefreshCcw, UserPlus, AlertCircle, CheckCircl
 import toast from 'react-hot-toast';
 import { api } from '../services/api';
 import { errorText } from '../lib/errorText';
+import AbsConnectionCard from '../components/admin/AbsConnectionCard';
 
 type PersonRow = {
   username: string;
@@ -369,6 +370,8 @@ export default function AdminAudiobookshelf() {
               ))}
             </div>
           </section>
+
+          <AbsConnectionCard />
 
           {needsSetup.length > 0 ? (
             <p className="text-xs text-slate-500">
