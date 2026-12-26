@@ -149,7 +149,7 @@ const formatTime = (hour: number, minute: number): string => {
                 <span className={`text-sm font-bold ${isVerySoon ? 'text-amber-400' : 'text-purple-400'}`}>
                   {formatTime(event.startHour, event.startMinute)}
                 </span>
-                <span className={`text-[10px] mt-0.5 ${isVerySoon ? 'text-amber-500/80' : 'text-slate-500'}`}>
+                <span className={`text-xs mt-0.5 ${isVerySoon ? 'text-amber-500/80' : 'text-slate-500'}`}>
                   {relativeTime}
                 </span>
               </div>
@@ -157,26 +157,26 @@ const formatTime = (hour: number, minute: number): string => {
               <div className="flex-1 min-w-0">
                 {/* Title gets its own line: sharing one with the calendar
                     label left a phone-width card a few characters of it. */}
-                <p className={`text-sm font-semibold truncate ${isVerySoon ? 'text-amber-300' : 'text-white'}`}>
+                <p className={`text-sm font-semibold [overflow-wrap:anywhere] ${isVerySoon ? 'text-amber-300' : 'text-white'}`}>
                   {event.summary}
                 </p>
-                <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 mt-0.5 min-w-0">
                   <span
                     className="inline-block h-2 w-2 shrink-0 rounded-full"
                     style={{ backgroundColor: calendarColor(event.calendar, people) }}
                     aria-hidden
                   />
-                  <span className="text-[10px] font-semibold truncate" style={{ color: calendarColor(event.calendar, people) }}>
+                  <span className="text-xs font-semibold min-w-0 [overflow-wrap:anywhere]" style={{ color: calendarColor(event.calendar, people) }}>
                     {calendarLabel(event.calendar, people)}
                   </span>
                 </div>
                 {event.location && (
                   <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-                    <span>📍</span> <span className="truncate">{event.location}</span>
+                    <span>📍</span> <span className="min-w-0 [overflow-wrap:anywhere]">{event.location}</span>
                   </p>
                 )}
                 {event.end_time && (
-                  <p className="text-[10px] text-slate-600 mt-1">
+                  <p className="text-xs text-slate-600 mt-1">
                     Ends: {new Date(event.end_time).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
                   </p>
                 )}
@@ -185,7 +185,7 @@ const formatTime = (hour: number, minute: number): string => {
               {/* "Soon" only where there is room: in a phone-width card the
                   amber styling says it and the badge ate the title. */}
               {isVerySoon && isExpanded && (
-                <span className="text-[10px] bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full shrink-0 font-bold">
+                <span className="text-xs bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full shrink-0 font-bold">
                   Soon
                 </span>
               )}

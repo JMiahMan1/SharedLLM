@@ -124,7 +124,7 @@ const ServiceCard = ({ service, onClick }: { service: ServiceSummary; onClick: (
         <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-white/5 group-hover:bg-purple-500/10 transition-colors">
           <Icon size={17} className="text-purple-300" />
         </div>
-        <div className={`flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider ${isOk ? 'text-emerald-400' : 'text-red-400'}`}>
+        <div className={`flex items-center gap-1.5 text-xs font-black uppercase tracking-wider ${isOk ? 'text-emerald-400' : 'text-red-400'}`}>
           {isOk ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
           {service.status}
         </div>
@@ -180,12 +180,12 @@ const LogEntryCard = ({ log }: { log: LogEntry }) => {
     <div className="min-w-0 flex-1">
       <div className="flex items-center justify-between gap-2 mb-0.5">
         <p className="text-xs font-semibold text-slate-300 capitalize truncate min-w-0">{log.service}</p>
-        <span className={`text-[9px] font-bold uppercase tracking-widest shrink-0 ${LOG_LEVEL_COLORS[level] ?? 'text-slate-500'}`}>
+        <span className={`text-xs font-bold uppercase tracking-widest shrink-0 ${LOG_LEVEL_COLORS[level] ?? 'text-slate-500'}`}>
           {log.level}
         </span>
       </div>
       <p className="text-xs text-slate-400 leading-relaxed break-words">{readableLogMessage(log.message)}</p>
-      <p className="text-[10px] text-slate-500 mt-1" title={new Date(log.timestamp).toLocaleString()}>{relativeTime(log.timestamp)}</p>
+      <p className="text-xs text-slate-500 mt-1" title={new Date(log.timestamp).toLocaleString()}>{relativeTime(log.timestamp)}</p>
     </div>
   </div>
   );
@@ -201,7 +201,7 @@ const WorkspaceCard = ({ workspace }: { workspace: Workspace }) => (
         <p className="font-semibold text-sm text-white truncate min-w-0">
           {workspace.display_name || workspace.id}
         </p>
-        <span className={`text-[9px] font-black uppercase tracking-widest shrink-0 px-2 py-0.5 rounded-md border ${
+        <span className={`text-xs font-black uppercase tracking-widest shrink-0 px-2 py-0.5 rounded-md border ${
           workspace.available
             ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
             : 'bg-red-500/10 text-red-300 border-red-500/20'
@@ -209,7 +209,7 @@ const WorkspaceCard = ({ workspace }: { workspace: Workspace }) => (
           {workspace.available ? 'Online' : 'Offline'}
         </span>
       </div>
-      <p className="mt-1 font-mono text-[9px] text-slate-600 break-all bg-black/20 px-2 py-1 rounded-md">
+      <p className="mt-1 font-mono text-xs text-slate-600 break-all bg-black/20 px-2 py-1 rounded-md">
         {workspace.resolved_path || 'Path resolution failed'}
       </p>
     </div>
@@ -414,7 +414,7 @@ const Dashboard = () => {
           </p>
           {/* The build hash and branch are for whoever looks after the server. */}
           {isAdmin && serviceInfo && serviceInfo.git_sha !== 'unknown' && (
-            <p className="mt-0.5 text-[10px] font-mono text-slate-700">
+            <p className="mt-0.5 text-xs font-mono text-slate-700">
               {serviceInfo.service} | {serviceInfo.git_sha}
               {serviceInfo.git_branch && serviceInfo.git_branch !== 'unknown' ? ` | ${serviceInfo.git_branch}` : ''}
             </p>
@@ -537,7 +537,7 @@ const Dashboard = () => {
               <Activity size={18} className="text-purple-400" />
               Live Service Status
             </h2>
-            <span className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg border ${
+            <span className={`text-xs font-black uppercase tracking-widest px-2.5 py-1 rounded-lg border ${
               overallHealthOk
                 ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
                 : 'text-amber-400 bg-amber-500/10 border-amber-500/20'
@@ -585,7 +585,7 @@ const Dashboard = () => {
               {problems.length > 0 && (
                 <button
                   onClick={() => clearProblems(newestStamp(problems))}
-                  className="min-h-11 shrink-0 text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:text-white px-3 rounded-lg border border-white/10 hover:bg-white/5 transition-colors"
+                  className="min-h-11 shrink-0 text-xs font-bold uppercase tracking-widest text-slate-400 hover:text-white px-3 rounded-lg border border-white/10 hover:bg-white/5 transition-colors"
                 >
                   Clear
                 </button>
@@ -655,7 +655,7 @@ const Dashboard = () => {
                       <p className="text-xs text-slate-500">Autonomous missions</p>
                     </div>
                   </div>
-                  <span className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg border ${
+                  <span className={`text-xs font-black uppercase tracking-widest px-2.5 py-1 rounded-lg border ${
                     ravenLoading
                       ? 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20'
                       : activeMissions.length > 0
@@ -680,10 +680,10 @@ const Dashboard = () => {
                         data-focus-id={`mission-${mission.id}`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-black uppercase tracking-widest text-purple-400 min-w-0 truncate">
+                          <span className="text-xs font-black uppercase tracking-widest text-purple-400 min-w-0 truncate">
                             Mission #{mission.id}
                           </span>
-                          <span className={`text-[10px] font-black uppercase tracking-widest shrink-0 ${
+                          <span className={`text-xs font-black uppercase tracking-widest shrink-0 ${
                             mission.status === 'running' ? 'text-orange-400' :
                             mission.status === 'queued' ? 'text-yellow-400' :
                             'text-blue-400'
@@ -693,7 +693,7 @@ const Dashboard = () => {
                         </div>
                         <p className="text-xs text-white truncate min-w-0">{mission.proposed_mission}</p>
                         {mission.error_summary && (
-                          <p className="text-[10px] text-red-400 truncate min-w-0">{mission.error_summary}</p>
+                          <p className="text-xs text-red-400 truncate min-w-0">{mission.error_summary}</p>
                         )}
                         {mission.progress > 0 && (
                           <div className="w-full bg-white/5 rounded-full h-1 mt-1">
@@ -724,7 +724,7 @@ const Dashboard = () => {
         <div className="space-y-3">
           {selectedService?.details.map((detail) => (
             <div key={detail.label} className="glass-card p-4">
-              <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">{detail.label}</p>
+              <p className="text-xs font-black uppercase tracking-widest text-slate-500">{detail.label}</p>
               <p className="mt-1.5 text-sm text-white font-mono">{detail.value}</p>
             </div>
           ))}
