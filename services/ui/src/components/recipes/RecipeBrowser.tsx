@@ -293,7 +293,7 @@ export default function RecipeBrowser({
           </button>
         </p>
       )}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5em,1fr))] gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
         {visible.map((recipe) => (
           <RecipeTile
             key={recipe.path}

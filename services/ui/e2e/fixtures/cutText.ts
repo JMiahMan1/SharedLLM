@@ -11,6 +11,8 @@ import type { Page } from '@playwright/test';
  */
 export function findCutText(scope?: string): string[] {
   const out = new Set<string>();
+  // The page that crashed has readable words of its own: a test once passed on it.
+  if (/This screen could not be shown/.test(document.body.innerText)) out.add('the screen crashed');
   const short = (t: string) => t.trim().replace(/\s+/g, ' ').slice(0, 60);
   const root =
     [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].at(-1) ??
