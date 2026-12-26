@@ -730,17 +730,17 @@ const Workspaces = () => {
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-xl font-bold text-white break-words max-w-full">{ws.display_name}</h3>
                           {ws.is_default && (
-                            <span className="flex items-center gap-1 bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest border border-emerald-500/20">
+                            <span className="flex items-center gap-1 bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded text-xs font-black uppercase tracking-widest border border-emerald-500/20">
                               <Star size={10} /> Default
                             </span>
                           )}
                           {ws.owner_user === 'default' && (
-                            <span className="flex items-center gap-1 bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest border border-blue-500/20">
+                            <span className="flex items-center gap-1 bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded text-xs font-black uppercase tracking-widest border border-blue-500/20">
                               <Globe size={10} /> Shared
                             </span>
                           )}
                           {ws.quarantined && (
-                            <span className="flex items-center gap-1 bg-red-500/10 text-red-400 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest border border-red-500/20 animate-pulse">
+                            <span className="flex items-center gap-1 bg-red-500/10 text-red-400 px-2 py-0.5 rounded text-xs font-black uppercase tracking-widest border border-red-500/20 animate-pulse">
                               <ShieldAlert size={10} /> Quarantined
                             </span>
                           )}
@@ -852,27 +852,27 @@ const Workspaces = () => {
                   })()}
 
                   {/* Storage summary: always visible so Pull/Sync stays one tap away on mobile. */}
-                  <div className="flex items-center justify-between gap-2 mt-1">
-                    <div className="flex items-center gap-2 text-sm text-slate-300 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
+                    <div className="flex items-center gap-2 text-sm text-slate-300 min-w-0 flex-1">
                       {usesGit(ws.sync_mode) ? (
                         <>
                           <GitPullRequest size={14} className="text-slate-600 shrink-0" />
-                          <span className="truncate">{ws.git_remote || 'origin'}/{ws.default_branch || 'main'}</span>
+                          <span className="break-all">{ws.git_remote || 'origin'}/{ws.default_branch || 'main'}</span>
                         </>
                       ) : (
                         <>
                           <Cloud size={14} className="text-slate-600 shrink-0" />
-                          <span className="font-mono truncate">{ws.nextcloud_path}</span>
+                          <span className="font-mono break-all">{ws.nextcloud_path}</span>
                         </>
                       )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">{storageLabel}</span>
+                      <span className="text-xs font-black uppercase tracking-widest text-slate-500">{storageLabel}</span>
                       {usesGit(ws.sync_mode) ? (
                         <button
                           onClick={() => pullMutation.mutate(ws.id)}
                           disabled={isPulling}
-                          className="pointer-coarse:min-h-11 px-1 text-[10px] font-black uppercase tracking-widest text-indigo-400 hover:text-indigo-300 transition-colors disabled:opacity-50"
+                          className="pointer-coarse:min-h-11 px-1 text-xs font-black uppercase tracking-widest text-indigo-400 hover:text-indigo-300 transition-colors disabled:opacity-50"
                         >
                           {isPulling ? 'Pulling...' : 'Pull Now'}
                         </button>
@@ -880,7 +880,7 @@ const Workspaces = () => {
                         <button
                           onClick={() => syncMutation.mutate(ws.id)}
                           disabled={isSyncing}
-                          className="pointer-coarse:min-h-11 px-1 text-[10px] font-black uppercase tracking-widest text-indigo-400 hover:text-indigo-300 transition-colors disabled:opacity-50"
+                          className="pointer-coarse:min-h-11 px-1 text-xs font-black uppercase tracking-widest text-indigo-400 hover:text-indigo-300 transition-colors disabled:opacity-50"
                         >
                           {isSyncing ? 'Syncing...' : 'Sync Now'}
                         </button>
@@ -904,14 +904,14 @@ const Workspaces = () => {
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="space-y-1 min-w-0">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Path</p>
+                        <p className="text-xs font-black uppercase tracking-widest text-slate-500">Path</p>
                         <div className="flex items-center gap-2 text-sm text-slate-300 min-w-0">
                           <Folder size={14} className="text-slate-600 shrink-0" />
-                          <span className="font-mono truncate">{ws.local_path}</span>
+                          <span className="font-mono break-all">{ws.local_path}</span>
                         </div>
                       </div>
                       <div className="space-y-1 min-w-0">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Created</p>
+                        <p className="text-xs font-black uppercase tracking-widest text-slate-500">Created</p>
                         <div className="flex items-center gap-2 text-sm text-slate-300">
                           <Calendar size={14} className="text-slate-600 shrink-0" />
                           <span>{formatDateTime(ws.created_at) ?? 'Unknown'}</span>
@@ -919,25 +919,25 @@ const Workspaces = () => {
                       </div>
                       {ws.nextcloud_path && (
                         <div className="space-y-1 min-w-0">
-                          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Nextcloud Sync</p>
+                          <p className="text-xs font-black uppercase tracking-widest text-slate-500">Nextcloud Sync</p>
                           <NextcloudSyncStatus ws={ws} />
                         </div>
                       )}
                       {ws.repo_url && usesGit(ws.sync_mode) && (
                         <div className="space-y-1 sm:col-span-2 min-w-0">
-                          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Source Repository</p>
+                          <p className="text-xs font-black uppercase tracking-widest text-slate-500">Source Repository</p>
                           <div className="flex items-center gap-2 text-sm text-slate-300 min-w-0">
                             <Globe size={14} className="text-slate-600 shrink-0" />
-                            <span className="truncate">{ws.repo_url}</span>
+                            <span className="break-all">{ws.repo_url}</span>
                           </div>
                         </div>
                       )}
                       {Array.isArray(ws.excludes) && ws.excludes.length > 0 && (
                         <div className="space-y-1 sm:col-span-2">
-                          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Sync Exclusions</p>
+                          <p className="text-xs font-black uppercase tracking-widest text-slate-500">Sync Exclusions</p>
                           <div className="flex flex-wrap gap-1.5">
                             {ws.excludes.map((ex, idx) => (
-                              <span key={idx} className="bg-white/5 border border-white/10 px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-400 break-all">
+                              <span key={idx} className="bg-white/5 border border-white/10 px-1.5 py-0.5 rounded text-xs font-bold text-slate-400 break-all">
                                 {ex}
                               </span>
                             ))}
@@ -976,7 +976,7 @@ const Workspaces = () => {
                             }
                           }}
                           disabled={revertMutation.isPending}
-                          className="glass-button pointer-coarse:min-h-11 bg-emerald-500/10 border-emerald-500/20 text-emerald-300 hover:bg-emerald-500/20 px-4 py-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-widest"
+                          className="glass-button pointer-coarse:min-h-11 bg-emerald-500/10 border-emerald-500/20 text-emerald-300 hover:bg-emerald-500/20 px-4 py-2 flex items-center gap-2 text-xs font-black uppercase tracking-widest"
                         >
                           <RotateCcw size={12} className={revertMutation.isPending ? 'animate-spin' : ''} />
                           {revertMutation.isPending ? 'Reverting...' : 'Rollback & Restore'}
@@ -993,7 +993,7 @@ const Workspaces = () => {
                                 }
                               );
                             }}
-                            className="glass-button pointer-coarse:min-h-11 bg-purple-500/10 border-purple-500/20 text-purple-300 hover:bg-purple-500/20 px-4 py-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-widest"
+                            className="glass-button pointer-coarse:min-h-11 bg-purple-500/10 border-purple-500/20 text-purple-300 hover:bg-purple-500/20 px-4 py-2 flex items-center gap-2 text-xs font-black uppercase tracking-widest"
                           >
                             <Brain size={12} />
                             Send Raven
@@ -1012,7 +1012,7 @@ const Workspaces = () => {
                 >
                    <div className="flex items-center justify-between mb-4">
                       <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">Push Webhook</h4>
-                      <div className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest ${ws.auto_pull_enabled && followsRemote(ws.sync_mode) ? 'bg-emerald-500/10 text-emerald-400' : 'bg-white/5 text-slate-500'}`}>
+                      <div className={`px-2 py-0.5 rounded-full text-xs font-black uppercase tracking-widest ${ws.auto_pull_enabled && followsRemote(ws.sync_mode) ? 'bg-emerald-500/10 text-emerald-400' : 'bg-white/5 text-slate-500'}`}>
                         {!ws.auto_pull_enabled ? 'Disabled' : followsRemote(ws.sync_mode) ? 'Active' : 'Ignored'}
                       </div>
                    </div>
@@ -1025,9 +1025,9 @@ const Workspaces = () => {
                    ) : ws.auto_pull_enabled ? (
                      <div className="space-y-4">
                         <div>
-                          <p className="text-[10px] text-slate-500 mb-1.5 ml-1">Payload URL</p>
-                          <div className="flex items-center gap-2 p-2 rounded-lg bg-black/40 border border-white/5 font-mono text-[10px] text-slate-400 min-w-0">
-                            <span className="truncate flex-1 min-w-0">{getWebhookUrl(ws.id)}</span>
+                          <p className="text-xs text-slate-500 mb-1.5 ml-1">Payload URL</p>
+                          <div className="flex flex-wrap items-center gap-2 p-2 rounded-lg bg-black/40 border border-white/5 font-mono text-xs text-slate-400 min-w-0">
+                            <span className="break-all flex-1 min-w-0">{getWebhookUrl(ws.id)}</span>
                             <button
                               onClick={() => void copyToClipboard(getWebhookUrl(ws.id), ws.id)}
                               className={`${ICON_BUTTON} p-1.5 rounded-md hover:bg-white/10 text-slate-500 hover:text-white`}
@@ -1049,7 +1049,7 @@ const Workspaces = () => {
                         {isAdmin && (
                           <button
                             onClick={() => openEdit(ws)}
-                            className="mt-2 pointer-coarse:min-h-11 px-2 text-[10px] font-bold text-indigo-400 hover:text-indigo-300 uppercase tracking-widest"
+                            className="mt-2 pointer-coarse:min-h-11 px-2 text-xs font-bold text-indigo-400 hover:text-indigo-300 uppercase tracking-widest"
                           >
                             Enable Now
                           </button>
@@ -1092,7 +1092,7 @@ const Workspaces = () => {
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <label className="space-y-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Workspace ID</span>
+              <span className="text-xs font-black uppercase tracking-widest text-slate-500">Workspace ID</span>
               <input 
                 type="text" 
                 value={form.id}
@@ -1103,7 +1103,7 @@ const Workspaces = () => {
               />
             </label>
             <label className="space-y-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Display Name</span>
+              <span className="text-xs font-black uppercase tracking-widest text-slate-500">Display Name</span>
               <input 
                 type="text" 
                 value={form.display_name}
@@ -1115,7 +1115,7 @@ const Workspaces = () => {
           </div>
 
           <div className="space-y-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Storage</span>
+            <span className="text-xs font-black uppercase tracking-widest text-slate-500">Storage</span>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Workspace storage">
               {STORAGE_OPTIONS.map((opt) => {
                 const selected = storageValue(form.sync_mode) === opt.value;
@@ -1141,7 +1141,7 @@ const Workspaces = () => {
           </div>
 
           <label className="space-y-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+            <span className="text-xs font-black uppercase tracking-widest text-slate-500">
               Nextcloud Folder{usesNextcloud(form.sync_mode) ? '' : ' (optional backup target)'}
             </span>
             <div className="relative">
@@ -1162,7 +1162,7 @@ const Workspaces = () => {
 
           {form.sync_mode !== 'nextcloud' && (
           <label className="space-y-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Repository URL (GitHub/GitLab)</span>
+            <span className="text-xs font-black uppercase tracking-widest text-slate-500">Repository URL (GitHub/GitLab)</span>
             <div className="relative">
               <Globe size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600" />
               <input 
@@ -1178,7 +1178,7 @@ const Workspaces = () => {
           )}
 
           <label className="space-y-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Path</span>
+            <span className="text-xs font-black uppercase tracking-widest text-slate-500">Path</span>
             <div className="relative">
               <Folder size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600" />
               <input 
@@ -1204,7 +1204,7 @@ const Workspaces = () => {
           {form.sync_mode !== 'nextcloud' && (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <label className="space-y-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Git Remote</span>
+              <span className="text-xs font-black uppercase tracking-widest text-slate-500">Git Remote</span>
               <input 
                 type="text" 
                 value={form.git_remote || ''}
@@ -1214,7 +1214,7 @@ const Workspaces = () => {
               />
             </label>
             <label className="space-y-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Default Branch</span>
+              <span className="text-xs font-black uppercase tracking-widest text-slate-500">Default Branch</span>
               <input 
                 type="text" 
                 value={form.default_branch || ''}
@@ -1267,7 +1267,7 @@ const Workspaces = () => {
 
               {(usesNextcloud(form.sync_mode) || form.auto_backup_enabled) && (
               <div className={usesGit(form.sync_mode) ? 'pt-2 border-t border-white/5' : ''}>
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Nextcloud Sync Exclusions</p>
+                <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-1">Nextcloud Sync Exclusions</p>
                 <p className="text-xs text-slate-500 mb-2">Files or folders (glob patterns) that never travel to or from Nextcloud. .git is always excluded.</p>
                 <div className="flex flex-wrap gap-2 mb-3">
                    {(Array.isArray(form.excludes) ? form.excludes : []).map((ex, idx) => (
@@ -1317,7 +1317,7 @@ const Workspaces = () => {
              {usesGit(form.sync_mode) && form.auto_pull_enabled && followsRemote(form.sync_mode) && (
                <div className="space-y-4 animate-in slide-in-from-top-2 duration-300">
                   <label className="space-y-2 block">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Webhook Secret Token</span>
+                    <span className="text-xs font-black uppercase tracking-widest text-slate-400">Webhook Secret Token</span>
                     <div className="relative">
                       <ShieldCheck size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600" />
                       <input
@@ -1330,7 +1330,7 @@ const Workspaces = () => {
                       <button
                         type="button"
                         onClick={() => setForm({ ...form, webhook_token: generateWebhookToken() })}
-                        className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 pointer-coarse:min-h-11 text-[10px] font-black uppercase tracking-widest text-indigo-300 hover:bg-white/5"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 pointer-coarse:min-h-11 text-xs font-black uppercase tracking-widest text-indigo-300 hover:bg-white/5"
                       >
                         {editingWs && !form.webhook_token ? 'New token' : 'Regenerate'}
                       </button>
@@ -1342,14 +1342,14 @@ const Workspaces = () => {
 
                   <div className="space-y-3 rounded-xl border border-white/10 bg-black/20 p-4">
                     <div>
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Webhook Setup</p>
+                      <p className="text-xs font-black uppercase tracking-widest text-slate-400">Webhook Setup</p>
                       <p className="text-xs text-slate-500">Use these values when creating the repository webhook.</p>
                     </div>
 
                     <div className="space-y-2">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Payload URL</p>
+                      <p className="text-xs font-black uppercase tracking-widest text-slate-500">Payload URL</p>
                       <div className="flex items-center gap-2 rounded-lg border border-white/5 bg-black/40 p-2">
-                        <div className="min-w-0 flex-1 font-mono text-[10px] text-slate-300 break-all">
+                        <div className="min-w-0 flex-1 font-mono text-xs text-slate-300 break-all">
                           {draftWebhookUrl}
                         </div>
                         <button
@@ -1364,9 +1364,9 @@ const Workspaces = () => {
                     </div>
 
                     <div className="space-y-2">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Secret Token</p>
+                      <p className="text-xs font-black uppercase tracking-widest text-slate-500">Secret Token</p>
                       <div className="flex items-center gap-2 rounded-lg border border-white/5 bg-black/40 p-2">
-                        <div className="min-w-0 flex-1 font-mono text-[10px] text-slate-300 break-all">
+                        <div className="min-w-0 flex-1 font-mono text-xs text-slate-300 break-all">
                           {draftWebhookToken || (editingWs ? 'Hidden: the saved token is unchanged.' : 'Generate or enter a token to use as the webhook secret.')}
                         </div>
                         <button
@@ -1383,13 +1383,13 @@ const Workspaces = () => {
 
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       <div className="rounded-lg border border-white/5 bg-white/[0.03] p-3">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">GitHub</p>
+                        <p className="text-xs font-black uppercase tracking-widest text-slate-500">GitHub</p>
                         <p className="mt-1 text-xs text-slate-400">Content type: application/json</p>
                         <p className="text-xs text-slate-400">Event: Just the push event</p>
                         <p className="text-xs text-slate-400">Secret: the token above</p>
                       </div>
                       <div className="rounded-lg border border-white/5 bg-white/[0.03] p-3">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">GitLab</p>
+                        <p className="text-xs font-black uppercase tracking-widest text-slate-500">GitLab</p>
                         <p className="mt-1 text-xs text-slate-400">Trigger: Push events</p>
                         <p className="text-xs text-slate-400">Secret token: the token above</p>
                         <p className="text-xs text-slate-400">SSL verification: leave enabled</p>
@@ -1407,7 +1407,7 @@ const Workspaces = () => {
           {isAdmin && (
             <>
               <label className="space-y-2 block">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Storage Quota (MB)</span>
+                <span className="text-xs font-black uppercase tracking-widest text-slate-500">Storage Quota (MB)</span>
                 <input
                   type="number"
                   min={1}
