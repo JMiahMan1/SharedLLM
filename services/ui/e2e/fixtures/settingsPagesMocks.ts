@@ -459,14 +459,25 @@ export async function mockSettingsPages(page: Page): Promise<void> {
     if (p === '/api/media/audiobookshelf/admin/setup/confirm' && req.method() === 'POST') {
       return json({ status: 'SUCCESS', confirmed: true, worked: ['sky'], failed: [], results: [{ username: 'sky', ok: true, action: 'create', detail: 'Account created.' }] });
     }
+    const absAccounts = [
+      { id: 'abs-1', username: 'robin', type: 'user' },
+      { id: 'abs-2', username: 'household-admin', type: 'admin' },
+      { id: 'abs-3', username: 'server-owner', type: 'root' },
+      { id: 'abs-4', username: 'old-account', type: 'user' },
+      { id: 'abs-5', username: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24), type: 'user' },
+    ];
     const absActive = /^\/api\/media\/audiobookshelf\/admin\/accounts\/([^/]+)\/active$/.exec(p);
     if (absActive && req.method() === 'POST') {
       const body = req.postDataJSON() as { is_active?: boolean };
-      return json({ status: 'SUCCESS', account: { id: decodeURIComponent(absActive[1]), username: 'account', is_active: body?.is_active !== false, type: 'user' } });
+      const id = decodeURIComponent(absActive[1]);
+      const known = absAccounts.find((a) => a.id === id);
+      return json({ status: 'SUCCESS', account: { id, username: known?.username || 'account', is_active: body?.is_active !== false, type: known?.type || 'user' } });
     }
     const absPassword = /^\/api\/media\/audiobookshelf\/admin\/accounts\/([^/]+)\/password$/.exec(p);
     if (absPassword && req.method() === 'POST') {
-      return json({ status: 'SUCCESS', account: { id: decodeURIComponent(absPassword[1]), username: 'account', is_active: true, type: 'user' }, password: 'Example-New-Password-123' });
+      const id = decodeURIComponent(absPassword[1]);
+      const known = absAccounts.find((a) => a.id === id);
+      return json({ status: 'SUCCESS', account: { id, username: known?.username || 'account', is_active: true, type: known?.type || 'user' }, password: 'Example-New-Password-123' });
     }
     if (p === '/api/media/audiobookshelf/admin/connection' && req.method() === 'GET') {
       return json({ configured: false, url: '', auth: 'api_key', admin_user: '', has_secret: false });
