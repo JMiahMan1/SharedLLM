@@ -128,13 +128,13 @@ export default function FamilyCalls() {
   const statusBadge = (status: 'Ready' | 'DND' | 'Drop-In active' | 'Offline'): React.ReactNode => {
     switch (status) {
       case 'Ready':
-        return <span className="shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">Ready</span>;
+        return <span className="shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">Ready</span>;
       case 'DND':
-        return <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">DND</span>;
+        return <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300">DND</span>;
       case 'Drop-In active':
-        return <span className="shrink-0 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300">Drop-In active</span>;
+        return <span className="shrink-0 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-xs font-semibold text-indigo-300">Drop-In active</span>;
       case 'Offline':
-        return <span className="shrink-0 rounded-full bg-red-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-red-300">Offline</span>;
+        return <span className="shrink-0 rounded-full bg-red-500/15 px-2.5 py-0.5 text-xs font-semibold text-red-300">Offline</span>;
     }
   };
 
@@ -289,8 +289,8 @@ export default function FamilyCalls() {
             >
               <ConversationAvatar conversation={conversation} people={people} size={44} around={around} />
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-slate-100">{conversation.display_name}</p>
-                <p className={`truncate text-xs ${active ? 'text-emerald-300' : 'text-slate-400'}`}>
+                <p className="break-words font-semibold text-slate-100">{conversation.display_name}</p>
+                <p className={`break-words text-xs ${active ? 'text-emerald-300' : 'text-slate-400'}`}>
                   {inThisCall
                     ? 'You are in this call'
                     : active
@@ -404,11 +404,11 @@ export default function FamilyCalls() {
                     <Phone size={18} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-slate-100">{device.name}</p>
-                    <p className="truncate text-[11px] text-slate-400">node: {device.node}</p>
+                    <p className="break-words font-semibold text-slate-100">{device.name}</p>
+                    <p className="break-words text-xs text-slate-400">node: {device.node}</p>
                     <div className="mt-1 flex items-center gap-2">
                       {statusBadge(status)}
-                      {device.dropInWith && <span className="text-[10px] text-slate-500">with {device.dropInWith}</span>}
+                      {device.dropInWith && <span className="text-xs text-slate-500">with {device.dropInWith}</span>}
                     </div>
                   </div>
 

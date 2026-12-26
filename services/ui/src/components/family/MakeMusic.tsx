@@ -173,7 +173,7 @@ export default function MakeMusic() {
           </button>
         ))}
       </div>
-      <p className="text-[11px] text-slate-500" data-testid="song-shape">
+      <p className="text-xs text-slate-500" data-testid="song-shape">
         {shape.detail}
       </p>
 

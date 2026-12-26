@@ -436,7 +436,7 @@ export default function DrawCanvas() {
 
       {result && (
         <div className="space-y-1" data-testid="draw-result">
-          <p className="text-[11px] uppercase tracking-wider text-slate-500">Jarvis improved it</p>
+          <p className="text-xs uppercase tracking-wider text-slate-500">Jarvis improved it</p>
           <img src={result} alt="Improved drawing" className="w-full max-w-md rounded-xl border border-white/10" />
           <SendToChat getDataUrl={() => result} fileName="drawing-improved.png" label="Send this one" />
         </div>

@@ -71,7 +71,7 @@ function VoteStars({ game }: { game: FamilyGameCard }) {
           />
         </button>
       ))}
-      <span className="ml-1 text-[11px]" aria-live="polite">
+      <span className="ml-1 text-xs" aria-live="polite">
         {rate.isSuccess && <span className="font-medium text-emerald-300">Thanks!</span>}
         {rate.isError && <span className="text-rose-300">Could not save</span>}
       </span>
@@ -105,12 +105,12 @@ function ShelfCard({ game, playBase, onPlay, className = '' }: { game: FamilyGam
           <Play size={15} fill="currentColor" /> Play
         </span>
         {game.ages && (
-          <span className="absolute left-3 top-3 z-20 rounded-full border border-white/20 bg-black/40 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
+          <span className="absolute left-3 top-3 z-20 rounded-full border border-white/20 bg-black/40 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-md">
             Ages {game.ages}{game.players ? ` | ${game.players}P` : ''}
           </span>
         )}
         {game.genre && (
-          <span className="absolute bottom-3 left-3 z-20 rounded-full border border-white/15 bg-black/35 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-slate-100 backdrop-blur-md">
+          <span className="absolute bottom-3 left-3 z-20 rounded-full border border-white/15 bg-black/35 px-2.5 py-0.5 text-xs font-medium uppercase tracking-wider text-slate-100 backdrop-blur-md">
             {game.genre}
           </span>
         )}
@@ -118,7 +118,7 @@ function ShelfCard({ game, playBase, onPlay, className = '' }: { game: FamilyGam
       <div className="flex flex-1 flex-col gap-2 p-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-base font-bold leading-tight text-white">{game.title}</h3>
+            <h3 className="break-words text-base font-bold leading-tight text-white">{game.title}</h3>
             {game.tagline && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-400">{game.tagline}</p>}
           </div>
           {tvHref && (
@@ -133,11 +133,11 @@ function ShelfCard({ game, playBase, onPlay, className = '' }: { game: FamilyGam
             </a>
           )}
         </div>
-        <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/5 pt-2.5 text-[11px] text-slate-300">
+        <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/5 pt-2.5 text-xs text-slate-300">
           <RatingSummary game={game} />
           {game.genre && <span className="capitalize text-slate-400">{game.genre}</span>}
           {top && typeof top.score === 'number' && (
-            <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-200">
+            <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 font-mono text-xs font-semibold text-amber-200">
               <Trophy size={11} /> {top.initials} {top.score.toLocaleString()}
             </span>
           )}
@@ -189,18 +189,18 @@ function AdminRow({
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="truncate font-semibold text-slate-100">{game.title}</span>
-            <span className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wider ${badge.className}`}>{badge.label}</span>
+            <span className="break-words font-semibold text-slate-100">{game.title}</span>
+            <span className={`rounded-full border px-2 py-0.5 text-xs uppercase tracking-wider ${badge.className}`}>{badge.label}</span>
             {game.source === 'benchmark' && (
               <span
-                className="max-w-full truncate rounded-full border border-purple-400/30 bg-purple-400/10 px-2 py-0.5 text-[10px] uppercase tracking-wider text-purple-200"
+                className="max-w-full break-words rounded-full border border-purple-400/30 bg-purple-400/10 px-2 py-0.5 text-xs uppercase tracking-wider text-purple-200"
                 title={game.model}
               >
                 Benchmark{game.model ? ` | ${game.model}` : ''}
               </span>
             )}
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
             <RatingSummary game={game} />
             {game.shelf_reason && <span className="text-amber-200/90" data-testid={`family-reason-${game.slug}`}>{game.shelf_reason}</span>}
           </div>
@@ -224,7 +224,7 @@ function AdminRow({
         {game.family_state === 'unpublished' &&
           action('testing', 'Back to testing', FlaskConical, 'border-sky-400/40 bg-sky-500/10 text-sky-100')}
       </div>
-      {setState.isError && <p className="mt-1 text-[11px] text-rose-300">Could not change this game. Check the arcade admin token.</p>}
+      {setState.isError && <p className="mt-1 text-xs text-rose-300">Could not change this game. Check the arcade admin token.</p>}
     </div>
   );
 }
@@ -257,7 +257,7 @@ function PartyRoomsPanel() {
       <div className="flex min-h-11 items-center gap-2">
         <PartyPopper size={16} className="text-amber-300" />
         <span className="text-sm font-semibold text-slate-200">Live party rooms</span>
-        <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-200">Admin</span>
+        <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-200">Admin</span>
       </div>
       <ul className="mt-2 space-y-2">
         {list.map((room) => {
@@ -272,11 +272,11 @@ function PartyRoomsPanel() {
                 {room.code}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-slate-100">
+                <p className="break-words text-sm font-semibold text-slate-100">
                   {room.host_name}
                   {room.player_count > 1 ? ` + ${room.player_count - 1}` : ''}
                 </p>
-                <p className="truncate text-[11px] text-slate-400">
+                <p className="break-words text-xs text-slate-400">
                   {PHASE_LABEL[room.phase] ?? room.phase}
                   {room.round ? ` | Round ${room.round}/${room.total_rounds}` : ''}
                   {room.stage_connected ? ' | On a TV' : ''}
@@ -303,7 +303,7 @@ function PartyRoomsPanel() {
           );
         })}
       </ul>
-      {end.isError && <p className="mt-1 text-[11px] text-rose-300">Could not end that room. Check the arcade admin token.</p>}
+      {end.isError && <p className="mt-1 text-xs text-rose-300">Could not end that room. Check the arcade admin token.</p>}
     </section>
   );
 }
@@ -323,7 +323,7 @@ function AdminPanel({ data, onPlay }: { data: FamilyGamesResponse; onPlay: (game
       >
         <FlaskConical size={16} className="text-sky-300" />
         <span className="text-sm font-semibold text-slate-200">Test & publish</span>
-        <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-200">Admin</span>
+        <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-200">Admin</span>
         <ChevronDown size={16} className={`ml-auto text-slate-400 transition ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
@@ -340,7 +340,7 @@ function AdminPanel({ data, onPlay }: { data: FamilyGamesResponse; onPlay: (game
           )}
           {data.review.length > 0 && (
             <div className="space-y-2">
-              <h3 className="text-[11px] uppercase tracking-wider text-slate-500">Waiting for review</h3>
+              <h3 className="text-xs uppercase tracking-wider text-slate-500">Waiting for review</h3>
               {data.review.map((game) => (
                 <AdminRow key={game.slug} game={game} onPlay={() => onPlay(game)} canPublish={canPublish} />
               ))}
@@ -348,7 +348,7 @@ function AdminPanel({ data, onPlay }: { data: FamilyGamesResponse; onPlay: (game
           )}
           {data.games.length > 0 && (
             <div className="space-y-2">
-              <h3 className="text-[11px] uppercase tracking-wider text-slate-500">On the family shelf</h3>
+              <h3 className="text-xs uppercase tracking-wider text-slate-500">On the family shelf</h3>
               {data.games.map((game) => (
                 <AdminRow key={game.slug} game={game} onPlay={() => onPlay(game)} canPublish={canPublish} />
               ))}
@@ -356,7 +356,7 @@ function AdminPanel({ data, onPlay }: { data: FamilyGamesResponse; onPlay: (game
           )}
           {data.unpublished.length > 0 && (
             <div className="space-y-2">
-              <h3 className="text-[11px] uppercase tracking-wider text-slate-500">Unpublished</h3>
+              <h3 className="text-xs uppercase tracking-wider text-slate-500">Unpublished</h3>
               {data.unpublished.map((game) => (
                 <AdminRow key={game.slug} game={game} onPlay={() => onPlay(game)} canPublish={canPublish} />
               ))}
@@ -489,7 +489,7 @@ function GameNightSheet({
     <BottomSheet open={open} onClose={onClose} title="Schedule game time" testId="family-schedule-sheet">
       <form className="space-y-3 py-1" onSubmit={submit} data-testid="family-schedule-form">
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Game</span>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Game</span>
           <select
             value={gameSlug}
             onChange={(e) => setGameSlug(e.target.value)}
@@ -505,7 +505,7 @@ function GameNightSheet({
           </select>
         </label>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Starts</span>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Starts</span>
           <input
             type="datetime-local"
             required
@@ -517,7 +517,7 @@ function GameNightSheet({
         </label>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Duration (min)</span>
+            <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Duration (min)</span>
             <input
               type="number"
               min={15}
@@ -528,7 +528,7 @@ function GameNightSheet({
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Repeats</span>
+            <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Repeats</span>
             <select
               value={repeatWeeklyOn}
               onChange={(e) => setRepeatWeeklyOn(e.target.value)}
@@ -545,7 +545,7 @@ function GameNightSheet({
         </div>
         {members.length > 0 && (
           <fieldset>
-            <legend className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Invite family</legend>
+            <legend className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">Invite family</legend>
             <div className="max-h-40 space-y-1 overflow-y-auto rounded-xl border border-white/10 bg-white/5 p-2">
               {inviteable.map((member) => (
                 <label key={member.username} className="flex min-h-11 items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-200">
@@ -556,17 +556,17 @@ function GameNightSheet({
                     data-testid={`family-night-invitee-${member.username}`}
                     className="h-5 w-5 accent-sky-400"
                   />
-                  <span className="truncate">{member.display_name || member.username}</span>
+                  <span className="break-words">{member.display_name || member.username}</span>
                 </label>
               ))}
             </div>
             {inviteable.length === 0 && (
-              <p className="mt-1 text-[11px] text-slate-500">No other family members to invite yet.</p>
+              <p className="mt-1 text-xs text-slate-500">No other family members to invite yet.</p>
             )}
           </fieldset>
         )}
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Room code (optional)</span>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Room code (optional)</span>
           <input
             type="text"
             value={roomCode}
@@ -577,7 +577,7 @@ function GameNightSheet({
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">
             Teams (makes it a quiz night)
           </span>
           <input
@@ -588,12 +588,12 @@ function GameNightSheet({
             data-testid="family-night-teams"
             className="glass-input min-h-11 w-full text-base sm:text-sm"
           />
-          <span className="mt-1 block text-[11px] text-slate-500">Naming two or more teams schedules a quiz night they score together.</span>
+          <span className="mt-1 block text-xs text-slate-500">Naming two or more teams schedules a quiz night they score together.</span>
         </label>
         <button
           type="submit"
           disabled={pending || !startTime}
-          className="glass-button flex w-full items-center justify-center gap-2 py-3 text-[11px] font-black uppercase tracking-widest disabled:opacity-50"
+          className="glass-button flex w-full items-center justify-center gap-2 py-3 text-xs font-black uppercase tracking-widest disabled:opacity-50"
           data-testid="family-night-submit"
         >
           <CalendarPlus size={16} /> {pending ? 'Scheduling...' : 'Schedule game time'}
@@ -644,19 +644,19 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-slate-100">{night.title}</p>
-          <p className="mt-0.5 text-[11px] text-slate-400" data-testid={`family-game-night-when-${night.id}`}>
+          <p className="break-words text-sm font-bold text-slate-100">{night.title}</p>
+          <p className="mt-0.5 text-xs text-slate-400" data-testid={`family-game-night-when-${night.id}`}>
             {formatNightWhen(night.next_occurrence)}
             {night.repeat_weekly_on ? ` | every ${night.repeat_weekly_on}` : ''}
           </p>
         </div>
         <span
-          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${NIGHT_STATUS_TONE[night.status] ?? NIGHT_STATUS_TONE.scheduled}`}
+          className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${NIGHT_STATUS_TONE[night.status] ?? NIGHT_STATUS_TONE.scheduled}`}
         >
           {night.status}
         </span>
       </div>
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300">
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300">
         <span>{night.duration_minutes} min</span>
         {night.game_slug && <span>Game: {night.game_slug}</span>}
         {night.room_code && <span>Room {night.room_code}</span>}
@@ -672,7 +672,7 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
                   ? 'border-rose-400/30 bg-rose-500/10 text-rose-200'
                   : 'border-white/10 bg-white/5 text-slate-400';
             return (
-              <span key={invitee} className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${tone}`} data-testid={`family-game-night-rsvp-${invitee}`}>
+              <span key={invitee} className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${tone}`} data-testid={`family-game-night-rsvp-${invitee}`}>
                 {invitee}
                 {response ? ` | ${response === 'join' ? 'in' : 'out'}` : ''}
               </span>
@@ -688,18 +688,18 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
               className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-2 py-1"
               data-testid={`family-game-night-team-${night.id}-${team.name}`}
             >
-              <span className="min-w-0 truncate text-[11px] font-semibold text-slate-200">
+              <span className="min-w-0 break-words text-xs font-semibold text-slate-200">
                 {team.name}
                 {team.members.length > 0 && <span className="font-normal text-slate-400"> ({team.members.join(', ')})</span>}
               </span>
-              <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-slate-300">
+              <span className="flex shrink-0 items-center gap-1.5 text-xs text-slate-300">
                 {team.points} {Math.abs(team.points) === 1 ? 'pt' : 'pts'}
                 {canScore && (
                   <button
                     type="button"
                     disabled={score.isPending}
                     onClick={() => score.mutate({ team: team.name, points: 1 })}
-                    className="min-h-9 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2 text-[11px] font-bold text-sky-100 transition hover:bg-sky-500/25 disabled:opacity-50"
+                    className="min-h-9 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2 text-xs font-bold text-sky-100 transition hover:bg-sky-500/25 disabled:opacity-50"
                     aria-label={`Score a point for ${team.name}`}
                     data-testid={`family-game-night-score-${night.id}-${team.name}`}
                   >
@@ -709,7 +709,7 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
               </span>
             </div>
           ))}
-          {score.isError && <p className="mt-1 text-[11px] text-rose-300">Could not score that team.</p>}
+          {score.isError && <p className="mt-1 text-xs text-rose-300">Could not score that team.</p>}
         </div>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -746,11 +746,11 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
           </>
         ) : null}
         {invited && myResponse && (
-          <span className="text-[11px] font-semibold text-slate-300" data-testid={`family-game-night-mine-${night.id}`}>
+          <span className="text-xs font-semibold text-slate-300" data-testid={`family-game-night-mine-${night.id}`}>
             {myResponse === 'join' ? 'You are in, see you there.' : "You can't make it."}
           </span>
         )}
-        {cancel.isError && <span className="text-[11px] text-rose-300">Could not cancel that night.</span>}
+        {cancel.isError && <span className="text-xs text-rose-300">Could not cancel that night.</span>}
       </div>
     </li>
   );
@@ -996,7 +996,7 @@ export default function FamilyGames() {
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-white">Family Games</h2>
-              <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+              <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
                 {data.games.length} {data.games.length === 1 ? 'game' : 'games'}
               </span>
             </div>
@@ -1047,7 +1047,7 @@ export default function FamilyGames() {
       <button
         type="button"
         onClick={() => setScheduleOpen(true)}
-        className="glass-button flex min-h-12 w-full items-center justify-center gap-2 px-4 py-3 text-[11px] font-black uppercase tracking-widest"
+        className="glass-button flex min-h-12 w-full items-center justify-center gap-2 px-4 py-3 text-xs font-black uppercase tracking-widest"
         data-testid="family-schedule-game-night"
       >
         <CalendarPlus size={16} /> Schedule game time
