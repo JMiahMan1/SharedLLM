@@ -101,7 +101,7 @@ export default function TaggedBiblesSection({
                         value={chosen}
                         onChange={(event) => setCodes((current) => ({ ...current, [book.id]: event.target.value }))}
                         aria-label={`Translation of ${book.title}`}
-                        className="min-h-11 rounded-xl border border-white/10 bg-black/30 px-2 text-xs text-slate-100"
+                        className="min-h-11 rounded-xl border border-white/10 bg-black/30 px-2 text-base text-slate-100"
                       >
                         <option value="">Which translation?</option>
                         {knownCodes.map((code) => <option key={code} value={code}>{code.toUpperCase()}</option>)}

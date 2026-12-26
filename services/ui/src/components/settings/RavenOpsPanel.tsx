@@ -223,7 +223,7 @@ export default function RavenOpsPanel() {
             Raven scans the containers&rsquo; logs and proposes a fix when a service keeps erroring. Nothing runs until you approve it here.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-4">
           <button onClick={() => setIsAuditLogOpen(true)} className={`${btn} text-slate-300`}>
             <History size={14} /> Audit log
           </button>
@@ -337,7 +337,7 @@ export default function RavenOpsPanel() {
               inputMode="url"
               value={current.speech_server_url ?? ''}
               onChange={(e) => setDraftConfig({ ...draftConfig, speech_server_url: e.target.value })}
-              placeholder="http://192.0.2.10:8082"
+              placeholder="http://host:port"
               data-testid="speech-server-url"
               className="glass-input w-full min-h-11 bg-black/30 text-base font-mono"
             />
@@ -385,7 +385,7 @@ export default function RavenOpsPanel() {
                       {sourceMissionId ? <span className="text-xs text-slate-500">mission #{sourceMissionId}</span> : null}
                     </div>
                     <p className="text-sm font-bold text-white min-w-0 break-words [overflow-wrap:anywhere]">{plan.title || 'Fix plan'}</p>
-                    <p className="text-xs text-slate-400 line-clamp-2">{plan.brief}</p>
+                    <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere]">{plan.brief}</p>
                     <p className="text-xs text-slate-500 mt-1">
                       Created {new Date((plan.created_at || 0) * 1000).toLocaleString()} by {plan.created_by || 'admin'}
                       {plan.confirmed_by ? ` - Confirmed by ${plan.confirmed_by}` : ''}
@@ -526,7 +526,7 @@ export default function RavenOpsPanel() {
           <div key={mission.id} data-focus-id={`mission-${mission.id}`} className="glass-card p-4 border-l-4 border-l-orange-500/50 flex flex-col gap-3 min-w-0">
             <div className="min-w-0">
               <p className="text-sm font-bold text-white min-w-0 break-words [overflow-wrap:anywhere]">{mission.target_container || 'System'}</p>
-              <p className="text-xs text-slate-400 line-clamp-2">{mission.error_summary}</p>
+              <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere]">{mission.error_summary}</p>
               <p className="text-xs text-slate-500 mt-1">Found {new Date(mission.queued_at ?? mission.created_at).toLocaleString()}</p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -563,7 +563,7 @@ export default function RavenOpsPanel() {
                 <span className="bg-emerald-500/10 text-emerald-300 px-2 py-0.5 rounded text-xs font-black uppercase tracking-widest">{mission.status}</span>
                 <span className="text-xs text-slate-400">#{mission.id} | {mission.mission_type}</span>
               </div>
-              <p className="text-xs text-slate-300 line-clamp-2 break-words">{mission.proposed_mission}</p>
+              <p className="text-xs text-slate-300 break-words [overflow-wrap:anywhere]">{mission.proposed_mission}</p>
               <div className="w-full bg-black/40 rounded-full h-1.5 mt-2 overflow-hidden">
                 <div className="bg-emerald-500 h-1.5 rounded-full transition-all duration-500" style={{ width: `${mission.progress || 0}%` }} />
               </div>
@@ -618,7 +618,7 @@ export default function RavenOpsPanel() {
               <span className="text-xs text-slate-500 font-mono">#{mission.id}</span>
               <span className="text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">{mission.target_container || mission.mission_type}</span>
             </div>
-            <p className="text-xs text-slate-400 line-clamp-1 break-words">{mission.proposed_mission}</p>
+            <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere]">{mission.proposed_mission}</p>
             <p className="text-xs text-slate-500 mt-1">
               {mission.completed_at ? new Date(mission.completed_at).toLocaleString() : ''}
               {mission.duration != null ? ` | ${formatDuration(mission.duration)}` : ''}

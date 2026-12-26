@@ -148,11 +148,11 @@ export const DeviceAccessPage: FC<{ users: UserProfile[] }> = ({ users }) => {
             return (
               <li
                 key={group.deviceId}
-                className="rounded-xl border border-slate-700/60 bg-slate-900/60 p-4"
+                className="min-w-0 rounded-xl border border-slate-700/60 bg-slate-900/60 p-4"
                 data-testid={`device-access-card-${group.deviceId}`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                  <div className="min-w-0 max-w-full">
                     <p className="text-sm font-semibold text-slate-100 min-w-0 break-words [overflow-wrap:anywhere]" data-testid={`device-name-${group.deviceId}`}>
                       {display}
                     </p>

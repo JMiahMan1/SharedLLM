@@ -489,9 +489,9 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
           </p>
           <ul className="mt-2 space-y-1" data-testid="covered-entities-list">
             {shownEntities.map((entityId) => (
-              <li key={entityId} className="flex items-baseline justify-between gap-2 text-xs">
+              <li key={entityId} className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
                 <span className="text-slate-200 min-w-0 break-words [overflow-wrap:anywhere]">{entityName(entityId)}</span>
-                <span className="shrink-0 font-mono text-xs text-slate-500">{entityId}</span>
+                <span className="min-w-0 break-words font-mono text-xs text-slate-500 [overflow-wrap:anywhere]">{entityId}</span>
               </li>
             ))}
           </ul>

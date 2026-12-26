@@ -49,7 +49,7 @@ const TABS: { path: string; label: string; wait: (page: Page) => Promise<void> }
   { path: '/admin/ops', label: 'raven', wait: panel('admin-page') },
   { path: '/admin/integrations', label: 'settings', wait: panel('admin-page') },
   { path: '/admin/database', label: 'database', wait: panel('admin-page') },
-  { path: '/admin/health', label: 'health', wait: panel('readiness-service') },
+  { path: '/admin/health', label: 'health', wait: panel('readiness-board') },
   { path: '/admin/services', label: 'services', wait: panel('admin-page') },
   { path: '/admin/bible', label: 'bible', wait: panel('bible-admin') },
 ];
@@ -110,6 +110,26 @@ async function auditAdmin(page: Page, width: number, zoom: number, info: TestInf
   }
   done(run);
 }
+
+test('on a phone the section starts on the first screen and the choice box opens another', async ({ page }, info) => {
+  const run = await boot(page);
+  await page.goto('/admin/storage');
+  const phone = page.viewportSize()!.width < 640;
+  const choice = page.getByTestId('admin-section-select');
+  if (!phone) {
+    await expect(page.getByRole('tab', { name: 'Storage' })).toHaveAttribute('aria-selected', 'true');
+    await expect(choice).toBeHidden();
+    return;
+  }
+  await expect(choice).toHaveValue('storage');
+  await expect(page.getByText('Per-user storage')).toBeAttached();
+  await choice.selectOption({ label: 'Firmware' });
+  await expect(page).toHaveURL(/\/admin\/firmware$/);
+  const box = await page.getByTestId('firmware-panel').boundingBox();
+  expect(box!.y, 'the section is on the first screen').toBeLessThan(page.viewportSize()!.height - 80);
+  await shot(page, info, 'admin-section-choice');
+  done(run);
+});
 
 async function auditIdentity(page: Page, width: number, zoom: number, info: TestInfo) {
   const run = await boot(page);

@@ -287,14 +287,14 @@ export default function DnsManagementPanel() {
         ) : (
           <div className="space-y-2">
             {records.map((record) => (
-              <div key={record.id} className="glass-card p-4 border border-white/10 flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+              <div key={record.id} className="glass-card p-4 border border-white/10 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 grow basis-[13em] items-center gap-3 sm:gap-4">
                   <span className="shrink-0 px-2 py-1 text-xs font-bold text-blue-300 bg-blue-600/20 rounded">
                     {record.record_type}
                   </span>
                   <div className="min-w-0">
-                    <p className="text-sm font-mono text-white break-all">{record.domain}</p>
-                    <p className="text-xs text-slate-400 break-all">
+                    <p className="text-sm font-mono text-white break-words [overflow-wrap:anywhere]">{record.domain}</p>
+                    <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere]">
                       {record.record_type === 'A'
                         ? record.values.join(', ')
                         : `to ${record.values[0]}`}

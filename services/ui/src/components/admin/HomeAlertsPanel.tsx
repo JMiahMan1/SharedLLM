@@ -106,7 +106,7 @@ export const HomeAlertsPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
         <EntitySearchDropdown
           value={entityId}
           onChange={setEntityId}
-          placeholder="Search the home hub's entities..."
+          placeholder="Find an entity"
           testId="home-alert-entity-search"
         />
         <select

@@ -232,14 +232,14 @@ export default function BibleBooksPanel() {
               onChange={(event) => setTitle(event.target.value)}
               placeholder="Title"
               aria-label="Book title"
-              className="min-h-11 sm:min-h-10 rounded-lg bg-slate-800/80 border border-white/10 px-3 text-xs text-slate-100"
+              className="min-h-11 sm:min-h-10 rounded-lg bg-slate-800/80 border border-white/10 px-3 text-base text-slate-100"
             />
             <input
               value={author}
               onChange={(event) => setAuthor(event.target.value)}
               placeholder="Author (optional)"
               aria-label="Book author"
-              className="min-h-11 sm:min-h-10 rounded-lg bg-slate-800/80 border border-white/10 px-3 text-xs text-slate-100"
+              className="min-h-11 sm:min-h-10 rounded-lg bg-slate-800/80 border border-white/10 px-3 text-base text-slate-100"
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -247,7 +247,7 @@ export default function BibleBooksPanel() {
               value={kind}
               onChange={(event) => setKind(event.target.value as BibleBookKind)}
               aria-label="Book kind"
-              className="min-h-11 sm:min-h-10 rounded-lg bg-slate-800/80 border border-white/10 px-3 text-xs text-slate-100"
+              className="min-h-11 sm:min-h-10 rounded-lg bg-slate-800/80 border border-white/10 px-3 text-base text-slate-100"
             >
               <option value="devotional">Daily Devotions</option>
               <option value="study">Bible study</option>
@@ -284,7 +284,7 @@ export default function BibleBooksPanel() {
             value={kind}
             onChange={(event) => setKind(event.target.value as BibleBookKind)}
             aria-label="Manual book kind"
-            className="min-h-11 sm:min-h-10 rounded-lg bg-slate-800/80 border border-white/10 px-3 text-xs text-slate-100"
+            className="min-h-11 sm:min-h-10 rounded-lg bg-slate-800/80 border border-white/10 px-3 text-base text-slate-100"
           >
             <option value="devotional">Daily Devotions</option>
             <option value="study">Bible study</option>

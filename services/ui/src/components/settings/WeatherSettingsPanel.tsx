@@ -100,7 +100,7 @@ function OwnPlaceForm({ initial, places, saving, onSave }: {
           defaultValue=""
           onChange={(e) => pick(e.target.value)}
           aria-label="Use a saved place"
-          className="glass-input w-full bg-black/30"
+          className="glass-input text-base w-full bg-black/30"
         >
           <option value="" disabled>Use a saved place...</option>
           {places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -112,13 +112,13 @@ function OwnPlaceForm({ initial, places, saving, onSave }: {
         placeholder="Name, e.g. Grandma's"
         aria-label="My weather place name"
         maxLength={60}
-        className="glass-input w-full bg-black/30"
+        className="glass-input text-base w-full bg-black/30"
       />
       <div className="grid grid-cols-2 gap-2">
         <input value={lat} onChange={(e) => setLat(e.target.value)} inputMode="decimal" placeholder="Latitude"
-          aria-label="My weather latitude" className="glass-input min-w-0 bg-black/30" />
+          aria-label="My weather latitude" className="glass-input text-base min-w-0 bg-black/30" />
         <input value={lon} onChange={(e) => setLon(e.target.value)} inputMode="decimal" placeholder="Longitude"
-          aria-label="My weather longitude" className="glass-input min-w-0 bg-black/30" />
+          aria-label="My weather longitude" className="glass-input text-base min-w-0 bg-black/30" />
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={fromDevice}
@@ -241,26 +241,26 @@ function MyReminders({ reminders, saving, onSave }: {
             value={draft.kind}
             onChange={(e) => setDraft((d) => ({ ...d, kind: e.target.value as WeatherReminderKind }))}
             aria-label="My reminder kind"
-            className="glass-input w-full bg-black/30"
+            className="glass-input text-base w-full bg-black/30"
           >
             {KIND_OPTIONS.map((kind) => <option key={kind} value={kind}>{WEATHER_KINDS[kind].label}</option>)}
           </select>
           <input
             value={draft.title}
             onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
-            placeholder="Title, e.g. Bring the washing in"
+            placeholder="Title"
             aria-label="My reminder title"
             maxLength={80}
-            className="glass-input w-full bg-black/30"
+            className="glass-input text-base w-full bg-black/30"
           />
         </div>
         <input
           value={draft.note}
           onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
-          placeholder="Message (optional), e.g. Windy from {start_time}"
+          placeholder="Message (optional)"
           aria-label="My reminder message"
           maxLength={200}
-          className="glass-input w-full bg-black/30"
+          className="glass-input text-base w-full bg-black/30"
         />
         {draft.kind === 'warning' && (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -270,13 +270,13 @@ function MyReminders({ reminders, saving, onSave }: {
               placeholder="Warning event name (optional)"
               aria-label="My reminder warning event"
               maxLength={120}
-              className="glass-input w-full bg-black/30"
+              className="glass-input text-base w-full bg-black/30"
             />
             <select
               value={draft.warningSeverity}
               onChange={(e) => setDraft((d) => ({ ...d, warningSeverity: e.target.value }))}
               aria-label="My reminder warning severity"
-              className="glass-input w-full bg-black/30"
+              className="glass-input text-base w-full bg-black/30"
             >
               <option value="">Moderate or higher</option>
               <option value="Minor">Minor or higher</option>
@@ -297,7 +297,7 @@ function MyReminders({ reminders, saving, onSave }: {
               onChange={(e) => setDraft((d) => ({ ...d, leadTime: e.target.value }))}
               aria-label="My reminder lead time"
               placeholder="now"
-              className="glass-input w-20 bg-black/30"
+              className="glass-input text-base w-20 bg-black/30"
             />
             hours before
           </label>
@@ -331,7 +331,7 @@ function MyReminders({ reminders, saving, onSave }: {
               onChange={(e) => setDraft((d) => ({ ...d, followupHours: e.target.value }))}
               aria-label="My reminder follow-up hours"
               placeholder="no"
-              className="glass-input w-20 bg-black/30"
+              className="glass-input text-base w-20 bg-black/30"
             />
             hours
           </label>
@@ -448,7 +448,7 @@ export default function WeatherSettingsPanel() {
               value={units}
               onChange={(e) => save.mutate({ units: e.target.value === 'household' ? null : (e.target.value as WeatherUnits) })}
               aria-label="My weather units"
-              className="glass-input bg-black/30"
+              className="glass-input text-base bg-black/30"
             >
               <option value="household">Household default</option>
               <option value="imperial">°F, mph, inches</option>
@@ -490,7 +490,7 @@ export default function WeatherSettingsPanel() {
                   value={outlookTime}
                   disabled={prefs.isPending || save.isPending}
                   onChange={(e) => e.target.value && save.mutate({ outlook_time: e.target.value })}
-                  className="glass-input shrink-0 bg-black/30"
+                  className="glass-input text-base shrink-0 bg-black/30"
                 />
               </label>
             )}

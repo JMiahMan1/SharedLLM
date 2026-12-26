@@ -271,7 +271,7 @@ test.describe('@live Admin Page - System Matrix', () => {
 
   test('@live Device Groups tab - entity multi-select for media groups', async ({ page }) => {
     await page.getByRole('button', { name: 'Device Groups' }).click();
-    await expect(page.getByPlaceholder('Search and add media entities...')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByPlaceholder('Find a player')).toBeVisible({ timeout: 10000 });
   });
 
   test('@live Device Groups tab - light groups section loads', async ({ page }) => {
@@ -293,7 +293,7 @@ test.describe('@live Admin Page - System Matrix', () => {
 
   test('@live Telemetry tab - entity search dropdown for enrollment', async ({ page }) => {
     await page.getByRole('button', { name: 'Telemetry' }).click();
-    const searchInput = page.getByPlaceholder('Search HA entities for telemetry...');
+    const searchInput = page.getByPlaceholder('Find an entity');
     await expect(searchInput).toBeVisible({ timeout: 10000 });
   });
 

@@ -189,7 +189,7 @@ export function FirmwarePanel() {
                 data-testid={`firmware-row-${row.id}`}
                 className="glass-panel flex flex-wrap items-center gap-3 p-3"
               >
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 grow basis-[14em]">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-white min-w-0 break-words [overflow-wrap:anywhere]">{row.device ?? row.name}</span>
                     <span className={`rounded-full border px-2 py-0.5 text-xs font-black uppercase tracking-widest ${badge.className}`}>

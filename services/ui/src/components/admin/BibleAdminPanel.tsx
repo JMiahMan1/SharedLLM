@@ -869,7 +869,7 @@ function PathSection({
             setKindTouched(true);
             setKind(event.target.value as BibleImportKind);
           }}
-          className="w-full min-h-11 rounded-xl bg-slate-800/80 border border-white/10 px-3 text-xs text-slate-200"
+          className="w-full min-h-11 rounded-xl bg-slate-800/80 border border-white/10 px-3 text-base text-slate-200"
         >
           <option value="pdf">PDF Bible</option>
           <option value="epub">e-book (EPUB)</option>
@@ -955,7 +955,7 @@ function Field({
         placeholder={placeholder}
         list={list}
         onChange={(event) => onChange(event.target.value)}
-        className="mt-1 w-full min-h-11 rounded-xl bg-slate-800/80 border border-white/10 px-3 text-xs text-slate-200 placeholder:text-slate-600"
+        className="mt-1 w-full min-h-11 rounded-xl bg-slate-800/80 border border-white/10 px-3 text-base text-slate-200 placeholder:text-slate-600"
       />
     </div>
   );
@@ -1162,7 +1162,7 @@ function InstallFields({
           id={`${idPrefix}-editionname`}
           value={form.editionName}
           onChange={(value) => set('editionName', value)}
-          placeholder="Romans: The Divine Marriage"
+          placeholder="Title"
           testId={`${idPrefix}-editionname`}
         />
       </div>

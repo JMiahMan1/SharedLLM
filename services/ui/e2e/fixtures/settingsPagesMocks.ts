@@ -423,6 +423,25 @@ const GET: Record<string, unknown> = {
   '/api/storage/stats': { total_chunks: 48211, total_documents: 1203, last_indexed: iso(-30), providers: ['nextcloud', 'bible'],
     breakdown: { nextcloud: { chunks: 40000, documents: 1100 }, [LONG_WORD]: { chunks: 8211, documents: 103 } }, status: 'SUCCESS' },
   '/api/admin/services/health': SYSTEM_HEALTH,
+  '/api/admin/guardian/metrics': { days: 30, children: [
+    { username: 'robin', name: 'Robin Anneliese Featherstonehaugh-Worthington', avg_used_min: 150, limit_min: 180, avg_extra_min: 20,
+      locks_per_day: 1.2, unlocks_per_week: 3, approval_rate: 0.6, data_issue: true, data_issue_days: ['2026-11-28'] },
+    { username: 'sky', name: 'Sky', avg_used_min: 60, limit_min: null, avg_extra_min: 0, locks_per_day: 0, unlocks_per_week: 0,
+      approval_rate: null, data_issue: false, data_issue_days: [] },
+  ] },
+  '/api/admin/health-overview': {
+    generated_at: iso(-1),
+    readiness: { status: 'DEGRADED', services: { gateway: 'OK', execution: 'STARTING', 'a-service-with-a-long-name-for-a-small-phone': 'UNREACHABLE' },
+      inventory: { source: 'fallback', error: 'The control plane did not answer in time.' }, config: { degraded: true, summary: '2 settings need a look' } },
+    failed_announcements: [{ announce_id: 'a1', message: `Supper is ready ${LONG_WORD}`, user: 'parent', room: 'Kitchen', targets: ['media_player.den_tv'],
+      missed: ['media_player.kitchen_speaker_over_the_long_counter'], attempts: 2, next_attempt: iso(5), expires_at: iso(60), digest_sent: false, emergency_bypass: true }],
+    parked_timers: [{ id: 't1', title: `Water the seedlings ${LONG_WORD}`, user_id: 'robin', recurrence: 'daily', attempts: 5, max_attempts: 5,
+      last_status: 'ERROR', last_error: 'The speaker in the greenhouse did not answer.', failed_at: iso(-20), expires_at: iso(600) }],
+    breakers: [{ name: 'homehub-with-a-long-breaker-name', state: 'open', failures: 5, fail_max: 5, reset_timeout_s: 30, retry_after_s: 12 },
+      { name: 'execution', state: 'closed', failures: 0, fail_max: 5, reset_timeout_s: 30, retry_after_s: 0 }],
+    audit_events: AUDIT,
+    errors: { breakers: 'One breaker could not be read.' },
+  },
 };
 
 /** Answer the Settings, Admin, Identity and Remote pages' calls; everything else falls back. */

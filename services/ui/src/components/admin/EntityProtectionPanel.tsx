@@ -212,7 +212,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
         <EntitySearchDropdown
           value={entityId}
           onChange={setEntityId}
-          placeholder="Search the home hub's entities..."
+          placeholder="Find an entity"
           testId="protection-entity-search"
         />
         <input
@@ -306,7 +306,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
         )}
         {protections.map((protection) => (
           <div key={protection.entity_id} className="glass-card flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 grow basis-[14em] break-words [overflow-wrap:anywhere]">
               <p className="font-mono text-sm text-white min-w-0 break-words [overflow-wrap:anywhere]">{protection.entity_id}</p>
               <p className="mt-1 text-xs text-slate-400">
                 {protection.permitted_usernames.length
