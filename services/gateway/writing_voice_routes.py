@@ -252,12 +252,14 @@ async def _gather_sent_samples(user: str) -> list[str]:
     rows = messages_resp.get("messages") if isinstance(messages_resp, dict) else None
     if not isinstance(rows, list):
         rows = []
+    # Keep the newest messages (mail service returns newest-first; sort defensively).
+    rows = [r for r in rows if isinstance(r, dict)]
+    rows.sort(key=lambda r: int(r.get("uid") or 0), reverse=True)
+    rows = rows[:_MAX_MESSAGES]
 
     samples: list[str] = []
     total = 0
     for row in rows:
-        if not isinstance(row, dict):
-            continue
         uid = row.get("uid")
         if uid is None:
             continue
