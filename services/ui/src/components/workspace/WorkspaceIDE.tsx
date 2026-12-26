@@ -2017,6 +2017,7 @@ export default function WorkspaceIDE({
   const statusMission = missions[0];
 
   const sheetItemClass = 'min-h-12 rounded-lg text-sm';
+  const longName = workspace.display_name.length > 14;
 
   /** One row's actions, shared by the desktop context menu and the phone sheet. */
   const renderEntryActions = (entry: WorkspaceFileEntry, close: () => void, phone = false) => {
@@ -2377,7 +2378,8 @@ export default function WorkspaceIDE({
     >
       {/* Title bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-[#0d1222]">
-        <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+        {/* On a phone a long name gets a line of its own under the buttons. */}
+        <div className={cn('flex md:flex-wrap items-center gap-2 min-w-0 flex-1', longName && 'max-md:contents')}>
           <button
             type="button"
             onClick={() => setPickingMode(true)}
@@ -2389,7 +2391,7 @@ export default function WorkspaceIDE({
             <span className="max-md:hidden">{mode.label}</span>
             <ChevronDown size={14} className="shrink-0 opacity-70 max-md:hidden" />
           </button>
-          <span className="font-semibold text-white text-sm leading-tight break-words min-w-0 max-w-full">{workspace.display_name}</span>
+          <span className={cn('font-semibold text-white text-sm leading-tight break-words min-w-0 max-w-full', longName && 'max-md:order-last max-md:basis-full')}>{workspace.display_name}</span>
           <button
             type="button"
             onClick={() => setShowSecrets(true)}
@@ -2827,7 +2829,7 @@ export default function WorkspaceIDE({
                         )}
                         <div className="min-w-0 flex-1">
                           <div className={cn('flex items-center gap-1.5', isPhone && 'text-[15px] leading-5 text-slate-100')}>
-                            <span className={cn('break-all min-w-0', !isPhone && 'flex-1')} title={entry.name}>
+                            <span className={cn('[overflow-wrap:anywhere] min-w-0', !isPhone && 'flex-1')} title={entry.name}>
                               {entry.name}
                             </span>
                             {modifiedPaths.has(entry.path) && (
@@ -3950,7 +3952,7 @@ export default function WorkspaceIDE({
       <nav
         role="tablist"
         aria-label="Workspace views"
-        className="md:hidden shrink-0 border-t border-white/10 bg-[#0d1222] flex items-stretch safe-area-bottom"
+        className="md:hidden shrink-0 border-t border-white/10 bg-[#0d1222] flex flex-wrap items-stretch safe-area-bottom"
       >
         <button
           type="button"
@@ -3961,7 +3963,7 @@ export default function WorkspaceIDE({
             setMobilePane('panel');
           }}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'panel' && activeView === 'explorer' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
@@ -3977,7 +3979,7 @@ export default function WorkspaceIDE({
             setMobilePane('panel');
           }}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'panel' && activeView === 'artifacts' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
@@ -3991,7 +3993,7 @@ export default function WorkspaceIDE({
           aria-label="Editor"
           onClick={() => setMobilePane('editor')}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'editor' && active?.kind !== 'chat' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
@@ -4024,7 +4026,7 @@ export default function WorkspaceIDE({
             }
           }}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             (mobilePane === 'editor' && active?.kind === 'chat') ||
               (mobilePane === 'panel' && activeView === 'chat')
               ? 'text-white bg-white/10'
@@ -4054,7 +4056,7 @@ export default function WorkspaceIDE({
               setMobilePane('panel');
             }}
             className={cn(
-              'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+              'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
               mobilePane === 'panel' && activeView === 'git' ? 'text-white bg-white/10' : 'text-slate-400',
             )}
           >
@@ -4068,7 +4070,7 @@ export default function WorkspaceIDE({
           aria-selected={mobilePane === 'terminal'}
           onClick={() => setMobilePane('terminal')}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'terminal' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
