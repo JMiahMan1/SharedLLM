@@ -5,7 +5,6 @@ import { roomOfflineMessages } from '../../lib/offlineChat';
 import { OfflineChatNotice, OfflineRoomComposer, OfflineRoomMessages } from './OfflineRoom';
 import { useOfflineChat } from './useOfflineChat';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { subscribeStagedShare, getStagedShareVersion } from '../../plugins/shareTargetHandoff';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import ChatNotify from '../../plugins/chatNotify';
@@ -31,7 +30,7 @@ import { useCall } from '../../context/CallContext';
 import MessageThread from './MessageThread';
 import { useTalkLongPoll } from './useTalkLongPoll';
 import Composer from './Composer';
-import { takeStagedShareText } from './shareTargetHandoff';
+import { takeStagedShareText, subscribeStagedShare, getStagedShareVersion } from './shareTargetHandoff';
 import { readEffect, type EffectKind } from '../../lib/messageEffects';
 import PollStrip, { type TalkPoll } from './PollStrip';
 import {
