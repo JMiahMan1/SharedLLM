@@ -142,6 +142,12 @@ may stand in the words. It is ordered like a song and lands in `assets/`; its
 record keeps the script and says when each line is said, so that music can be
 mixed in between with the mixing desk.
 
+**How it was made**: every finished song, change, mix, conversation and sheet
+gets a text next to it (`assets/<name>.how-it-was-made.txt`, or
+`how-it-was-made.txt` in the folder of the sheets): each step from the first song
+on, its settings and words, and the order that makes it again. The tab "How it
+was made" and `POST /api/studio/music/steps` tell the same, also for older works.
+
 **Decks** are Markdown in, one self-contained HTML file out:
 
 ```markdown
@@ -298,7 +304,7 @@ lessons taught. `tool_registry` now has one row per action (`StudioProfileReques
 `StudioPreviewRequest`, `StudioPreviewStopRequest`, `StudioAssetsRequest`,
 `StudioImageRequest`, `StudioNarrationRequest`, `StudioMusicRequest`,
 `StudioSongRequest`, `StudioSongChangeRequest`, `StudioSongMixRequest`,
-`StudioSongsRequest`, `StudioSongForgetRequest`,
+`StudioSongsRequest`, `StudioSongStepsRequest`, `StudioSongForgetRequest`,
 `StudioAnimationRequest`, `StudioDeckRequest`,
 `StudioGameRequest`, `StlInspectRequest`, `StlTransformRequest`), served by the
 gateway itself. The single-turn executor and Raven's agent loop run them
@@ -313,6 +319,7 @@ the model as a failure.
 
 - `services/gateway/studio/profiles.py` — detection and commands (pure)
 - `services/gateway/studio/music.py` — songs: orders, changes, the mixing desk
+- `services/gateway/studio/steps.py` — how a finished work was made, in words (pure)
 - `services/gateway/studio/runtime.py` — run, preview, stop, diagnose, verify
 - `services/gateway/studio/stl.py` — reading, measuring and editing STL models (pure)
 - `services/gateway/studio/media.py` — image generation and narration into `assets/`
@@ -367,3 +374,12 @@ for a picture, a song or another answer. It is not an error:
 
 `e2e/workspaces/everyday.spec.ts` does all of this against a pretend server that
 really keeps the files.
+
+**Looking at files.** Preview (Artifacts, a mission's files) and the editor use
+the same viewers (`components/workspace/viewers/FilePreview.tsx`): pictures,
+sound, video, PDF, Word, OpenDocument, tables, the words of slides, the list of
+a ZIP, Markdown, code and text. A PDF is drawn by the page itself, because
+phones and the Android app have nothing built in that shows one inside a page.
+A file that can not be shown says why and can still be downloaded: there is
+never an empty window. A file that is no text opens to look at and not to
+change, because saving it as text would damage it.

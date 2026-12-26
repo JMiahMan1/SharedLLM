@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import Modal from '../ui/Modal';
 import { api } from '../../services/api';
 import { artifactKind, downloadBlobUrl } from '../../lib/artifactKinds';
+import FilePreviewWindow from '../workspace/viewers/FilePreviewWindow';
 import { errorText } from '../../lib/errorText';
 import { downloadMissionLog, isStoppedResult, MISSION_ACTIVE, MISSION_TERMINAL, parseMissionLog } from '../../lib/missionLog';
 import { MissionTimeline } from './MissionTimeline';
@@ -280,13 +281,14 @@ function Section({ label, action, children }: { label: React.ReactNode; action?:
   );
 }
 
-const PREVIEW_KINDS = new Set(['audio', 'video', 'image', 'pdf', 'text']);
+
 const MAX_PREVIEW_BYTES = 25 * 1024 * 1024;
 
 function MissionArtifacts({ workspaceId, refreshKey }: { workspaceId: string; refreshKey?: string }) {
   const [entries, setEntries] = useState<{ path: string; size: number }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [blobs, setBlobs] = useState<Record<string, { url: string; text?: string }>>({});
+  const [shown, setShown] = useState<string | null>(null);
+  const [blobs, setBlobs] = useState<Record<string, { url: string }>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -310,13 +312,12 @@ function MissionArtifacts({ workspaceId, refreshKey }: { workspaceId: string; re
   useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
 
   const loadBlob = useCallback(
-    async (path: string, kind: string) => {
+    async (path: string) => {
       try {
         const blob = await api.fetchWorkspaceFileRaw(workspaceId, path);
         const url = URL.createObjectURL(blob);
         urls.current.push(url);
-        const text = kind === 'text' ? await blob.text() : undefined;
-        setBlobs((prev) => ({ ...prev, [path]: { url, text } }));
+        setBlobs((prev) => ({ ...prev, [path]: { url } }));
         return url;
       } catch (e) {
         toast.error(`Could not load ${path}: ${errorText(e)}`);
@@ -328,14 +329,14 @@ function MissionArtifacts({ workspaceId, refreshKey }: { workspaceId: string; re
 
   useEffect(() => {
     if (!entries) return;
-    // Auto-preview small images only; other previewable files wait for Preview.
+    // Auto-preview small images only; everything else waits for Preview.
     entries
       .filter((e) => artifactKind(e.path) === 'image' && e.size <= MAX_PREVIEW_BYTES)
-      .forEach((e) => void loadBlob(e.path, artifactKind(e.path)));
+      .forEach((e) => void loadBlob(e.path));
   }, [entries, loadBlob]);
 
   const download = async (path: string) => {
-    const url = blobs[path]?.url ?? (await loadBlob(path, artifactKind(path)));
+    const url = blobs[path]?.url ?? (await loadBlob(path));
     if (url) downloadBlobUrl(url, path);
   };
 
@@ -354,15 +355,13 @@ function MissionArtifacts({ workspaceId, refreshKey }: { workspaceId: string; re
               <span className="text-[11px] text-slate-300 font-mono truncate" title={e.path}>{e.path.split('/').pop()}</span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="text-[10px] text-slate-500">{formatBytes(e.size)}</span>
-                {PREVIEW_KINDS.has(kind) && (
-                  <button
-                    onClick={() => void loadBlob(e.path, kind)}
-                    className="min-h-11 px-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 border border-white/10"
-                    aria-label={`Preview ${e.path}`}
-                  >
-                    Preview
-                  </button>
-                )}
+                <button
+                  onClick={() => setShown(e.path)}
+                  className="min-h-11 px-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 border border-white/10"
+                  aria-label={`Preview ${e.path}`}
+                >
+                  Preview
+                </button>
                 <button
                   onClick={() => void download(e.path)}
                   className="min-h-11 min-w-11 flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded"
@@ -372,14 +371,11 @@ function MissionArtifacts({ workspaceId, refreshKey }: { workspaceId: string; re
                 </button>
               </div>
             </div>
-            {kind === 'audio' && b?.url && <audio controls src={b.url} className="w-full" />}
-            {kind === 'video' && b?.url && <video controls src={b.url} className="w-full max-h-56 rounded bg-black" />}
             {kind === 'image' && b?.url && <img src={b.url} alt={e.path} className="max-h-56 max-w-full object-contain rounded bg-black/40 mx-auto" />}
-            {kind === 'pdf' && b?.url && <iframe src={b.url} title={e.path} className="w-full h-48 rounded bg-white/5 border border-white/10" />}
-            {kind === 'text' && b?.text != null && <pre className="text-[10px] text-slate-300 bg-black/40 p-2 rounded max-h-40 overflow-auto whitespace-pre-wrap">{b.text.slice(0, 2000)}</pre>}
           </div>
         );
       })}
+      <FilePreviewWindow file={shown === null ? null : { workspaceId, path: shown }} onClose={() => setShown(null)} />
     </div>
   );
 }

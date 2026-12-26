@@ -34,6 +34,7 @@ from services.gateway.studio.actions import (
     SongChangeBody,
     SongForgetBody,
     SongMixBody,
+    SongStepsBody,
     StlBody,
     StlPreviewBody,
     StlTransformBody,
@@ -155,6 +156,12 @@ async def mix_songs(request: Request, body: SongMixBody) -> dict[str, Any]:
 async def list_songs(request: Request, body: WorkspaceBody) -> dict[str, Any]:
     """The songs and sounds of the workspace, and the songs still being made."""
     return await _act(request, "songs", body)
+
+
+@router.post("/music/steps")
+async def song_steps(request: Request, body: SongStepsBody) -> dict[str, Any]:
+    """Every step, setting and word behind a sound or sheet music of the workspace."""
+    return await _act(request, "song_steps", body)
 
 
 @router.post("/music/forget")

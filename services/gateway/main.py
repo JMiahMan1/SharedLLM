@@ -14274,6 +14274,11 @@ async def put_workspace_session_proxy(workspace_id: str, request: Request):
         )
         return await _proxy_json_response(resp)
 
+@app.put("/api/workspaces/{workspace_id}/mode")
+async def set_workspace_mode_proxy(workspace_id: str, request: Request):
+    """Everyone who may write in a workspace may choose its mode; the runtime checks who asks."""
+    return await _proxy_workspace_runtime_json("PUT", f"/workspaces/{workspace_id}/mode", request)
+
 @app.patch("/api/workspaces/{workspace_id}")
 async def update_workspace_proxy(workspace_id: str, request: Request):
     await _require_workspace_admin(request)
@@ -15271,8 +15276,10 @@ async def _workspace_file_overview(workspace_id: str, creds: dict) -> str:
     lines = [f"- {e.get('path')} ({_human_size(e.get('size'))})" for e in entries]
     if data.get("truncated"):
         lines.append(f"- ... more files not shown (listing stops at {_WORKSPACE_OVERVIEW_MAX_ENTRIES})")
+    used_for = str((data.get("workspace") or {}).get("mode") or "everything")
+    purpose = "" if used_for == "everything" else f"The person uses it for {used_for}. "
     return (
-        f"You are working in the workspace '{workspace_id}'. Every workspace tool call "
+        f"You are working in the workspace '{workspace_id}'. {purpose}Every workspace tool call "
         "acts on this workspace. Its files (paths are relative to the workspace root; "
         "use them exactly as written):\n" + "\n".join(lines)
     )
@@ -19770,8 +19777,9 @@ async def get_geo_places_nearby(
 
 
 @app.get("/api/geo/locations/suggestions")
-async def get_geo_location_suggestions(lat: float, lon: float):
+async def get_geo_location_suggestions(lat: float, lon: float, request: Request):
     """Nearby place-name suggestions for a coordinate (trip editing)."""
+    await _resolve_identity_from_request(request)
     async with shared_http_client() as client:
         resp = await client.get(
             f"{GEO_SVC}/locations/suggestions",
@@ -24612,6 +24620,7 @@ async def transcribe_audio(request: Request):
     inside the middleware and returned "Internal Gateway Error" without ever
     reaching the engine.
     """
+    await _resolve_identity_from_request(request)
     form = await request.form()
     audio_file = form.get("audio")
     if not isinstance(audio_file, UploadFile):

@@ -342,6 +342,7 @@ import type {
   WorkspaceSyncDirection,
   WorkspaceSyncResponse,
   WorkspaceUploadResponse,
+  WorkspaceMode,
   WorkspaceStorageSummaryResponse,
   UserWorkspaceQuotaRow,
   BibleVersionInfo,
@@ -1154,6 +1155,10 @@ apiClient.interceptors.response.use(
   async (error) => {
     const isAxiosError = axios.isAxiosError(error);
     const config = error.config;
+    // A request for a file gets its refusal as a file too: read the server's words out of it.
+    if (error.response?.data instanceof Blob && error.response.data.size < 100_000) {
+      try { error.response.data = JSON.parse(await error.response.data.text()); } catch { /* not in words */ }
+    }
 
     // Check if error is retryable
     const status = error.response?.status;
@@ -4914,6 +4919,11 @@ export const api = {
     );
   },
 
+  /** Anyone who may write in a workspace may choose what it is for. */
+  async setWorkspaceMode(id: string, mode: WorkspaceMode): Promise<void> {
+    await apiClient.put(`/api/workspaces/${encodeURIComponent(id)}/mode`, { mode });
+  },
+
   async updateWorkspace(id: string, data: Partial<Workspace>): Promise<Workspace> {
     const resp = await apiClient.patch(`/api/workspaces/${id}`, data);
     return resp.data.workspace;
@@ -7206,6 +7216,12 @@ export const api = {
   async mixWorkspaceSongs(workspaceId: string, tracks: MixTrack[], name: string, format: MixFormat): Promise<WorkspaceSong> {
     const resp = await apiClient.post('/api/studio/music/mix', { workspace_id: workspaceId, tracks, name, format }, { timeout: 600_000 });
     return resp.data;
+  },
+
+  /** Every step, setting and word behind a sound, as text. */
+  async workspaceSongSteps(workspaceId: string, path: string): Promise<string> {
+    const resp = await apiClient.post<{ text: string }>('/api/studio/music/steps', { workspace_id: workspaceId, path });
+    return resp.data.text;
   },
 
   async forgetWorkspaceSong(workspaceId: string, jobId: string): Promise<void> {

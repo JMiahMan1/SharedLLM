@@ -133,6 +133,10 @@ class SongMixBody(WorkspaceBody):
     lufs: float | None = Field(default=None, ge=-40, le=-6, description="Loudness; -14 is what music services play at")
 
 
+class SongStepsBody(WorkspaceBody):
+    path: str = Field(..., max_length=500, description="Workspace-relative sound, or folder of sheets")
+
+
 class SongForgetBody(WorkspaceBody):
     job_id: str = Field(..., pattern=r"^[0-9a-zA-Z]{6,40}$")
 
@@ -284,6 +288,10 @@ async def songs(body: WorkspaceBody, user: str) -> dict[str, Any]:
     return await music_mod.songs(body.workspace_id, user)
 
 
+async def song_steps(body: SongStepsBody, user: str) -> dict[str, Any]:
+    return {"text": await music_mod.how_it_was_made(body.workspace_id, body.path, user)}
+
+
 async def song_forget(body: SongForgetBody, user: str) -> dict[str, Any]:
     return await music_mod.forget(body.workspace_id, body.job_id, user)
 
@@ -395,6 +403,9 @@ ACTIONS: dict[str, Action] = {
         Action("songs", WorkspaceBody, songs,
                "List the songs and sounds of the workspace with their words and settings, and those still being made.",
                "payload fields: none beyond workspace_id."),
+        Action("song_steps", SongStepsBody, song_steps,
+               "Tell how a sound or sheet music of the workspace was made, step by step.",
+               "payload fields: path."),
         Action("song_forget", SongForgetBody, song_forget,
                "Take back a song that still waits in the queue, or put away one that failed.",
                "payload fields: job_id."),
