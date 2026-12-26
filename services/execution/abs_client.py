@@ -544,6 +544,16 @@ async def get_users(abs_url: str, abs_api_key: str) -> dict:
     return await abs_get(abs_url, abs_api_key, "/api/users")
 
 
+async def update_user(abs_url: str, abs_api_key: str, user_id: str, payload: dict) -> dict:
+    """Update one Audiobookshelf account (PATCH /api/users/{id}).
+
+    Used for admin actions like turning an account on/off or setting a new
+    password. Returns the server's answer (``{"success": ..., "user": ...}`` on
+    success, or ``{"error": ...}``).
+    """
+    return await abs_patch(abs_url, abs_api_key, f"/api/users/{quote(str(user_id), safe='')}", payload)
+
+
 async def authorize_token(abs_url: str, abs_api_key: str) -> dict:
     """Validate API token and get user/server info.
 
