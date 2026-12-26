@@ -2005,12 +2005,12 @@ const Wander = () => {
                             e.target.checked ? [...prev, riderId] : prev.filter((id) => id !== riderId)
                           );
                         }}
-                        className="w-4 h-4 accent-purple-500"
+                        className="h-4 w-4 shrink-0 accent-purple-500"
                       />
-                      <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-xs font-bold text-white">
+                      <div className="h-8 w-8 shrink-0 rounded-full bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-xs font-bold text-white">
                         {member.name.charAt(0).toUpperCase()}
                       </div>
-                      <div>
+                      <div className="min-w-0 break-words">
                         <p className="text-sm font-semibold text-slate-200">{member.name}</p>
                         <p className="text-xs text-slate-500">{member.zone}</p>
                       </div>
