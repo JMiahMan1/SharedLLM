@@ -804,7 +804,7 @@ const CalendarApp = () => {
   // Today highlight styles are defined at module scope (todayCell / todayNum).
 
   return (
-    <section className="os-calendar rounded-[1.25rem] p-4 md:p-6" style={{ background: 'var(--os-paper)' }}>
+    <section className="os-calendar rounded-[1.25rem] p-4 md:p-6" style={{ background: 'var(--os-paper)' }}" data-testid="calendar-page">
       <style>{`
 .os-calendar{
 ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
