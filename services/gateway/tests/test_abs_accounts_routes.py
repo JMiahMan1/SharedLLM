@@ -18,8 +18,19 @@ class _Resp:
         self.status = status
         self._payload = payload if payload is not None else {}
 
-    async def json(self):
+    async def json(self, content_type=None):
         return self._payload
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def __await__(self):
+        async def _():
+            return self
+        return _().__await__()
 
 
 class _Answer:
@@ -34,8 +45,13 @@ class _Client:
     def __init__(self, people):
         self.people = people
         self.posts = []
+        self.connected = True
 
-    async def get(self, url, **kwargs):
+    def get(self, url, **kwargs):
+        if "/api/auth/audiobookshelf/connection/credentials" in url:
+            if not self.connected:
+                return _Resp(payload={"configured": False})
+            return _Resp(payload={"configured": True, "audiobookshelf_url": "https://abs.example.com", "audiobookshelf_user": "", "audiobookshelf_pass": "", "audiobookshelf_api_key": "admin-key"})
         return _Resp(payload=self.people)
 
     async def post(self, url, **kwargs):
@@ -71,6 +87,7 @@ def _wire(mp, people, accounts, *, hub=None, post_as=None):
     fake = _Client(people)
 
     async def exec_abs(creds, params, *, timeout=10.0):
+        fake.creds = creds
         assert params["action"] == "users"
         return _accounts(*accounts)
 
@@ -301,3 +318,18 @@ def test_an_account_without_a_token_is_reported_not_claimed(client):
     assert body["worked"] == []
     assert "no token" in body["failed"][0]["reason"].lower()
     assert _identity_posts(fake) == []
+
+
+def test_accounts_are_managed_with_the_saved_connection_else_the_own_login(client):
+    """Without a saved connection the page works with the administrator's own login, as it did before."""
+    with pytest.MonkeyPatch.context() as mp:
+        fake = _wire(mp, _people({"username": "robin", "audiobookshelf_user": "robin"}), [])
+
+        async def own(request, body=None):
+            return {"audiobookshelf_api_key": "own-key"}
+
+        mp.setattr(gateway_main, "_resolve_identity_from_request", own)
+        for connected, key in ((True, "admin-key"), (False, "own-key")):
+            fake.connected = connected
+            assert client.get("/api/media/audiobookshelf/admin/accounts").status_code == 200
+            assert fake.creds["audiobookshelf_api_key"] == key

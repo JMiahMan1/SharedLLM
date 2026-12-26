@@ -26,13 +26,16 @@ from __future__ import annotations
 
 import logging
 import secrets
+import socket
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import aiohttp
-
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
+
+from services.gateway.mail_routes import _call_identity, _json_body
+from services.mail.netguard import address_blocked
 
 log = logging.getLogger("gateway.abs_accounts")
 
@@ -214,8 +217,7 @@ async def admin_abs_accounts(request: Request):
     """
     from services.gateway import main as gateway
 
-    await gateway._require_admin(request)
-    creds = await gateway._resolve_identity_from_request(request)
+    creds = await _management_creds(request)
     try:
         return await _household_view(request, creds)
     except gateway._MediaUpstreamError as e:
@@ -232,8 +234,7 @@ async def plan_abs_setup(request: Request):
     """
     from services.gateway import main as gateway
 
-    await gateway._require_admin(request)
-    creds = await gateway._resolve_identity_from_request(request)
+    creds = await _management_creds(request)
     try:
         body = await request.json()
     except Exception:
@@ -319,7 +320,7 @@ async def confirm_abs_setup(request: Request):
     from services.gateway import main as gateway
 
     admin = await gateway._require_admin(request)
-    creds = await gateway._resolve_identity_from_request(request)
+    creds = await _management_creds(request)
     try:
         body = await request.json()
     except Exception:
@@ -395,3 +396,216 @@ async def confirm_abs_setup(request: Request):
         "worked": [entry["username"] for entry in worked],
         "failed": [{"username": entry["username"], "reason": entry["detail"]} for entry in failed],
     }
+
+
+#: The Audiobookshelf API is at ``{root}/api/...``; the address people paste is
+#: the server root (possibly with a path prefix such as /audiobookshelf).
+_ABS_SUFFIXES = ("/login", "/api")
+
+
+def _abs_root(value: str) -> str:
+    """The server root, however it was pasted (mirrors identity.normalize_abs_url)."""
+    if not value:
+        return ""
+    url = str(value).strip().rstrip("/")
+    for suffix in _ABS_SUFFIXES:
+        if url.lower().endswith(suffix):
+            url = url[: -len(suffix)].rstrip("/")
+    return url
+
+
+def _abs_hostname(root: str) -> str:
+    return urlsplit(root or "").hostname or ""
+
+
+def _refuse_internal_address(hostname: str) -> None:
+    """Refuse an address that resolves only to this machine or its own networks."""
+    if not hostname:
+        return
+    try:
+        infos = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
+    except Exception:
+        return  # Cannot resolve here (or a test guards DNS); the ABS call itself reports plainly.
+    ips = [str(info[4][0]) for info in infos]
+    if ips and all(address_blocked(ip) for ip in ips):
+        raise HTTPException(
+            status_code=422,
+            detail="This Audiobookshelf address cannot be used",
+        )
+
+
+async def _abs_check(root: str, secret: str) -> dict[str, Any]:
+    """Reach the server and prove the key belongs to an administrator. Nothing is saved."""
+    from services.gateway import main as gateway
+    from services.common.abs_connection import abs_is_admin, abs_user_from_me, abs_version_from_authorize
+
+    base = root.rstrip("/")
+    headers = {"Authorization": f"Bearer {secret}"}
+    status = None
+    data = {}
+    try:
+        async with gateway.shared_http_client() as client:
+            async with client.get(f"{base}/api/me", headers=headers, timeout=aiohttp.ClientTimeout(total=15.0)) as resp:
+                status = resp.status
+                try:
+                    data = await resp.json(content_type=None)
+                except Exception:
+                    data = {}
+            version = None
+            if status == 200:
+                try:
+                    async with client.post(f"{base}/api/authorize", headers=headers, timeout=aiohttp.ClientTimeout(total=10.0)) as auth_resp:
+                        if auth_resp.status == 200:
+                            try:
+                                auth_data = await auth_resp.json(content_type=None)
+                            except Exception:
+                                auth_data = {}
+                            version = abs_version_from_authorize(auth_data)
+                except Exception:
+                    version = None
+    except Exception:
+        return {
+            "ok": False,
+            "message": "The Audiobookshelf server did not answer",
+            "hint": "Check the address, and that the server is on and reachable.",
+        }
+    if not isinstance(data, dict):
+        data = {}
+    if status == 200:
+        user = abs_user_from_me(data)
+        name = str(user.get("username") or "this account")
+        if not abs_is_admin(user):
+            return {
+                "ok": False,
+                "message": "That key works, but it does not belong to an administrator.",
+                "hint": "Use an administrator's API key from Audiobookshelf.",
+            }
+        return {
+            "ok": True,
+            "message": f"The server answers, and the key belongs to {name}.",
+            "version": version,
+        }
+    if status in (401, 403):
+        return {
+            "ok": False,
+            "message": "The key is not accepted on that server",
+            "hint": "Use an administrator's API key from Audiobookshelf.",
+        }
+    return {
+        "ok": False,
+        "message": f"The server answered {status}",
+        "hint": "Check the address and try again.",
+    }
+
+
+def _token(request: Request) -> str:
+    return request.headers.get("Authorization", "")
+
+
+async def _stored_connection(admin: str) -> dict[str, Any]:
+    """The household's saved connection with its key, only ever for an administrator; empty when there is none."""
+    from services.gateway import main as gateway
+
+    async with gateway.shared_http_client() as client:
+        async with client.get(
+            f"{gateway.IDENTITY_SVC}/api/auth/audiobookshelf/connection/credentials",
+            params={"username": admin},
+            headers={"X-Internal-Secret": gateway.INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=8.0),
+        ) as resp:
+            data = await resp.json(content_type=None) if resp.status == 200 else {}
+    return data if isinstance(data, dict) and data.get("configured") else {}
+
+
+async def _management_creds(request: Request) -> dict[str, Any]:
+    """The login for managing accounts: the saved connection, else the administrator's own login as before."""
+    from services.gateway import main as gateway
+
+    admin = await gateway._require_admin(request)
+    return await _stored_connection(admin) or await gateway._resolve_identity_from_request(request)
+
+
+async def _secret_or_stored(payload: dict[str, Any], admin: str, root: str) -> str:
+    """The key that was typed in; left empty, the saved one, but only for the same server."""
+    secret = str(payload.get("secret") or "").strip()
+    if secret:
+        return secret
+    stored = await _stored_connection(admin)
+    return str(stored.get("audiobookshelf_api_key") or "") if _abs_root(stored.get("audiobookshelf_url", "")) == root else ""
+
+
+@router.get("/api/media/audiobookshelf/admin/connection")
+async def abs_connection(request: Request):
+    """The household's Audiobookshelf connection without its secret (admin only)."""
+    from services.gateway import main as gateway
+
+    await gateway._require_admin(request)
+    return await _call_identity("GET", "/api/auth/audiobookshelf/connection", token=_token(request))
+
+
+@router.get("/api/media/audiobookshelf/admin/connection/status")
+async def abs_connection_status(request: Request):
+    """Live status of the household's Audiobookshelf connection (admin only)."""
+    from services.gateway import main as gateway
+
+    await gateway._require_admin(request)
+    return await _call_identity("GET", "/api/auth/audiobookshelf/connection/status", token=_token(request))
+
+
+@router.post("/api/media/audiobookshelf/admin/connection/test")
+async def abs_connection_test(request: Request):
+    """Can this Audiobookshelf be reached, and does the key belong to an admin?"""
+    from services.gateway import main as gateway
+
+    admin = await gateway._require_admin(request)
+    payload = await _json_body(request)
+    root = _abs_root(payload.get("url", ""))
+    parts = urlsplit(root or "")
+    if parts.scheme != "https" or not parts.hostname:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "The Audiobookshelf address must start with https://"},
+        )
+    _refuse_internal_address(parts.hostname)
+    secret = await _secret_or_stored(payload, admin, root)
+    if not secret:
+        return JSONResponse(status_code=422, content={"detail": "Enter the administrator's API key."})
+    return await _abs_check(root, secret)
+
+
+@router.put("/api/media/audiobookshelf/admin/connection")
+async def abs_connection_save(request: Request):
+    """Save the household's Audiobookshelf connection, only after it worked."""
+    from services.gateway import main as gateway
+
+    admin = await gateway._require_admin(request)
+    payload = await _json_body(request)
+    root = _abs_root(payload.get("url", ""))
+    parts = urlsplit(root or "")
+    if parts.scheme != "https" or not parts.hostname:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "The Audiobookshelf address must start with https://"},
+        )
+    _refuse_internal_address(parts.hostname)
+    secret = await _secret_or_stored(payload, admin, root)
+    if not secret:
+        return JSONResponse(status_code=422, content={"detail": "Enter the administrator's API key."})
+    tested = await _abs_check(root, secret)
+    if not tested.get("ok"):
+        return JSONResponse(
+            status_code=422,
+            content={"detail": tested.get("message", "The Audiobookshelf connection did not work."), "hint": tested.get("hint")},
+        )
+    return await _call_identity(
+        "PUT", "/api/auth/audiobookshelf/connection", token=_token(request), json={**payload, "url": root, "secret": secret}
+    )
+
+
+@router.delete("/api/media/audiobookshelf/admin/connection")
+async def abs_connection_remove(request: Request):
+    """Forget the household's Audiobookshelf connection (admin only)."""
+    from services.gateway import main as gateway
+
+    await gateway._require_admin(request)
+    return await _call_identity("DELETE", "/api/auth/audiobookshelf/connection", token=_token(request))
