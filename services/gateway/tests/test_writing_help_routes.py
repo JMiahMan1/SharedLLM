@@ -167,8 +167,8 @@ def test_documents_improve_long_text_paragraph_by_paragraph(client, monkeypatch)
         resp = c.post("/api/documents/improve", json={"text": text})
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    # One model call per non-empty paragraph.
-    assert len(provider.calls) == 40
+    # Two paragraphs per model call.
+    assert len(provider.calls) == 20
     expected = "\n".join(p.replace("practice", "sample") for p in paragraphs)
     assert body["improved"] == expected
     assert body["notes"] == []
@@ -179,7 +179,7 @@ def test_documents_improve_long_text_paragraph_by_paragraph(client, monkeypatch)
 
 
 def test_documents_improve_long_text_keeps_bad_paragraph(client, monkeypatch):
-    """A paragraph whose answer breaks the rules keeps its words, with a note."""
+    """A paragraph whose answer breaks the rules keeps its words, with one note."""
     paragraphs = _long_paragraphs(40)
     text = "\n".join(paragraphs)
 
@@ -198,7 +198,8 @@ def test_documents_improve_long_text_keeps_bad_paragraph(client, monkeypatch):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert f"practice paragraph number 3" in body["improved"]
-    assert body["notes"] and "kept" in body["notes"][0]
+    # One note for all kept paragraphs, not one per paragraph.
+    assert len(body["notes"]) == 1 and "kept" in body["notes"][0]
 
 
 def test_documents_improve_long_text_busy_refuses(client, monkeypatch):
