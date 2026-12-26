@@ -45,10 +45,15 @@ const food = (id: number, meal: string, name: string, calories: number, brand = 
   sodium_mg: 300, servings: 1, serving_grams: 120, barcode: null, recipe_path: null, source: 'manual', external_id: null,
   created_at: at(0, 8), density: null,
 });
+const LONG_FOOD_NAME_1 = 'Chia-Seed and Acai-Breakfast-Bowl with Pomegranate-Seed Jam and Toasted-Coconut Flakes';
+const LONG_FOOD_NAME_2 = 'Grilled-Chicken-Caesar-Salad-with-Homemade-Croutons-and-Parmesan-Shavings';
+const LONG_FOOD_NAME_3 = 'Double-Chocolate-Chunk-Muffin-with-Sprinkles-and-a-Side-of-Banana';
+const LONG_FOOD_NAME_4 = 'Quinoa-and-Roasted-Veggie-Bowl-with-Tahini-Drizzle-and-Maple-Glazed-Carrots';
 const ENTRIES = [
-  food(1, 'breakfast', 'Oatmeal with blueberries, walnuts and a drizzle of honey', 320, 'Homemade'),
-  food(2, 'lunch', 'Turkey sandwich', 450),
-  food(3, 'snack', 'Apple', 95),
+  food(1, 'breakfast', LONG_FOOD_NAME_1, 320, 'Homemade'),
+  food(2, 'lunch', LONG_FOOD_NAME_2, 450),
+  food(3, 'snack', LONG_FOOD_NAME_3, 95),
+  food(4, 'dinner', LONG_FOOD_NAME_4, 680, 'Restaurant'),
 ];
 
 const TARGET = { kind: 'adult_range', min: 2200, max: 2600, bmr: 1750, tdee: 2450, goal: 'maintain', note: 'A range, not a rule.',
@@ -101,6 +106,7 @@ const CHALLENGES = {
     leaderboard: [
       { user_id: 'parent', count: 3, days: [day(-2), day(-1), day()], reached: false, guideline_goal: false },
       { user_id: LONG_NAME, count: 4, days: [day(-3), day(-2), day(-1), day()], reached: false, guideline_goal: true },
+      { user_id: 'Longinos-Aurelius-Philosophicus', count: 1, days: [day()], reached: false, guideline_goal: false },
       { user_id: 'sam', count: 1, days: [day()], reached: false, guideline_goal: false },
     ],
   }],
@@ -111,8 +117,9 @@ const CHEER_KINDS = [
   { kind: 'keep_going', emoji: '🔥', label: 'Keep going' }, { kind: 'rest', emoji: '😴', label: 'Rest well' },
 ];
 const CHEERS = {
-  day: day(), kinds: CHEER_KINDS, can_cheer: ['mom', 'sam', LONG_NAME],
-  received: [{ id: 1, from_user: LONG_NAME, to_user: 'parent', day: day(), kind: 'high_five', emoji: '🙌', label: 'High five', created_at: at(0, 9) }],
+  day: day(), kinds: CHEER_KINDS, can_cheer: ['mom', 'sam', LONG_NAME, 'Longinos-Aurelius-Philosophicus'],
+  received: [{ id: 1, from_user: LONG_NAME, to_user: 'parent', day: day(), kind: 'high_five', emoji: '🙌', label: 'High five', created_at: at(0, 9) },
+             { id: 2, from_user: 'Longinos-Aurelius-Philosophicus', to_user: 'parent', day: day(), kind: 'keep_going', emoji: '🔥', label: 'Keep going', created_at: at(0, 9) }],
   sent: [],
 };
 
@@ -197,6 +204,7 @@ const DIRECTORY = [
   { username: 'parent', display_name: 'Dad', nextcloud_user: null, avatar: null },
   { username: 'mom', display_name: 'Mom', nextcloud_user: null, avatar: null },
   { username: LONG_NAME, display_name: LONG_NAME, nextcloud_user: null, avatar: null },
+  { username: 'Longinos-Aurelius-Philosophicus', display_name: 'Longinos Aurelius Philosophicus', nextcloud_user: null, avatar: null },
   { username: 'sam', display_name: 'Sam', nextcloud_user: null, avatar: null },
 ];
 
@@ -283,7 +291,7 @@ export async function mockHealth(page: Page): Promise<string[]> {
       case '/api/resources': return json({ topic: 'fasting', books: [{ title: 'A Made-up Book About Fasting and Prayer Through the Ages', author: 'Test Author' }],
         documents: [], passages: [] });
       case '/api/activity/use': return json({ status: 'SUCCESS', use: { days: 7, window_start: day(-6), has_data: true, total: 42,
-        top: [{ label: 'Weather', count: 14 }, { label: 'Turning the kitchen lights on and off again', count: 11 }, { label: 'Timers', count: 9 }] } });
+        top: [{ label: 'Weather', count: 14 }, { label: 'Turning the kitchen lights on and off again', count: 11 }, { label: 'Timers', count: 9 }, { label: 'Long-App-Name-That-Keeps-On-Going-And-Goes-Viral', count: 25 }] } });
       case '/api/usage/parent': return json({ status: 'SUCCESS', days: Array.from({ length: 7 }, (_, i) => ({ day: day(-i), millis: (90 + i * 7) * 60_000,
         first_use: null, last_use: null, sessions: 30 + i, apps: [{ package: 'com.google.android.youtube', millis: 40 * 60_000 },
           { package: 'com.example.a.very.long.package.name.that.keeps.going', millis: 20 * 60_000 }] })) });

@@ -250,6 +250,7 @@ disagree with this map, this map wins.
 | Dashboard grid + metric detail | Implemented | ui | `DashboardGrid`, `MetricDetailCards`; `lib/healthDashboard.ts`; `/fitness`, `/fitness/:metric` | the UI router redirects `/health` → `/fitness` |
 | Family activity feed + AI trends | Implemented | geo, ui | `/activity/summary`, `/activity/feed`; `/trends/activity` + `/analyze` (opt-in, per-user lock); `FamilyActivityCard.tsx` | feed is opt-in, private by default |
 | Android health widget | Implemented (needs device check) | ui (Android) | `HealthWidget.java`, `HealthTodayWidget.java` | built; real-device verification pending |
+| Readable health labels (12px text, 16px fields) | Implemented | ui | `HealthFitness.tsx`, `components/health/`; `e2e/layout/health-labels.spec.ts` | text under 12px and fields under 16px gone; names wrap instead of truncating; every tab and detail view checked at 100% and 130% text |
 
 ## 9. Home, media & devices
 

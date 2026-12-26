@@ -66,7 +66,7 @@ function rulesFrom(draft: Draft, current: ScreenRules): ScreenRules {
   };
 }
 
-const input = 'mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-100 focus:border-amber-400/50 focus:outline-none';
+const input = 'mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base text-slate-100 focus:border-amber-400/50 focus:outline-none';
 
 export default function ScreenTimeControls({ username, name, suggestedLimit }: { username: string; name: string; suggestedLimit?: number }) {
   const queryClient = useQueryClient();
@@ -93,7 +93,7 @@ export default function ScreenTimeControls({ username, name, suggestedLimit }: {
   const preview = draft && status ? rulesFrom(draft, status.rules) : undefined;
   const field = (key: 'daily' | 'weekend' | 'bedtimeStart' | 'bedtimeEnd' | 'schoolStart' | 'schoolEnd', label: string, type: 'number' | 'time') =>
     draft && (
-      <label className="block min-w-0 text-[11px] font-medium text-slate-300">
+      <label className="block min-w-0 text-xs font-medium text-slate-300">
         {label}
         <input
           type={type}
@@ -130,9 +130,9 @@ export default function ScreenTimeControls({ username, name, suggestedLimit }: {
             {field('weekend', 'Weekends (min)', 'number')}
           </div>
           <div className="overflow-x-auto rounded-xl border border-white/10 bg-white/[0.02] p-2.5 sm:p-3.5">
-            <table className="w-full text-xs" data-testid="weekly-schedule">
+            <table className="w-full text-base" data-testid="weekly-schedule">
               <thead>
-                <tr className="border-b border-white/10 text-left text-[10px] uppercase tracking-wider text-slate-400">
+                <tr className="border-b border-white/10 text-left text-base uppercase tracking-wider text-slate-400">
                   <th className="pb-2 font-semibold">Day</th>
                   <th className="pb-2 font-semibold">Limit (min)</th>
                   <th className="pb-2 text-right font-semibold">School day</th>
@@ -160,7 +160,7 @@ export default function ScreenTimeControls({ username, name, suggestedLimit }: {
                           placeholder={effective === null ? 'no limit' : `${effective} (${duration(effective * 60000)})`}
                           value={draft.days[d] ?? ''}
                           onChange={(e) => setDraft({ ...draft, days: { ...draft.days, [d]: e.target.value } })}
-                          className="min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-400/50 focus:outline-none"
+                          className="min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 text-base text-slate-100 placeholder:text-slate-500 focus:border-amber-400/50 focus:outline-none"
                         />
                       </td>
                       <td className="py-2 text-right">
@@ -181,21 +181,21 @@ export default function ScreenTimeControls({ username, name, suggestedLimit }: {
           </div>
           <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
             <fieldset className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
-              <legend className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Bedtime</legend>
+              <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-slate-400">Bedtime</legend>
               <div className="grid grid-cols-2 gap-2.5">
                 {field('bedtimeStart', 'Bedtime starts', 'time')}
                 {field('bedtimeEnd', 'Bedtime ends', 'time')}
               </div>
             </fieldset>
             <fieldset className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
-              <legend className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">School hours</legend>
+              <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-slate-400">School hours</legend>
               <div className="grid grid-cols-2 gap-2.5">
                 {field('schoolStart', 'School starts', 'time')}
                 {field('schoolEnd', 'School ends', 'time')}
               </div>
             </fieldset>
           </div>
-          <p className="text-[11px] text-slate-500">Leave both times of a routine blank to switch it off.</p>
+          <p className="text-xs text-slate-500">Leave both times of a routine blank to switch it off.</p>
           <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             {failure && <p className="mr-auto text-xs text-amber-300" role="alert">{failure}</p>}
             {edited && (
