@@ -332,6 +332,7 @@ disagree with this map, this map wins.
 | Code review page in Workspaces (difference, line comments, four answers) | Implemented | gateway, ui | `curator_workspace_routes.py`; `components/workspace/review/`; `docs/CURATOR_UI_WORKSPACES_PLAN.md` | approve records the decision, it does not merge or deploy |
 | Themes (packs, per-user sync, widget tinting) | Implemented | ui, identity | `src/themes/`; `/api/users/me/theme`; `docs/THEMES.md` | assets key validated by readers, not schema |
 | RAG store (SQLite + sqlite-vec, BM25 hybrid, per-user collections) | Implemented | rag, storage | `db.py`, `store.py`; `docs/SQLITE_VEC_MIGRATION.md` | numpy fallback when the vec extension is missing |
+| Choice boxes show a down arrow | Implemented | ui | `services/ui/src/index.css` (shared select rule); `e2e/select-choice-boxes.spec.ts` | shared CSS; every `<select>` (not multi/size/`.appearance-none`) shows a chevron and keeps text clear of it at 130% text |
 | Unified login / SSO across all services | Partial | identity | linked accounts + API keys | delegated per-service permissions beyond grants not built |
 
 ## 11. Fun & delight
