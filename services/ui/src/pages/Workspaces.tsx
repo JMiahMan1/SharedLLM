@@ -857,7 +857,7 @@ const Workspaces = () => {
                       {usesGit(ws.sync_mode) ? (
                         <>
                           <GitPullRequest size={14} className="text-slate-600 shrink-0" />
-                          <span className="break-all">{ws.git_remote || 'origin'}/{ws.default_branch || 'main'}</span>
+                          <span className="[overflow-wrap:anywhere]">{ws.git_remote || 'origin'}/{ws.default_branch || 'main'}</span>
                         </>
                       ) : (
                         <>
