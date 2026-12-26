@@ -385,7 +385,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
               <span className="w-14 shrink-0 text-right text-slate-500">{clock(row.at)}</span>
               <span className="min-w-0 break-words [overflow-wrap:anywhere]">{row.text}</span>
             </li>
-          ))
+          ))}
         </ul>
       </section>
     </div>
