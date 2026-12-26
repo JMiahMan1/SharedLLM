@@ -101,7 +101,7 @@ test.describe('Calendar and Notes labels are readable', () => {
 
   test('no text is cut off or tiny on the other form factors', async ({ page }, info) => {
     test.skip(info.project.name === 'hermetic-mobile', 'covered above with its own sizes');
-    const { width, height } = page.viewportSize()!;
+
     for (const tab of CALENDAR_TABS) {
       for (const zoom of [1, 1.3]) {
         const run = await openCalendar(page);

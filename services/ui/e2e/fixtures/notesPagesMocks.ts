@@ -8,9 +8,6 @@ import { isServerCall, INTEGRATIONS_STATUS_PATH, integrationsStatus } from './se
  * something to wrap. Nothing here touches the real household.
  */
 
-const NOW = new Date();
-const SEC = Math.floor(NOW / 1000);
-const iso = (offsetMin = 0) => new Date(NOW.getTime() + offsetMin * 60_000).toISOString();
 
 function day(offset = 0): string {
   const d = new Date();

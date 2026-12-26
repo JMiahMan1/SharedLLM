@@ -9,7 +9,6 @@ import { isServerCall, INTEGRATIONS_STATUS_PATH, integrationsStatus } from './se
  */
 
 const NOW = new Date();
-const SEC = Math.floor(NOW / 1000);
 const iso = (offsetMin = 0) => new Date(NOW.getTime() + offsetMin * 60_000).toISOString();
 
 function day(offset = 0): string {
@@ -79,7 +78,7 @@ export const CALENDAR_EVENTS = [
  * Answers API calls that aren't caught by the specific route handlers below.
  * Returns the data body; the route handler fulfills with it.
  */
-function answer(p: string, url: URL, method: string, today?: Date, rawBody?: string): unknown {
+function answer(p: string, url: URL, method: string, today?: Date): unknown {
   // Calendar events list.
   if (p === '/api/communication/calendar/events') {
     return { integrations: CALENDAR_INTEGRATIONS, default: 'nextcloud', events: calendarEvents(today) };
