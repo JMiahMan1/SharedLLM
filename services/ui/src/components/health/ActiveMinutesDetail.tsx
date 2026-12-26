@@ -119,7 +119,7 @@ export default function ActiveMinutesDetail() {
                       data-testid="active-minutes-detail-day"
                       className="flex flex-col items-center gap-1.5"
                     >
-                      <div className="flex flex-col justify-end min-h-20 w-full">
+                      <div className="flex flex-col justify-end h-20 min-h-20 w-full">
                         <div
                           className="w-full rounded-sm bg-gradient-to-t from-purple-500/70 to-purple-400"
                           style={{ height: `${height}%` }}
