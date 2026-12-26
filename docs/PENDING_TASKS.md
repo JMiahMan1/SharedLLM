@@ -108,13 +108,15 @@ provider defaults).
 Shipped (see the feature map): modes, chords and sheet music, podcasts, and the
 steps behind every finished work.
 
-### Readable labels (no text smaller than 12 px) (ui) - in progress
+### Readable labels (no text smaller than 12 px) (ui) - done
 
-Done (this job): Workspaces list and workspace panels use normal text classes
-(>=12 px) instead of fixed 8-11 px sizes; long names wrap. Hermetic e2e check
-covers normal and 130% text.
+Wander page: all words ≥12 px (text-xs), all fields ≥16 px (text-base), wrapping
+with min-w-0 break-words [overflow-wrap:anywhere], no truncate/line-clamp without
+reveal, no sideways scroll, 44 px tap targets. Done via code edits to
+Wander.tsx + components/wander/ + LiveFamilyMap/PlaceSearch. See
+FEATURE_MAP.md for audit status.
 
-Still open: the same pass on other screens that still use fixed sizes below 12 px.
+Still open: same pass on other UI pages that still use fixed sizes below 12 px.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
