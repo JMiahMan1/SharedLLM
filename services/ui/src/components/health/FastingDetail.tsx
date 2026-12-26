@@ -149,7 +149,7 @@ export default function FastingDetail() {
                         aria-label="How many hours ago the fast started"
                         placeholder="hours ago"
                         disabled={adjustMutation.isPending}
-                        className="glass-input px-3 py-2 text-base w-32 min-h-11 pointer-coarse:min-h-11 disabled:opacity-50"
+                        className="glass-input px-3 py-2 text-base w-44 min-h-11 pointer-coarse:min-h-11 disabled:opacity-50"
                       />
                       <button
                         type="button"
@@ -197,7 +197,7 @@ export default function FastingDetail() {
                       aria-label="Custom fast target in hours"
                       placeholder="hours"
                       disabled={startMutation.isPending}
-                      className="glass-input px-3 py-2 text-base w-32 min-h-11 pointer-coarse:min-h-11 disabled:opacity-50"
+                      className="glass-input px-3 py-2 text-base w-44 min-h-11 pointer-coarse:min-h-11 disabled:opacity-50"
                     />
                     <button
                       type="button"

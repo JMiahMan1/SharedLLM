@@ -88,7 +88,7 @@ export default function ActiveMinutesDetail() {
               </p>
             </div>
           </div>
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
+          <div className="mt-3 min-h-2 w-full overflow-hidden rounded-full bg-white/10">
             <div className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-400" style={{ width: `${Math.min(100, percent)}%` }} />
           </div>
         </section>
@@ -102,7 +102,7 @@ export default function ActiveMinutesDetail() {
           </div>
 
           {query.isLoading && !data ? (
-            <div className="h-32 skeleton rounded-xl" aria-hidden />
+            <div className="min-h-32 skeleton rounded-xl" aria-hidden />
           ) : days.length === 0 ? (
             <p data-testid="active-minutes-detail-no-days" className="text-xs text-slate-500">
               No active minutes recorded this week yet.
@@ -119,7 +119,7 @@ export default function ActiveMinutesDetail() {
                       data-testid="active-minutes-detail-day"
                       className="flex flex-col items-center gap-1.5"
                     >
-                      <div className="flex flex-col justify-end h-20 w-full">
+                      <div className="flex flex-col justify-end min-h-20 w-full">
                         <div
                           className="w-full rounded-sm bg-gradient-to-t from-purple-500/70 to-purple-400"
                           style={{ height: `${height}%` }}

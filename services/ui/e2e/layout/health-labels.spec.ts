@@ -58,16 +58,16 @@ function done(run: Run) {
 const TABS = ['today', 'fitness', 'sleep', 'nutrition', 'health'] as const;
 
 const DETAIL_VIEWS: Array<{ path: string; ready: string; name: string }> = [
-  { path: '/fitness/steps', ready: '[data-testid="health-page"], main', name: 'steps detail' },
-  { path: '/fitness/rings', ready: '[data-testid="health-page"], main', name: 'rings detail' },
-  { path: '/fitness/sleep', ready: '[data-testid="health-page"], main', name: 'sleep detail' },
-  { path: '/fitness/nutrition', ready: '[data-testid="health-page"], main', name: 'nutrition detail' },
-  { path: '/fitness/water', ready: '[data-testid="health-page"], main', name: 'water detail' },
-  { path: '/fitness/active_minutes', ready: '[data-testid="health-page"], main', name: 'active minutes detail' },
-  { path: '/fitness/screen_time', ready: '[data-testid="health-page"], main', name: 'screen time detail' },
-  { path: '/fitness/family_challenge', ready: '[data-testid="health-page"], main', name: 'family challenge detail' },
-  { path: '/fitness/fasting', ready: '[data-testid="health-page"], main', name: 'fasting detail' },
-  { path: '/cycle', ready: 'main', name: 'cycle detail' },
+  { path: '/fitness/steps', ready: '[data-testid="steps-detail-value"]', name: 'steps detail' },
+  { path: '/fitness/rings', ready: '[data-testid="rings-detail-rings"], [data-testid="rings-detail-links"]', name: 'rings detail' },
+  { path: '/fitness/sleep', ready: '[data-testid="sleep-detail-value"]', name: 'sleep detail' },
+  { path: '/fitness/nutrition', ready: '[data-testid="nutrition-detail-value"], [data-testid="nutrition-detail-no-entries"]', name: 'nutrition detail' },
+  { path: '/fitness/water', ready: '[data-testid="water-detail-value"]', name: 'water detail' },
+  { path: '/fitness/active_minutes', ready: '[data-testid="active-minutes-detail-value"], [data-testid="active-minutes-detail-no-days"]', name: 'active minutes detail' },
+  { path: '/fitness/screen_time', ready: '[data-testid="screen-time-detail-value"], [data-testid="screen-time-detail-none"]', name: 'screen time detail' },
+  { path: '/fitness/family_challenge', ready: '[data-testid="family-challenge-detail-list"], [data-testid="family-challenge-detail-none"]', name: 'family challenge detail' },
+  { path: '/fitness/fasting', ready: '[data-testid="fasting-detail-value"], [data-testid="fasting-detail-not-allowed"]', name: 'fasting detail' },
+  { path: '/cycle', ready: '[data-testid="cycle-today-summary"], [data-testid="cycle-detail-not-enabled"], [data-testid="cycle-detail-not-applicable"], [data-testid="cycle-detail-error"]', name: 'cycle detail' },
 ];
 
 test.describe('Health labels are readable', () => {

@@ -72,7 +72,7 @@ export default function StepsDetail() {
             </div>
             <p className="shrink-0 text-2xl font-bold tabular-nums text-purple-300">{percent}%</p>
           </div>
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
+          <div className="mt-3 min-h-2 w-full overflow-hidden rounded-full bg-white/10">
             <div className="h-full rounded-full bg-gradient-to-r from-purple-500 to-purple-400" style={{ width: `${percent}%` }} />
           </div>
         </section>
@@ -87,7 +87,7 @@ export default function StepsDetail() {
           </div>
 
           {rangeQuery.isLoading && !rangeData ? (
-            <div className="h-32 skeleton rounded-xl" aria-hidden />
+            <div className="min-h-32 skeleton rounded-xl" aria-hidden />
           ) : rangeQuery.isError ? (
             <p data-testid="steps-detail-history-error" className="text-xs text-red-300">
               Could not load step history.
