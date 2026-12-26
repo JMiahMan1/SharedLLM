@@ -617,7 +617,7 @@ const AnnouncementsPanel = () => {
                       {timer.type === 'alarm' && !timer.emoji && (
                         <AlarmClock size={15} className="text-amber-300 shrink-0" />
                       )}
-                      <p className="font-semibold text-white truncate">{timer.title}</p>
+                      <p className="font-semibold text-white break-words">{timer.title}</p>
                       {timer.scope === 'household' && (
                         <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300">
                           Household

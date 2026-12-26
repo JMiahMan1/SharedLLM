@@ -64,7 +64,7 @@ export default function AlarmContentEditor({ items, onChange, disabled }: Props)
             >
               <div className="flex items-center gap-1.5">
                 <span className="w-5 shrink-0 text-center text-xs font-semibold text-slate-400">{index + 1}</span>
-                <span className="flex-1 truncate text-xs font-medium text-white">{contentLabel(item)}</span>
+                <span className="flex-1 break-words text-xs font-medium text-white">{contentLabel(item)}</span>
                 <button
                   type="button"
                   onClick={() => move(index, -1)}

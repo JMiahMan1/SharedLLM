@@ -55,7 +55,7 @@ function PlayerGames({
     >
       <div className="mb-2 flex items-center gap-2">
         <Crown size={13} className="shrink-0 text-amber-300" />
-        <span className="min-w-0 flex-1 truncate text-xs font-bold text-slate-100">
+        <span className="min-w-0 flex-1 break-words text-xs font-bold text-slate-100">
           {player.display_name}&rsquo;s games
         </span>
         <span className="shrink-0 text-xs uppercase tracking-wide text-slate-500">
@@ -87,7 +87,7 @@ function PlayerGames({
                 <span className="text-lg" aria-hidden>
                   {game?.emoji || '🎮'}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-100">
+                <span className="min-w-0 flex-1 break-words text-xs font-semibold text-slate-100">
                   {game?.title ?? row.title}
                 </span>
                 {row.my_rank === 1 && (
@@ -147,7 +147,7 @@ function Podium({
                 {medal}
               </span>
             </button>
-            <div className="mt-2 max-w-full truncate text-sm font-bold text-slate-100">{player.display_name}</div>
+            <div className="mt-2 max-w-full break-words text-sm font-bold text-slate-100">{player.display_name}</div>
             {player.you && (
               <div className="mt-0.5">
                 <YouTag />
@@ -207,7 +207,7 @@ function PlayerRow({
         <UserAvatar username={player.username} avatar={player.avatar} name={player.display_name} size={36} />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span className="truncate text-sm font-semibold text-slate-100">{player.display_name}</span>
+            <span className="break-words text-sm font-semibold text-slate-100">{player.display_name}</span>
             {player.you && <YouTag />}
           </span>
           <span className="mt-0.5 block text-xs text-slate-400">
@@ -260,7 +260,7 @@ function ChampionCard({ champion, onPlay }: { champion: Champion; onPlay: () => 
           variant="banner"
           className="absolute inset-0 h-full w-full"
         />
-        <span className="relative z-20 ml-auto max-w-[65%] truncate rounded-lg bg-black/45 px-2 py-0.5 text-right text-xs font-bold text-white backdrop-blur-sm">
+        <span className="relative z-20 ml-auto max-w-[65%] break-words rounded-lg bg-black/45 px-2 py-0.5 text-right text-xs font-bold text-white backdrop-blur-sm">
           {game.title}
         </span>
       </div>
@@ -274,7 +274,7 @@ function ChampionCard({ champion, onPlay }: { champion: Champion; onPlay: () => 
             </span>
           )}
           <span className="min-w-0">
-            <span className="block truncate text-xs font-semibold text-slate-100">
+            <span className="block break-words text-xs font-semibold text-slate-100">
               {player?.display_name ?? champion.initials}
             </span>
             <span className="block font-mono text-sm font-black text-amber-200">{champion.score.toLocaleString()}</span>

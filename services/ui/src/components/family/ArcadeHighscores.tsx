@@ -38,7 +38,7 @@ export default function ArcadeHighscores({ collection = 'arcade' }: { collection
             className="rounded-xl border border-white/10 bg-white/[0.04] p-3"
             data-testid={`arcade-highscore-${game.slug}`}
           >
-            <div className="truncate border-b border-white/5 pb-1.5 text-xs font-bold text-slate-100">{game.title}</div>
+            <div className="break-words border-b border-white/5 pb-1.5 text-xs font-bold text-slate-100">{game.title}</div>
             <ol className="mt-2 space-y-1">
               {game.scores.slice(0, 3).map((entry, index) => (
                 <li key={`${entry.initials}-${entry.at ?? index}`} className="flex items-center gap-2 text-xs">
