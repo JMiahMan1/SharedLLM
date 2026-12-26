@@ -9,7 +9,7 @@ import { useFamilyDirectory } from './familyDirectory';
 
 /**
  * Pick a family conversation for a text shared in from another app.
- * Nothing is sent here — choosing opens the chat with the text in the field.
+ * Nothing is sent here: choosing opens the chat with the text in the field.
  */
 export default function ShareTargetSheet({
   text,
@@ -41,7 +41,7 @@ export default function ShareTargetSheet({
     return sorted.filter((c) => (c.display_name || '').toLowerCase().includes(q));
   }, [conversations, query]);
 
-  const preview = text.length > 160 ? `${text.slice(0, 160)}…` : text;
+  const preview = text.length > 160 ? `${text.slice(0, 160)}...` : text;
 
   return (
     <div
