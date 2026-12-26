@@ -106,6 +106,63 @@ def test_documents_improve_happy_path(client, monkeypatch):
     assert provider.calls[0]["options"]["request_source"] == "shared-llm/documents"
 
 
+def test_documents_improve_word_added_at_start(client, monkeypatch):
+    """A word inserted at the very start is marked with a zero-length original span."""
+    provider = _FakeProvider(text="Please Hello world.")
+    _patch_local(monkeypatch, provider)
+
+    with TestClient(gateway_main.app, headers=client.headers) as c:
+        resp = c.post("/api/documents/improve", json={"text": "Hello world."})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["improved"] == "Please Hello world."
+    assert body["notes"] == []
+    marked = body["marked"]
+    assert len(marked) == 1
+    assert marked[0]["start"] == 0
+    assert marked[0]["end"] == 0
+    assert marked[0]["original"] == ""
+    assert marked[0]["improved"] == "Please "
+
+
+def test_documents_improve_word_added_in_middle(client, monkeypatch):
+    """A word inserted in the middle is marked with a zero-length original span."""
+    provider = _FakeProvider(text="Hello nice world.")
+    _patch_local(monkeypatch, provider)
+
+    with TestClient(gateway_main.app, headers=client.headers) as c:
+        resp = c.post("/api/documents/improve", json={"text": "Hello world."})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["improved"] == "Hello nice world."
+    assert body["notes"] == []
+    marked = body["marked"]
+    assert len(marked) == 1
+    assert marked[0]["start"] == 6
+    assert marked[0]["end"] == 6
+    assert marked[0]["original"] == ""
+    assert marked[0]["improved"] == "nice "
+
+
+def test_documents_improve_word_added_at_end(client, monkeypatch):
+    """A word appended at the very end is marked with a zero-length original span."""
+    provider = _FakeProvider(text="Hello world. today")
+    _patch_local(monkeypatch, provider)
+
+    with TestClient(gateway_main.app, headers=client.headers) as c:
+        resp = c.post("/api/documents/improve", json={"text": "Hello world."})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["improved"] == "Hello world. today"
+    assert body["notes"] == []
+    marked = body["marked"]
+    assert len(marked) == 1
+    assert marked[0]["start"] == 11
+    assert marked[0]["end"] == 11
+    assert marked[0]["original"] == ""
+    assert marked[0]["improved"] == " today"
+
+
 def test_documents_improve_altered_number_refused(client, monkeypatch):
     """A changed number is refused with 422, exactly as in mail."""
     provider = _FakeProvider(text="Please meet at 5 o'clock.")
