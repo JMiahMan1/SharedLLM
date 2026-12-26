@@ -13937,6 +13937,12 @@ from services.identity import mail_setup as _mail_setup  # noqa: E402
 app.include_router(_mail_setup.build_router(get_session, require_api_key, require_internal, _audit))
 
 
+# The household's Audiobookshelf connection, saved once by an administrator.
+from services.identity import abs_setup as _abs_setup  # noqa: E402
+
+app.include_router(_abs_setup.build_router(get_session, require_api_key, require_internal, _audit))
+
+
 # --- Mail accounts (generic IMAP/SMTP, per-user) ---------------------------------
 
 def _mail_account_read(row: UserMailAccount) -> MailAccountRead:
