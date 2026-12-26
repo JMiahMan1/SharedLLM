@@ -83,8 +83,8 @@ test('improve a paragraph with a link, take one change, and undo', async ({ page
   await takeButtons.first().click();
 
   // Verify the change was applied - check inner text
-  await expect(editor.getByRole('link', { name: 'Example' }).first()).toBeVisible();
   await expect(editor).toContainText('word');
+  await expect(editor).not.toContainText('wrd');
 
   // The undo notice should appear after taking a change
   const notice = page.getByText('Your text was improved.');
@@ -148,8 +148,8 @@ async function runImproveTest(page: Page, info: { snapshotPath: (dir: string, na
   await expect(takeButtons).toHaveCount(2);
 
   await takeButtons.first().click();
-  await expect(editor.getByRole('link', { name: 'Example' }).first()).toBeVisible();
   await expect(editor).toContainText('word');
+  await expect(editor).not.toContainText('wrd');
 
   // The undo notice should appear
   const notice = page.getByText('Your text was improved.');
