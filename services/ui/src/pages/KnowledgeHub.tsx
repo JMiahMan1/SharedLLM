@@ -602,8 +602,8 @@ const KnowledgeHub = () => {
           </div>
           <div className="flex w-full items-center gap-3 sm:w-auto">
              {filesFetching && <RefreshCw size={16} className="animate-spin text-indigo-400 shrink-0" />}
-             <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div className="relative min-w-0 flex-1">
+             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+                <div className="relative min-w-[13em] flex-1">
                    <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                    <input 
                      type="search" 
