@@ -9,7 +9,6 @@ import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 const expect = baseExpect.configure({ timeout: 15_000 });
 
 const HEALTH_AREA = '[data-testid="health-page"]';
-const DETAIL_AREA = '[data-testid="health-page"], [data-testid="health-fitness"], main, body';
 
 interface Run { mocks: Awaited<ReturnType<typeof mockHome>>; errors: string[]; found: string[] }
 
