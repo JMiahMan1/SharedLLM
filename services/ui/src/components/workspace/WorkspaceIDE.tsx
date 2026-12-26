@@ -173,20 +173,6 @@ function formatModified(mtime?: number | null): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-/**
- * Shortens a long name in the middle so the extension and the start of the
- * name both survive. CSS ellipsis only trims the end, which on a phone can
- * leave two files looking identical ("very-long-report-hop..." / "very-long-report-hq...").
- */
-function middleTruncate(name: string, max = 30): string {
-  if (name.length <= max) return name;
-  const dot = name.lastIndexOf('.');
-  const ext = dot > 0 ? name.slice(dot) : '';
-  const head = Math.max(6, max - ext.length - 6);
-  const tailLength = Math.max(4, max - head - ext.length - 1);
-  return `${name.slice(0, head)}...${name.slice(-(tailLength + ext.length))}`;
-}
-
 /** A name inside the folder that is open: it may hold folders, never lead out of it. */
 function wrongName(name: string): string | null {
   if (name.startsWith('/') || name.split('/').some((part) => part === '..' || part === '.' || !part.trim())) {
@@ -2443,7 +2429,7 @@ export default function WorkspaceIDE({
             {workspace.resolved_path ?? workspace.local_path}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
           {/* OpenWebUI / Antigravity layout toggle: Chat Focus vs IDE Split */}
           <div
             role="group"
@@ -2842,7 +2828,7 @@ export default function WorkspaceIDE({
                         <div className="min-w-0 flex-1">
                           <div className={cn('flex items-center gap-1.5', isPhone && 'text-[15px] leading-5 text-slate-100')}>
                             <span className={cn('break-all min-w-0', !isPhone && 'flex-1')} title={entry.name}>
-                              {isPhone ? middleTruncate(entry.name) : entry.name}
+                              {entry.name}
                             </span>
                             {modifiedPaths.has(entry.path) && (
                               <span
@@ -3980,7 +3966,7 @@ export default function WorkspaceIDE({
           )}
         >
           <FolderOpen size={18} />
-          <span className="whitespace-normal break-all text-center leading-[1.1]">Files</span>
+          <span className="whitespace-normal break-words text-center leading-[1.1]">Files</span>
         </button>
         <button
           type="button"
@@ -3996,7 +3982,7 @@ export default function WorkspaceIDE({
           )}
         >
           <Package size={18} />
-          <span className="whitespace-normal break-all text-center leading-[1.1]">Artifacts</span>
+          <span className="whitespace-normal break-words text-center leading-[1.1]">Artifacts</span>
         </button>
         <button
           type="button"
@@ -4011,7 +3997,7 @@ export default function WorkspaceIDE({
         >
           <Code2 size={18} />
           {/* The name of the file stands above it; a long one here pushed the other buttons off the screen. */}
-          <span className="whitespace-normal break-all text-center leading-[1.1]">Editor</span>
+          <span className="whitespace-normal break-words text-center leading-[1.1]">Editor</span>
           {tabs.length > 0 && (
             <span
               aria-hidden="true"
@@ -4046,7 +4032,7 @@ export default function WorkspaceIDE({
           )}
         >
           <MessageSquare size={18} />
-          <span className="whitespace-normal break-all text-center leading-[1.1]">Chat</span>
+          <span className="whitespace-normal break-words text-center leading-[1.1]">Chat</span>
         </button>
         {barAction ? (
           <button
@@ -4056,7 +4042,7 @@ export default function WorkspaceIDE({
             className="relative flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 bg-indigo-600/25 py-1.5 px-0.5 text-xs leading-none font-semibold text-indigo-100 transition-colors"
           >
             <barAction.icon size={18} />
-            <span className="whitespace-normal break-all text-center leading-[1.1]">{barAction.short}</span>
+            <span className="whitespace-normal break-words text-center leading-[1.1]">{barAction.short}</span>
           </button>
         ) : (
           <button
@@ -4073,7 +4059,7 @@ export default function WorkspaceIDE({
             )}
           >
             <GitBranch size={18} />
-            <span className="whitespace-normal break-all text-center leading-[1.1]">Git</span>
+            <span className="whitespace-normal break-words text-center leading-[1.1]">Git</span>
           </button>
         )}
         <button
@@ -4087,7 +4073,7 @@ export default function WorkspaceIDE({
           )}
         >
           <Terminal size={18} />
-          <span className="whitespace-normal break-all text-center leading-[1.1]">Terminal</span>
+          <span className="whitespace-normal break-words text-center leading-[1.1]">Terminal</span>
         </button>
       </nav>
       )}
@@ -4122,7 +4108,7 @@ export default function WorkspaceIDE({
             'no git repo'
           )}
         </span>
-        <span className="break-all min-w-0">{activeTab ? `📄 ${activeTab}` : 'No file open'}</span>
+        <span className="break-words min-w-0">{activeTab ? `📄 ${activeTab}` : 'No file open'}</span>
         {tabs.length > 1 && <span className="text-slate-600">{tabs.length} open</span>}
         <span className="ml-auto">{workspace.display_name}</span>
       </div>
