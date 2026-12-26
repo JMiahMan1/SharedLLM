@@ -12,7 +12,7 @@ export interface ShareTargetPayload {
  * The native side (ShareTargetPlugin.java) accepts ACTION_SEND text/plain,
  * keeps at most 8000 characters as plain text, and holds it until the web side
  * takes it once. It works when the app was closed (takePending on mount) and
- * when it was already open (shareReceived event) — singleTask delivers the new
+ * when it was already open (shareReceived event): singleTask delivers the new
  * intent to the running activity.
  */
 export interface ShareTargetPluginInterface {
