@@ -401,6 +401,7 @@ def test_root_account_cannot_be_turned_off_server_refuses(client):
 
 
 def test_jarvis_management_account_cannot_be_turned_off_server_refuses(client):
+    """Real shape: audiobookshelf_user is "" and the key belongs to account u-admin."""
     accounts = [{"id": "u-admin", "username": "household-admin", "type": "admin", "is_active": True, "has_token": True, "token": "t"}]
     updates = []
 
@@ -410,18 +411,71 @@ def test_jarvis_management_account_cannot_be_turned_off_server_refuses(client):
 
     with pytest.MonkeyPatch.context() as mp:
         fake = _wire(mp, _people(), accounts, post_as=post_as)
-        # The stored connection names the account Jarvis uses.
-        from services.gateway import abs_accounts as abs_routes
 
-        async def mgmt_creds(request):
-            await gateway_main._require_admin(request)
-            return {"audiobookshelf_api_key": "admin-key", "audiobookshelf_user": "household-admin"}
+        async def exec_abs(creds, params, *, timeout=10.0):
+            fake.creds = creds
+            assert params["action"] == "users"
+            return {"users": list(accounts), "own_id": "u-admin"}
 
-        mp.setattr(abs_routes, "_management_creds", mgmt_creds)
+        mp.setattr(gateway_main, "_media_exec_audiobookshelf", exec_abs)
         resp = client.post("/api/media/audiobookshelf/admin/accounts/u-admin/active", json={"is_active": False})
 
     assert resp.status_code == 409, resp.text
     assert "jarvis" in resp.json()["message"].lower() or "manage" in resp.json()["message"].lower()
+    assert updates == []
+
+
+def test_own_account_cannot_be_password_reset_and_fail_closed_when_own_id_unknown(client):
+    accounts = [
+        {"id": "u-admin", "username": "household-admin", "type": "admin", "is_active": True, "has_token": True, "token": "t"},
+        {"id": "u2", "username": "reader", "type": "user", "is_active": True, "has_token": True, "token": "t2"},
+    ]
+    updates = []
+
+    async def post_as(creds, endpoint, payload):
+        updates.append(payload)
+        return _Answer({"status": "SUCCESS", "detail": {"user": {"id": payload.get("user_id"), "username": "x", "type": "admin", "isActive": True}}})
+
+    with pytest.MonkeyPatch.context() as mp:
+        fake = _wire(mp, _people(), accounts, post_as=post_as)
+
+        async def exec_abs(creds, params, *, timeout=10.0):
+            fake.creds = creds
+            return {"users": list(accounts), "own_id": "u-admin"}
+
+        mp.setattr(gateway_main, "_media_exec_audiobookshelf", exec_abs)
+        # own account refused for password reset
+        resp = client.post("/api/media/audiobookshelf/admin/accounts/u-admin/password")
+        assert resp.status_code == 409, resp.text
+        assert updates == []
+
+        # unknown own_id => fail closed for admin/root
+        async def exec_abs_unknown(creds, params, *, timeout=10.0):
+            fake.creds = creds
+            return {"users": list(accounts), "own_id": ""}
+
+        mp.setattr(gateway_main, "_media_exec_audiobookshelf", exec_abs_unknown)
+        resp2 = client.post("/api/media/audiobookshelf/admin/accounts/u-admin/active", json={"is_active": False})
+        assert resp2.status_code == 409, resp2.text
+        # non-admin user is not blocked by fail-closed rule when own_id unknown
+        # (but still can be toggled) - ensure normal path not blocked for plain user
+        # turn on is allowed regardless
+        resp3 = client.post("/api/media/audiobookshelf/admin/accounts/u2/active", json={"is_active": True})
+        assert resp3.status_code == 200, resp3.text
+
+
+def test_active_rejects_non_boolean(client):
+    accounts = [{"id": "u1", "username": "robin", "type": "user", "is_active": True, "has_token": True, "token": "t"}]
+    updates = []
+
+    async def post_as(creds, endpoint, payload):
+        updates.append(payload)
+        return _Answer({"status": "SUCCESS", "detail": {"user": {"id": "u1", "username": "robin", "type": "user", "isActive": True}}})
+
+    with pytest.MonkeyPatch.context() as mp:
+        _wire(mp, _people(), accounts, post_as=post_as)
+        resp = client.post("/api/media/audiobookshelf/admin/accounts/u1/active", json={"is_active": "false"})
+    assert resp.status_code == 400, resp.text
     assert updates == []
 
 

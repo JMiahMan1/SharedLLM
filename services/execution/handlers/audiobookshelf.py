@@ -1550,11 +1550,16 @@ async def _handle_users(abs_url: str, abs_key: str) -> ExecutionResult:
             "has_token": bool(entry.get("token")),
             "token": entry.get("token") or "",
         })
+    # The account the configured key belongs to (the account Jarvis uses).
+    me = await abs_client.abs_get(abs_url, abs_key, "/api/me")
+    own_id = ""
+    if isinstance(me, dict) and not me.get("error"):
+        own_id = str(me.get("id") or "").strip()
     return ExecutionResult(
         status="SUCCESS",
         message=f"Found {len(users)} Audiobookshelf user(s).",
         service="audiobookshelf",
-        detail={"users": users},
+        detail={"users": users, "own_id": own_id},
     )
 
 
