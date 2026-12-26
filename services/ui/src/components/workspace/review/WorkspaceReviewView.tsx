@@ -625,7 +625,7 @@ export default function WorkspaceReviewView({
           <div className="w-full sm:max-w-5xl h-[92dvh] sm:h-auto sm:max-h-[90vh] bg-[#0d1222] border border-white/10 rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col">
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
               <div className="min-w-0">
-                <p className="text-[11px] text-slate-500">Change the code myself</p>
+                <p className="text-xs text-slate-500">Change the code myself</p>
                 <div className="truncate font-mono text-sm text-white">{editorPath}</div>
               </div>
               <button type="button" onClick={() => setShowEditor(false)} className="p-2 rounded-lg hover:bg-white/10 text-slate-400 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center" aria-label="Close editor">

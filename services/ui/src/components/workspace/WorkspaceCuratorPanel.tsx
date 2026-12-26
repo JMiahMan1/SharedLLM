@@ -267,7 +267,7 @@ export default function WorkspaceCuratorPanel({
 
       {/* Waiting for your review (links to full review page) */}
       <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.04] p-3 space-y-2">
-        <p className="text-[10px] font-black uppercase tracking-widest text-amber-300/80">Waiting for your review</p>
+        <p className="text-xs font-black uppercase tracking-widest text-amber-300/80">Waiting for your review</p>
         {reviewsQuery.isLoading ? (
           <p className="text-sm text-slate-400 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading reviews...</p>
         ) : waitingReviews.length === 0 ? (
@@ -280,9 +280,9 @@ export default function WorkspaceCuratorPanel({
                 to={`/workspaces/review/${encodeURIComponent(r.job_id)}`}
                 className="block rounded-lg border border-white/10 bg-black/20 px-3 py-2 hover:bg-white/[0.04] transition-colors"
               >
-                <p className="text-sm font-semibold text-white truncate">{r.title || r.job_id}</p>
-                <p className="text-xs text-slate-400 mt-0.5 truncate">{r.question || r.why || 'Open to review this change.'}</p>
-                <p className="text-[11px] text-slate-500 mt-1">{r.files_changed} {r.files_changed === 1 ? 'file' : 'files'}, <span className="text-emerald-300">+{r.additions}</span> / <span className="text-rose-300">-{r.deletions}</span></p>
+                <p className="text-sm font-semibold text-white break-words">{r.title || r.job_id}</p>
+                <p className="text-xs text-slate-400 mt-0.5 break-words">{r.question || r.why || 'Open to review this change.'}</p>
+                <p className="text-xs text-slate-500 mt-1">{r.files_changed} {r.files_changed === 1 ? 'file' : 'files'}, <span className="text-emerald-300">+{r.additions}</span> / <span className="text-rose-300">-{r.deletions}</span></p>
               </Link>
             ))}
           </div>
@@ -290,7 +290,7 @@ export default function WorkspaceCuratorPanel({
       </div>
 
       <div className="space-y-3">
-        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Linked runs</p>
+        <p className="text-xs font-black uppercase tracking-widest text-slate-500">Linked runs</p>
         {linksQuery.isLoading ? (
           <div className="text-sm text-slate-400 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading links...</div>
         ) : links.length === 0 ? (
@@ -304,9 +304,9 @@ export default function WorkspaceCuratorPanel({
                   <button type="button" onClick={() => { setSelectedJobId(link.job_id); setTodoDraft(null); }} className="w-full text-left">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-sm font-bold text-white break-all">{link.job_id}</p>
-                      {link.last_sync_status ? <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest border ${statusTone(String(link.last_sync_status))}`}>{String(link.last_sync_status)}</span> : null}
+                      {link.last_sync_status ? <span className={`px-2 py-0.5 rounded-full text-xs font-black uppercase tracking-widest border ${statusTone(String(link.last_sync_status))}`}>{String(link.last_sync_status)}</span> : null}
                     </div>
-                    <div className="mt-2 text-[10px] text-slate-400 space-y-1">
+                    <div className="mt-2 text-xs text-slate-400 space-y-1">
                       {link.last_synced_at ? <p>synced: {String(link.last_synced_at)}</p> : <p>not synced yet</p>}
                       {link.last_sync_detail ? <p className="break-words">{String(link.last_sync_detail)}</p> : null}
                     </div>
@@ -327,7 +327,7 @@ export default function WorkspaceCuratorPanel({
       </div>
 
       <div className="space-y-3">
-        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Run details</p>
+        <p className="text-xs font-black uppercase tracking-widest text-slate-500">Run details</p>
         {!effectiveJobId ? (
           <p className="text-sm text-slate-500">Select a linked run to view artifacts.</p>
         ) : artifactsQuery.isLoading ? (
@@ -338,9 +338,9 @@ export default function WorkspaceCuratorPanel({
           <div className="space-y-3">
             <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-sm">
               <div className="flex flex-wrap gap-2">
-                {runState ? <span className={`px-2 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${statusTone(runState)}`}>{runState}</span> : null}
-                {runProvider ? <span className="px-2 py-1 rounded-full text-[10px] text-slate-300 bg-white/5 border border-white/10">provider: {runProvider}</span> : null}
-                {runModel ? <span className="px-2 py-1 rounded-full text-[10px] text-slate-300 bg-white/5 border border-white/10">model: {runModel}</span> : null}
+                {runState ? <span className={`px-2 py-1 rounded-full text-xs font-black uppercase tracking-widest border ${statusTone(runState)}`}>{runState}</span> : null}
+                {runProvider ? <span className="px-2 py-1 rounded-full text-xs text-slate-300 bg-white/5 border border-white/10">provider: {runProvider}</span> : null}
+                {runModel ? <span className="px-2 py-1 rounded-full text-xs text-slate-300 bg-white/5 border border-white/10">model: {runModel}</span> : null}
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2 text-xs text-slate-300">
                 {['job_id', 'workspace_id', 'branch', 'commit_sha', 'review_verdict', 'review_status'].map((key) => {
@@ -382,7 +382,7 @@ export default function WorkspaceCuratorPanel({
 
                 {isAdmin ? (
                   <div>
-                    <label htmlFor="workspace-curator-todo-notes" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">TODO notes / edits</label>
+                    <label htmlFor="workspace-curator-todo-notes" className="block text-xs font-black uppercase tracking-widest text-slate-500 mb-2">TODO notes / edits</label>
                     <textarea
                       id="workspace-curator-todo-notes"
                       value={displayedTodo}
@@ -397,7 +397,7 @@ export default function WorkspaceCuratorPanel({
 
                 {isAdmin ? (
                   <div>
-                    <label htmlFor="workspace-curator-operator-note" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Comment to send to operator</label>
+                    <label htmlFor="workspace-curator-operator-note" className="block text-xs font-black uppercase tracking-widest text-slate-500 mb-2">Comment to send to operator</label>
                     <textarea
                       id="workspace-curator-operator-note"
                       value={noteDraft}
@@ -430,7 +430,7 @@ export default function WorkspaceCuratorPanel({
                     </button>
                   </div>
                 ) : null}
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   Saving updates the workspace artifact file. Sending update posts a comment/message to the Curator Operator session and does not mutate Curator execution state directly.
                 </p>
               </div>

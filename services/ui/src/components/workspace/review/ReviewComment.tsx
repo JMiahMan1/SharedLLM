@@ -38,7 +38,7 @@ export default function ReviewCommentBox({
         </button>
       </div>
       <label className="block">
-        <span className="text-[11px] text-slate-400">Your comment</span>
+        <span className="text-xs text-slate-400">Your comment</span>
         <textarea
           value={body}
           onChange={(e) => setBody(e.target.value)}
@@ -52,7 +52,7 @@ export default function ReviewCommentBox({
 
       {suggestion !== null ? (
         <label className="block mt-3">
-          <span className="text-[11px] text-slate-400">Suggested replacement for this line</span>
+          <span className="text-xs text-slate-400">Suggested replacement for this line</span>
           <textarea
             value={suggestion}
             onChange={(e) => setSuggestion(e.target.value)}

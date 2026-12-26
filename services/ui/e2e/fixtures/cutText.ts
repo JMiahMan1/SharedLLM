@@ -26,7 +26,8 @@ export function findCutText(): string[] {
     if (!text || !el || !el.checkVisibility() || /^(SCRIPT|STYLE|OPTION|TITLE|TEXTAREA)$/.test(el.tagName) || el.closest('.sr-only, [aria-hidden="true"], svg')) continue;
     const style = getComputedStyle(el);
     const box = el.getBoundingClientRect();
-    if (style.visibility === 'hidden' || !box.width || !box.height) continue;
+    // One pixel wide: words for a screen reader only (also when only one screen size has them that way).
+    if (style.visibility === 'hidden' || box.width <= 1 || box.height <= 1) continue;
     const range = document.createRange();
     range.selectNodeContents(node);
     const lines = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
@@ -44,7 +45,7 @@ export function findCutText(): string[] {
         const hides = (o: string) => o === 'hidden' || o === 'clip';
         if (hides(s.overflowX) && (right > b.right + 1 || left < b.left - 1)) { out.add(`cut at the side: "${text}"`); break; }
         if (hides(s.overflowY) && bottom > b.bottom + 2 && up.scrollHeight > up.clientHeight + 2) { out.add(`cut at the bottom: "${text}"`); break; }
-        if (/(auto|scroll)/.test(`${s.overflowX} ${s.overflowY}`)) break;
+        if (s.position === 'fixed' || /(auto|scroll)/.test(`${s.overflowX} ${s.overflowY}`)) break; // no box further out cuts it
       }
     }
     // Something else drawn over the words (only for words inside the screen and inside their scroller).
@@ -64,7 +65,7 @@ export function findCutText(): string[] {
   }
   const pen = document.createElement('canvas').getContext('2d')!;
   for (const field of root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="password"]), textarea')) {
-    if (!field.getBoundingClientRect().width) continue;
+    if (!field.getBoundingClientRect().width || !field.checkVisibility({ visibilityProperty: true })) continue;
     const s = getComputedStyle(field);
     const room = field.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
     pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
