@@ -61,7 +61,7 @@ export default function InterlinearAdminSection() {
               )
               : 'None installed. Verses open Blue Letter Bible\'s interlinear until one is.'}
         </p>
-        <p className="text-[11px] text-slate-500">
+        <p className="text-xs text-slate-500">
           Upload the TAGNT (New Testament) and TAHOT (Old Testament) .txt files from{' '}
           <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center align-middle text-sky-300 hover:text-sky-200 sm:min-h-0">
             STEPBible-Data
@@ -91,7 +91,7 @@ export default function InterlinearAdminSection() {
           {upload.isPending ? 'Importing...' : files.length > 1 ? `Import ${files.length} files` : 'Import'}
         </button>
         {log.length > 0 && (
-          <pre className="max-h-40 overflow-auto text-[10px] leading-relaxed whitespace-pre-wrap text-slate-400" data-testid="bible-admin-interlinear-log">
+          <pre className="max-h-40 overflow-auto text-xs leading-relaxed whitespace-pre-wrap text-slate-400" data-testid="bible-admin-interlinear-log">
             {log.join('\n')}
           </pre>
         )}

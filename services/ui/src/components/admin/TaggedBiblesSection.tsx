@@ -64,7 +64,7 @@ export default function TaggedBiblesSection({
           <RefreshCw size={14} className={tagged.isFetching ? 'animate-spin' : ''} />
         </button>
       </div>
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         Tag a book <span className="text-slate-300">Bible</span> in Calibre (Knowledge &gt; Family library) and it is installed
         here {tagged.data ? `within ${tagged.data.auto_sync_hours} hours` : 'automatically'}, with its study notes. Only that
         exact tag counts.
@@ -85,15 +85,15 @@ export default function TaggedBiblesSection({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-100">{book.title}</p>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-xs text-slate-400">
                       {book.code ? `${book.code.toUpperCase()}${book.edition && book.edition !== book.code ? ` | ${book.edition_name || book.edition}` : ' | text only'}` : 'Translation not recognised'}
                       {book.format ? ` | ${book.format}` : ''}
                     </p>
-                    <p className={`mt-0.5 flex items-center gap-1 text-[11px] ${STATE_STYLE[book.state]}`}>
+                    <p className={`mt-0.5 flex items-center gap-1 text-xs ${STATE_STYLE[book.state]}`}>
                       {book.state === 'installed' && <CheckCircle2 size={12} />}
                       {book.state === 'installed' ? 'In the Bible app' : book.state === 'ready' ? 'Will install at the next sync' : book.state === 'failed' ? 'Install was refused' : 'Needs a translation'}
                     </p>
-                    {book.reason ? <p className="mt-0.5 text-[11px] text-slate-500">{book.reason}</p> : null}
+                    {book.reason ? <p className="mt-0.5 text-xs text-slate-500">{book.reason}</p> : null}
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {!book.code && (

@@ -272,7 +272,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                 <>No hub owner is assigned to {hubDevice.label}.</>
               )}
             </p>
-            <p className="mt-1 text-[11px] text-slate-400">
+            <p className="mt-1 text-xs text-slate-400">
               The hub owner only controls voice identity, fallback answers, and the device's room - not entity
               access. Change it in Admin &gt; Users &gt; Hub devices.
             </p>
@@ -309,7 +309,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => openPickerFor(username)}
-                    className="glass-button px-2 py-1.5 text-[10px] font-black uppercase tracking-widest"
+                    className="glass-button px-2 py-1.5 text-xs font-black uppercase tracking-widest"
                     data-testid={`limit-${username}`}
                     aria-label={`Limit @${username} to specific entities`}
                   >
@@ -345,7 +345,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => void promoteToFull(person.username)}
-                    className="glass-button px-2 py-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-300"
+                    className="glass-button px-2 py-1.5 text-xs font-black uppercase tracking-widest text-emerald-300"
                     data-testid={`promote-${person.username}`}
                     aria-label={`Promote @${person.username} to full device access`}
                   >
@@ -355,7 +355,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => openPickerFor(person.username)}
-                    className="glass-button px-2 py-1.5 text-[10px] font-black uppercase tracking-widest"
+                    className="glass-button px-2 py-1.5 text-xs font-black uppercase tracking-widest"
                     data-testid={`limit-${person.username}`}
                     aria-label={`Limit @${person.username} to specific entities`}
                   >
@@ -390,7 +390,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                 value={peopleSearch}
                 onChange={(e) => setPeopleSearch(e.target.value)}
                 placeholder="Search people..."
-                className="glass-input w-full pl-8"
+                className="glass-input text-base w-full pl-8"
                 data-testid="people-search"
               />
             </div>
@@ -405,7 +405,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                       type="button"
                       disabled={busy || allSelectableSelected}
                       onClick={() => setSelectedPeople(new Set(selectableUsernames))}
-                      className="glass-button px-2 py-1 text-[10px] font-black uppercase tracking-widest"
+                      className="glass-button px-2 py-1 text-xs font-black uppercase tracking-widest"
                       data-testid="select-all-people"
                     >
                       Select all
@@ -414,13 +414,13 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                       type="button"
                       disabled={busy || selectedPeople.size === 0}
                       onClick={() => setSelectedPeople(new Set())}
-                      className="glass-button px-2 py-1 text-[10px] font-black uppercase tracking-widest"
+                      className="glass-button px-2 py-1 text-xs font-black uppercase tracking-widest"
                       data-testid="clear-people-selection"
                     >
                       Clear
                     </button>
                   </div>
-                  <span className="text-[10px] text-slate-500">
+                  <span className="text-xs text-slate-500">
                     {selectedPeople.size} selected
                   </span>
                 </div>
@@ -450,7 +450,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                         <label htmlFor={`person-${deviceId}-${person.username}`} className="min-w-0 flex-1 cursor-pointer">
                           <span className="block truncate text-sm text-slate-100">@{person.username}</span>
                           {(displayName || alreadyFull) && (
-                            <span className="block truncate text-[10px] text-slate-500">
+                            <span className="block truncate text-xs text-slate-500">
                               {alreadyFull ? 'Already has full access' : displayName}
                             </span>
                           )}
@@ -491,7 +491,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
             {shownEntities.map((entityId) => (
               <li key={entityId} className="flex items-baseline justify-between gap-2 text-xs">
                 <span className="truncate text-slate-200">{entityName(entityId)}</span>
-                <span className="shrink-0 font-mono text-[10px] text-slate-500">{entityId}</span>
+                <span className="shrink-0 font-mono text-xs text-slate-500">{entityId}</span>
               </li>
             ))}
           </ul>
@@ -499,7 +499,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
             <button
               type="button"
               onClick={() => setCoveredExpanded((value) => !value)}
-              className="glass-button mt-2 px-2 py-1 text-[10px] font-black uppercase tracking-widest"
+              className="glass-button mt-2 px-2 py-1 text-xs font-black uppercase tracking-widest"
               data-testid="covered-entities-toggle"
               aria-expanded={coveredExpanded}
             >
@@ -510,7 +510,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
             type="button"
             disabled={busy}
             onClick={openPicker}
-            className="glass-button mt-3 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-amber-300"
+            className="glass-button mt-3 px-3 py-1.5 text-xs font-black uppercase tracking-widest text-amber-300"
             data-testid="limit-specific-entities"
           >
             Limit specific entities...
@@ -533,7 +533,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                   id="exception-person-select"
                   value=""
                   onChange={(e) => choosePickerPerson(e.target.value)}
-                  className="glass-input w-full"
+                  className="glass-input text-base w-full"
                   data-testid="exception-person-select"
                 >
                   <option value="">Select a person...</option>
@@ -557,7 +557,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                   value={pickerSearch}
                   onChange={(e) => setPickerSearch(e.target.value)}
                   placeholder="Search entities..."
-                  className="glass-input mb-2 w-full"
+                  className="glass-input text-base mb-2 w-full"
                   data-testid="entity-picker-search"
                 />
                 <div className="mb-2 flex gap-2">
@@ -565,7 +565,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => setPickerSelection(new Set(pickerEntityIds))}
-                    className="glass-button px-2 py-1 text-[10px] font-black uppercase tracking-widest"
+                    className="glass-button px-2 py-1 text-xs font-black uppercase tracking-widest"
                     data-testid="entity-select-all"
                   >
                     Select all
@@ -574,7 +574,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                     type="button"
                     disabled={busy || pickerSelection.size === 0}
                     onClick={() => setPickerSelection(new Set())}
-                    className="glass-button px-2 py-1 text-[10px] font-black uppercase tracking-widest"
+                    className="glass-button px-2 py-1 text-xs font-black uppercase tracking-widest"
                     data-testid="entity-clear"
                   >
                     Clear
@@ -600,7 +600,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                       />
                       <label htmlFor={`entity-${deviceId}-${entityId}`} className="min-w-0 flex-1 cursor-pointer">
                         <span className="block truncate text-sm text-slate-100">{entityName(entityId)}</span>
-                        <span className="block truncate font-mono text-[10px] text-slate-500">{entityId}</span>
+                        <span className="block truncate font-mono text-xs text-slate-500">{entityId}</span>
                       </label>
                     </li>
                   ))}
@@ -610,7 +610,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={closePicker}
-                    className="glass-button px-3 py-2 text-[10px] font-black uppercase tracking-widest"
+                    className="glass-button px-3 py-2 text-xs font-black uppercase tracking-widest"
                   >
                     Cancel
                   </button>
@@ -618,7 +618,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => void applyExceptions()}
-                    className="glass-button px-3 py-2 text-[10px] font-black uppercase tracking-widest text-amber-300"
+                    className="glass-button px-3 py-2 text-xs font-black uppercase tracking-widest text-amber-300"
                     data-testid="apply-entity-exceptions"
                   >
                     Apply

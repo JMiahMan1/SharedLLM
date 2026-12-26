@@ -29,7 +29,7 @@ export default function AdminGuardianOverview() {
         <ShieldCheck size={18} className="text-amber-300" aria-hidden />
         <div>
           <h2 className="text-sm font-semibold text-white">Screen time, last 30 days</h2>
-          <p className="text-[11px] text-slate-400">Averages per child. Open a person above for the full picture.</p>
+          <p className="text-xs text-slate-400">Averages per child. Open a person above for the full picture.</p>
         </div>
       </div>
       {isLoading && <p className="text-xs text-slate-400">Loading...</p>}
@@ -38,7 +38,7 @@ export default function AdminGuardianOverview() {
         <div className="-mx-1 overflow-x-auto px-1">
           <table className="w-full min-w-[38rem] border-collapse text-left text-xs">
             <thead>
-              <tr className="text-[10px] uppercase tracking-wide text-slate-400">
+              <tr className="text-xs uppercase tracking-wide text-slate-400">
                 <th className="py-1.5 pr-3 font-medium">Child</th>
                 <th className="py-1.5 pr-3 font-medium">Average use</th>
                 <th className="py-1.5 pr-3 font-medium">Limit</th>
