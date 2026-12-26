@@ -14141,14 +14141,18 @@ async def _caller_context_or_none(request: Request, body: dict) -> dict | None:
     return None
 
 
+#: Everything in a request the workspace runtime would take as "this is who is asking".
+_CLAIMED_IDENTITY_FIELDS = frozenset({"user_context", "rag_user", "voice_id", "device_id"})
+
+
 def _with_caller_context(body: dict, context: dict | None) -> dict:
-    """Replace any client-supplied user_context with the resolved caller.
+    """Replace whoever the client claims to be with the resolved caller.
 
     A browser-supplied user_context used to pass straight through when present,
     letting a caller act as another user (or as an admin) in the workspace
-    runtime.
+    runtime. The same goes for every other field the runtime reads as identity.
     """
-    body = {k: v for k, v in body.items() if k != "user_context"}
+    body = {k: v for k, v in body.items() if k not in _CLAIMED_IDENTITY_FIELDS}
     if context is not None:
         body["user_context"] = context
     return body
@@ -15806,7 +15810,8 @@ async def expose_workspace_port_proxy(request: Request):
 @app.get("/api/workspaces/ports/{workspace_id}")
 @app.get("/ports/list/{workspace_id}")
 async def list_workspace_ports_proxy(workspace_id: str, request: Request):
-    return await _proxy_workspace_runtime_json("GET", f"/ports/list/{workspace_id}", request)
+    await _resolve_user_context(request, {})  # signed in, or 401
+    return await _proxy_workspace_runtime_json("GET", f"/ports/list/{workspace_id}")
 
 @app.post("/api/storage/list")
 async def list_storage_files(request: Request, body: StorageListRequest):
