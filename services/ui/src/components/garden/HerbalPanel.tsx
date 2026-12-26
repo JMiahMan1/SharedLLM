@@ -745,7 +745,7 @@ function BatchJarCard({
       {/* Batch info */}
       <div className="flex-1 min-w-0">
         <div className="flex flex-wrap items-center gap-2 mb-1">
-          <span className="font-semibold text-white overflow-wrap:anywhere text-base">{batch.label}</span>
+          <span className="font-semibold text-white [overflow-wrap:anywhere] text-base">{batch.label}</span>
           <span className="px-2 py-0.5 text-xs rounded border shrink-0"
             style={{
               backgroundColor: `${prepColor}33`,
@@ -954,7 +954,7 @@ function HerbDetailPanel({
           <div className="w-14 h-14 rounded-lg bg-white/5 flex items-center justify-center">
             <Illustration size={44} className="text-emerald-300" />
           </div>
-          <h2 className="text-lg font-bold text-white overflow-wrap:anywhere">{herb.common_name}</h2>
+          <h2 className="text-lg font-bold text-white [overflow-wrap:anywhere]">{herb.common_name}</h2>
         </div>
         <button type="button" onClick={onClose} aria-label="Close" className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white">
           <X size={20} />
@@ -1103,7 +1103,7 @@ function HerbDetailModal({
             <div className="w-12 h-12 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0">
               <Illustration size={40} className="text-emerald-300" />
             </div>
-            <h2 className="text-lg font-bold text-white overflow-wrap:anywhere">{herb.common_name}</h2>
+            <h2 className="text-lg font-bold text-white [overflow-wrap:anywhere]">{herb.common_name}</h2>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white flex-shrink-0">
             <X size={20} />

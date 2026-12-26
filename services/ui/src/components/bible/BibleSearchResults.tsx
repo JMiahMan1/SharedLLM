@@ -169,7 +169,7 @@ export default function BibleSearchResults({ term, version, versions, onOpen, on
     <section className="glass-panel rounded-2xl p-4 border border-white/10" data-testid="bible-search-results">
       <div className="flex items-center gap-2 mb-1">
         <Search size={15} className="text-sky-300 shrink-0" />
-        <h2 className="min-w-0 flex-1 text-sm font-bold text-white break-words overflow-wrap:anywhere">Results for "{term}"</h2>
+        <h2 className="min-w-0 flex-1 text-sm font-bold text-white break-words [overflow-wrap:anywhere]">Results for "{term}"</h2>
         <button
           type="button"
           onClick={() => setAsking((a) => !a)}

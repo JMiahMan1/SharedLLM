@@ -224,8 +224,8 @@ export default function BibleStudySessions({ reference, version, edition, onOpen
                     <span className="block text-[10px] uppercase tracking-wider text-sky-300/80">
                       {result.title || result.reference}
                     </span>
-                    <span className="mt-0.5 block text-xs text-slate-200 overflow-wrap:anywhere">{result.question}</span>
-                    <span className="mt-0.5 block text-xs text-slate-500 overflow-wrap:anywhere">{result.answer}</span>
+                    <span className="mt-0.5 block text-xs text-slate-200 [overflow-wrap:anywhere]">{result.question}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500 [overflow-wrap:anywhere]">{result.answer}</span>
                   </button>
                 </li>
               ))}
@@ -246,8 +246,8 @@ export default function BibleStudySessions({ reference, version, edition, onOpen
               data-testid={`bible-study-session-${session.id}`}
             >
               <button type="button" onClick={() => setOpenId(session.id)} className="min-w-0 flex-1 text-left">
-                <span className="block text-xs font-medium text-slate-200 overflow-wrap:anywhere">{session.title || session.reference}</span>
-                <span className="block text-xs text-slate-500 overflow-wrap:anywhere">
+                <span className="block text-xs font-medium text-slate-200 [overflow-wrap:anywhere]">{session.title || session.reference}</span>
+                <span className="block text-xs text-slate-500 [overflow-wrap:anywhere]">
                   {session.reference} | {session.version || 'default translation'}
                 </span>
               </button>

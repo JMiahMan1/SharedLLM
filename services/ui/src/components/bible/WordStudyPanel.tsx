@@ -177,7 +177,7 @@ function WordRow({ word, onOpen }: { word: BibleLexiconWord; onOpen: () => void 
             {word.original && <span className="font-serif text-slate-300">{word.original}</span>}
             {word.transliteration && <span className="text-xs italic text-slate-400">{word.transliteration}</span>}
           </p>
-          {word.definition && <p className="mt-0.5 text-xs text-slate-400 overflow-wrap:anywhere">{word.definition}</p>}
+          {word.definition && <p className="mt-0.5 text-xs text-slate-400 [overflow-wrap:anywhere]">{word.definition}</p>}
         </div>
         <StrongsChip strongs={word.strongs} />
       </button>
