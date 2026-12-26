@@ -51,8 +51,8 @@ function Stat({ icon: Icon, label, value }: { icon: LucideIcon; label: string; v
     <div className="flex items-center gap-3 rounded-xl bg-white/5 px-3 py-2 min-w-0">
       <Icon size={18} className="text-sky-400 shrink-0" />
       <span className="min-w-0">
-        <span className="block text-[10px] uppercase tracking-widest text-slate-500">{label}</span>
-        <span className="block text-sm text-white truncate">{value}</span>
+        <span className="block text-xs uppercase tracking-widest text-slate-500">{label}</span>
+        <span className="block text-sm text-white min-w-0 break-words [overflow-wrap:anywhere]">{value}</span>
       </span>
     </div>
   );
@@ -150,7 +150,7 @@ const WatchPanel: React.FC = () => {
   return (
     <div className="glass-panel overflow-hidden border-sky-500/10">
       <div className="p-4 sm:p-6 border-b border-white/5 flex items-center justify-between gap-3 bg-sky-500/5">
-        <span className="text-[10px] font-black uppercase tracking-widest text-sky-400">Jarvis Watch</span>
+        <span className="text-xs font-black uppercase tracking-widest text-sky-400">Jarvis Watch</span>
         {supported && (
           <button
             onClick={connected ? onDisconnect : onConnect}
@@ -209,7 +209,7 @@ const WatchPanel: React.FC = () => {
 
           {connected && (
             <form onSubmit={(e) => void onAsk(e)} className="space-y-2" data-testid="watch-ask">
-              <label htmlFor="watch-ask-input" className="block text-[10px] uppercase tracking-widest text-slate-500">
+              <label htmlFor="watch-ask-input" className="block text-xs uppercase tracking-widest text-slate-500">
                 Ask Jarvis through the watch
               </label>
               <div className="flex gap-2">
@@ -218,7 +218,7 @@ const WatchPanel: React.FC = () => {
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   placeholder="What's on my calendar today?"
-                  className={`min-w-0 flex-1 rounded-xl bg-white/5 px-3 text-sm text-white placeholder:text-slate-500 ${touch}`}
+                  className={`min-w-0 flex-1 rounded-xl bg-white/5 px-3 text-base text-white placeholder:text-slate-500 ${touch}`}
                 />
                 <button type="submit" disabled={busy !== null || !question.trim()} className={`glass-button shrink-0 px-4 text-sm ${touch}`}>
                   {busy === 'ask' ? <Loader2 size={16} className="animate-spin" /> : <MessageCircle size={16} />} Ask

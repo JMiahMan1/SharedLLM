@@ -20,7 +20,7 @@ const SCAN_INTERVALS: [number, string][] = [
   [86400, 'Daily'],
 ];
 
-const btn = 'glass-button min-h-11 px-4 flex items-center justify-center gap-2 text-xs sm:text-[10px] font-black uppercase tracking-widest disabled:opacity-50';
+const btn = 'glass-button min-h-11 px-4 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest disabled:opacity-50';
 
 const formatDuration = (secs?: number | null) => (secs == null ? '' : `${Math.floor(secs / 60)}m ${secs % 60}s`);
 
@@ -223,7 +223,7 @@ export default function RavenOpsPanel() {
             Raven scans the containers&rsquo; logs and proposes a fix when a service keeps erroring. Nothing runs until you approve it here.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-4">
           <button onClick={() => setIsAuditLogOpen(true)} className={`${btn} text-slate-300`}>
             <History size={14} /> Audit log
           </button>
@@ -253,7 +253,7 @@ export default function RavenOpsPanel() {
             aria-label="Scan frequency"
             onChange={(e) => updateConfigMutation.mutate({ raven_scan_interval: parseInt(e.target.value, 10) })}
             disabled={updateConfigMutation.isPending}
-            className="glass-input w-full min-h-11 bg-black/30 text-sm"
+            className="glass-input w-full min-h-11 bg-black/30 text-base"
           >
             {scanOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
@@ -286,23 +286,23 @@ export default function RavenOpsPanel() {
       </div>
 
       <div className="glass-card p-4 border border-white/10 space-y-3">
-        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-2">
+        <p className="text-xs font-black uppercase tracking-widest text-slate-500 flex items-center gap-2">
           <Volume2 size={12} /> Spoken replies (local text-to-speech)
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
           <div>
-            <span className="text-[10px] text-slate-500 uppercase font-black mb-1 block">Engine</span>
-            <div className="min-h-11 flex items-center text-sm text-white font-mono bg-black/20 px-3 rounded-lg border border-white/5 truncate">
+            <span className="text-xs text-slate-500 uppercase font-black mb-1 block">Engine</span>
+            <div className="min-h-11 flex items-center text-sm text-white font-mono bg-black/20 px-3 rounded-lg border border-white/5 min-w-0 break-words [overflow-wrap:anywhere]">
               {current.system_default_tts_engine}
             </div>
           </div>
           <label className="block">
-            <span className="text-[10px] text-slate-500 uppercase font-black mb-1 block">Voice</span>
+            <span className="text-xs text-slate-500 uppercase font-black mb-1 block">Voice</span>
             <select
               value={current.system_default_tts_voice}
               onChange={(e) => updateConfigMutation.mutate({ system_default_tts_voice: e.target.value })}
               disabled={!voices.length || updateConfigMutation.isPending}
-              className="glass-input w-full min-h-11 bg-black/30 text-sm"
+              className="glass-input w-full min-h-11 bg-black/30 text-base"
             >
               {!voices.includes(current.system_default_tts_voice)
                 && !featured.some((f) => f.id === current.system_default_tts_voice) && (
@@ -331,15 +331,15 @@ export default function RavenOpsPanel() {
         )}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <label className="block min-w-0">
-            <span className="text-[10px] text-slate-500 uppercase font-black mb-1 block">Speech server</span>
+            <span className="text-xs text-slate-500 uppercase font-black mb-1 block">Speech server</span>
             <input
               type="url"
               inputMode="url"
               value={current.speech_server_url ?? ''}
               onChange={(e) => setDraftConfig({ ...draftConfig, speech_server_url: e.target.value })}
-              placeholder="http://192.0.2.10:8082"
+              placeholder="http://host:port"
               data-testid="speech-server-url"
-              className="glass-input w-full min-h-11 bg-black/30 text-sm font-mono"
+              className="glass-input w-full min-h-11 bg-black/30 text-base font-mono"
             />
           </label>
           <button
@@ -380,13 +380,13 @@ export default function RavenOpsPanel() {
                 <div key={plan.id} className="glass-card p-4 border-l-4 border-l-amber-500/50 min-w-0">
                   <button onClick={() => setSelectedPlanId(selected ? null : plan.id)} className="w-full text-left min-h-11">
                     <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest ${planStatusTone(status)}`}>{status.replace(/_/g, ' ')}</span>
+                      <span className={`px-2 py-0.5 rounded text-xs font-black uppercase tracking-widest ${planStatusTone(status)}`}>{status.replace(/_/g, ' ')}</span>
                       <span className="text-xs text-slate-500 font-mono">{plan.id}</span>
                       {sourceMissionId ? <span className="text-xs text-slate-500">mission #{sourceMissionId}</span> : null}
                     </div>
-                    <p className="text-sm font-bold text-white truncate">{plan.title || 'Fix plan'}</p>
-                    <p className="text-xs text-slate-400 line-clamp-2">{plan.brief}</p>
-                    <p className="text-xs sm:text-[10px] text-slate-500 mt-1">
+                    <p className="text-sm font-bold text-white min-w-0 break-words [overflow-wrap:anywhere]">{plan.title || 'Fix plan'}</p>
+                    <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere]">{plan.brief}</p>
+                    <p className="text-xs text-slate-500 mt-1">
                       Created {new Date((plan.created_at || 0) * 1000).toLocaleString()} by {plan.created_by || 'admin'}
                       {plan.confirmed_by ? ` - Confirmed by ${plan.confirmed_by}` : ''}
                     </p>
@@ -405,14 +405,14 @@ export default function RavenOpsPanel() {
                       </div>
 
                       <div>
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Discussion</p>
+                        <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2">Discussion</p>
                         {(plan.discussion || []).length === 0 ? (
                           <p className="text-xs text-slate-500">No discussion yet.</p>
                         ) : (
                           <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                             {(plan.discussion || []).map((m) => (
                               <div key={m.id} className="rounded-lg bg-black/20 border border-white/5 px-3 py-2">
-                                <p className="text-[10px] text-slate-500">{m.author} - {m.kind} - {new Date((m.created_at || 0) * 1000).toLocaleString()}</p>
+                                <p className="text-xs text-slate-500">{m.author} - {m.kind} - {new Date((m.created_at || 0) * 1000).toLocaleString()}</p>
                                 <p className="text-xs text-slate-200 whitespace-pre-wrap break-words">{m.content}</p>
                               </div>
                             ))}
@@ -426,7 +426,7 @@ export default function RavenOpsPanel() {
                               placeholder="Ask a question or add context..."
                               aria-label="Plan discussion"
                               rows={2}
-                              className="glass-input w-full text-sm resize-y"
+                              className="glass-input w-full text-base resize-y"
                             />
                             <div className="flex flex-wrap gap-2">
                               <button
@@ -442,14 +442,14 @@ export default function RavenOpsPanel() {
                       </div>
 
                       <div>
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Revise brief</p>
+                        <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2">Revise brief</p>
                         <textarea
                           value={planEditBrief ?? plan.brief}
                           onChange={(e) => setPlanEditBrief(e.target.value)}
                           aria-label="Revise plan brief"
                           rows={3}
                           disabled={!canDiscuss}
-                          className="glass-input w-full text-sm resize-y"
+                          className="glass-input w-full text-base resize-y"
                         />
                         {canDiscuss && (
                           <button
@@ -525,9 +525,9 @@ export default function RavenOpsPanel() {
         {triage.map((mission) => (
           <div key={mission.id} data-focus-id={`mission-${mission.id}`} className="glass-card p-4 border-l-4 border-l-orange-500/50 flex flex-col gap-3 min-w-0">
             <div className="min-w-0">
-              <p className="text-sm font-bold text-white truncate">{mission.target_container || 'System'}</p>
-              <p className="text-xs text-slate-400 line-clamp-2">{mission.error_summary}</p>
-              <p className="text-xs sm:text-[10px] text-slate-500 mt-1">Found {new Date(mission.queued_at ?? mission.created_at).toLocaleString()}</p>
+              <p className="text-sm font-bold text-white min-w-0 break-words [overflow-wrap:anywhere]">{mission.target_container || 'System'}</p>
+              <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere]">{mission.error_summary}</p>
+              <p className="text-xs text-slate-500 mt-1">Found {new Date(mission.queued_at ?? mission.created_at).toLocaleString()}</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <button
@@ -560,14 +560,14 @@ export default function RavenOpsPanel() {
           <div key={mission.id} data-focus-id={`mission-${mission.id}`} className="glass-card p-4 border-l-4 border-l-emerald-500/50 flex flex-col gap-3 min-w-0">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 mb-1">
-                <span className="bg-emerald-500/10 text-emerald-300 px-2 py-0.5 rounded text-xs sm:text-[10px] font-black uppercase tracking-widest">{mission.status}</span>
+                <span className="bg-emerald-500/10 text-emerald-300 px-2 py-0.5 rounded text-xs font-black uppercase tracking-widest">{mission.status}</span>
                 <span className="text-xs text-slate-400">#{mission.id} | {mission.mission_type}</span>
               </div>
-              <p className="text-xs text-slate-300 line-clamp-2 break-words">{mission.proposed_mission}</p>
+              <p className="text-xs text-slate-300 break-words [overflow-wrap:anywhere]">{mission.proposed_mission}</p>
               <div className="w-full bg-black/40 rounded-full h-1.5 mt-2 overflow-hidden">
                 <div className="bg-emerald-500 h-1.5 rounded-full transition-all duration-500" style={{ width: `${mission.progress || 0}%` }} />
               </div>
-              <p className="text-xs sm:text-[10px] text-slate-500 mt-1">
+              <p className="text-xs text-slate-500 mt-1">
                 {mission.started_at
                   ? `Started ${new Date(mission.started_at).toLocaleString()}`
                   : `Queued ${new Date(mission.queued_at ?? mission.created_at).toLocaleString()}`}
@@ -610,16 +610,16 @@ export default function RavenOpsPanel() {
             }`}
           >
             <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest ${
+              <span className={`px-2 py-0.5 rounded text-xs font-black uppercase tracking-widest ${
                 mission.status === 'completed' ? 'bg-emerald-500/10 text-emerald-300' : 'bg-red-500/10 text-red-300'
               }`}>
                 {mission.status}
               </span>
               <span className="text-xs text-slate-500 font-mono">#{mission.id}</span>
-              <span className="text-xs text-slate-400 truncate">{mission.target_container || mission.mission_type}</span>
+              <span className="text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">{mission.target_container || mission.mission_type}</span>
             </div>
-            <p className="text-xs text-slate-400 line-clamp-1 break-words">{mission.proposed_mission}</p>
-            <p className="text-xs sm:text-[10px] text-slate-500 mt-1">
+            <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere]">{mission.proposed_mission}</p>
+            <p className="text-xs text-slate-500 mt-1">
               {mission.completed_at ? new Date(mission.completed_at).toLocaleString() : ''}
               {mission.duration != null ? ` | ${formatDuration(mission.duration)}` : ''}
             </p>
@@ -643,7 +643,7 @@ export default function RavenOpsPanel() {
           aria-label="Mission brief"
           rows={3}
           disabled={startMissionMutation.isPending}
-          className="glass-input w-full text-sm resize-y"
+          className="glass-input w-full text-base resize-y"
         />
         <button
           onClick={() => startMissionMutation.mutate({ query: missionPrompt.trim() })}
@@ -673,7 +673,7 @@ function SettingCard({ icon, title, hint, children }: { icon: React.ReactNode; t
   return (
     <div className="glass-card p-4 border border-white/10 flex flex-col justify-between gap-3 min-w-0">
       <div>
-        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1 flex items-center gap-2">{icon} {title}</p>
+        <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-1 flex items-center gap-2">{icon} {title}</p>
         <p className="text-sm text-slate-300">{hint}</p>
       </div>
       {children}
@@ -703,7 +703,7 @@ function NumberSetting({ label, value, min, step, dirty, busy, onChange, onSave 
         step={step}
         value={Number.isNaN(value) ? '' : value}
         onChange={(e) => onChange(parseInt(e.target.value, 10))}
-        className="glass-input flex-1 min-w-0 min-h-11 text-sm"
+        className="glass-input flex-1 min-w-0 min-h-11 text-base"
       />
       <button onClick={onSave} disabled={busy || !dirty} className={`${btn} text-slate-200`}>
         Save
@@ -737,7 +737,7 @@ function PlanField({ label, value }: { label: string; value: unknown }) {
   const text = !Array.isArray(value) && value != null ? String(value) : '';
   return (
     <div className="rounded-xl border border-white/5 bg-black/20 p-3 min-w-0">
-      <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">{label}</p>
+      <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-1">{label}</p>
       {items ? (
         items.length ? (
           <ul className="list-disc pl-4 space-y-1 text-xs text-slate-200">

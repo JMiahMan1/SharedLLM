@@ -95,7 +95,7 @@ export default function WakeVoiceClipsPanel() {
         <label className="block text-xs text-slate-400">
           Person
           <select
-            className="glass-input mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
+            className="glass-input mt-1 min-h-11 w-full px-3 text-base"
             value={activeTarget}
             onChange={(event) => setTarget(event.target.value)}
             data-testid="wake-voice-setting-person"
