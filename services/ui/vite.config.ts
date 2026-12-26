@@ -60,6 +60,8 @@ export default defineConfig({
   esbuild: {
     jsx: 'automatic',
   },
+  // The grammar worker loads parts of its library on demand, which the old single-file form can not.
+  worker: { format: 'es' },
   optimizeDeps: {
     // Only a worker uses it: found late, it would reload the page in the middle of typing.
     include: ['nspell', 'harper.js'],
