@@ -345,6 +345,7 @@ def test_admin_can_turn_account_off_and_on_and_change_is_audited(client):
         # Real Audiobookshelf PATCH /api/users/{id} answer shape (api.audiobookshelf.org):
         # {"success": true, "user": { ...user fields... , "isActive": ... }}
         is_active = payload["is_active"]
+        accounts[0]["is_active"] = is_active
         return _Answer({"status": "SUCCESS", "detail": {"user": {
             "id": "u1", "username": "robin", "type": "user", "token": "tok",
             "isActive": is_active, "isLocked": False, "lastSeen": 0, "createdAt": 0,
