@@ -158,7 +158,7 @@ export default function BibleBooksPanel() {
       <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3 space-y-2">
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <Folder size={12} />
-          <span className="truncate">{listing.data?.root || '-'}</span>
+          <span className="min-w-0 break-words [overflow-wrap:anywhere]">{listing.data?.root || '-'}</span>
           <span className="ml-auto">{entries.length} entries</span>
         </div>
         {path ? (
@@ -198,8 +198,8 @@ export default function BibleBooksPanel() {
                   }}
                   className="min-w-0 min-h-11 sm:min-h-0 flex-1 text-left"
                 >
-                  <span className="block truncate text-xs text-slate-200">{entry.name}</span>
-                  <span className="block truncate text-xs text-slate-500">{entry.note}</span>
+                  <span className="block text-xs text-slate-200 min-w-0 break-words [overflow-wrap:anywhere]">{entry.name}</span>
+                  <span className="block text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">{entry.note}</span>
                 </button>
                 {entry.is_dir ? <Folder size={13} className="text-amber-300/70" /> : null}
                 {entry.installable ? (
@@ -225,7 +225,7 @@ export default function BibleBooksPanel() {
 
       {selected ? (
         <div className="rounded-xl border border-sky-400/20 bg-sky-500/5 p-3 space-y-2">
-          <p className="text-xs text-sky-200 truncate">{selected.path}</p>
+          <p className="text-xs text-sky-200 min-w-0 break-words [overflow-wrap:anywhere]">{selected.path}</p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
               value={title}
@@ -330,8 +330,8 @@ export default function BibleBooksPanel() {
                 data-testid={`bible-book-${book.id}`}
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs text-slate-200">{book.title}</p>
-                  <p className="truncate text-xs text-slate-500">
+                  <p className="text-xs text-slate-200 min-w-0 break-words [overflow-wrap:anywhere]">{book.title}</p>
+                  <p className="text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">
                     {book.author || 'Unknown author'} | {book.kind === 'devotional' ? 'Daily Devotions' : 'Bible study'} |{' '}
                     {book.chapter_count} sections | {book.source}
                     {(book.format_version ?? 0) === 0 ? ' | raw import' : ''}
@@ -378,7 +378,7 @@ export default function BibleBooksPanel() {
           />
           <div className="relative max-h-[90dvh] w-full overflow-y-auto border border-white/10 bg-slate-950/97 p-4 pb-[max(1rem,var(--safe-bottom))] sm:max-w-2xl sm:rounded-2xl">
             <div className="mb-2 flex items-center justify-between gap-3">
-              <p className="truncate text-sm font-semibold text-white">Reformat {reformatting.title}</p>
+              <p className="text-sm font-semibold text-white min-w-0 break-words [overflow-wrap:anywhere]">Reformat {reformatting.title}</p>
               <button
                 type="button"
                 onClick={() => setReformatting(null)}

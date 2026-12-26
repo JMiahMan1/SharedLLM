@@ -170,7 +170,7 @@ export default function TelemetryReportsPanel() {
         <label className="text-xs text-slate-400 space-y-1">
           Report
           <select
-            className="w-full glass-input px-2 py-1.5 rounded-lg text-sm text-slate-200 pointer-coarse:min-h-11"
+            className="w-full glass-input px-2 py-1.5 rounded-lg text-base text-slate-200 pointer-coarse:min-h-11"
             value={reportType}
             onChange={(e) => {
               setReportType(e.target.value as TelemetryReportType);
@@ -186,7 +186,7 @@ export default function TelemetryReportsPanel() {
         <label className="text-xs text-slate-400 space-y-1">
           Frequency
           <select
-            className="w-full glass-input px-2 py-1.5 rounded-lg text-sm text-slate-200 pointer-coarse:min-h-11"
+            className="w-full glass-input px-2 py-1.5 rounded-lg text-base text-slate-200 pointer-coarse:min-h-11"
             value={period}
             onChange={(e) => {
               setPeriod(e.target.value as TelemetryReportPeriod);
@@ -218,12 +218,12 @@ export default function TelemetryReportsPanel() {
         ))}
         <input
           type="time"
-          className="glass-input px-2 py-1.5 rounded-lg text-xs text-slate-200 pointer-coarse:min-h-11"
+          className="glass-input px-2 py-1.5 rounded-lg text-base text-slate-200 pointer-coarse:min-h-11"
           value={runAt}
           onChange={(e) => setRunAtDraft(e.target.value)}
           aria-label="Run time"
         />
-        <span className="text-[11px] text-slate-500">{timezone}</span>
+        <span className="text-xs text-slate-500">{timezone}</span>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -251,7 +251,7 @@ export default function TelemetryReportsPanel() {
       </div>
 
       {activeJob && (
-        <p className="text-[11px] text-slate-500" data-testid="active-schedule">
+        <p className="text-xs text-slate-500" data-testid="active-schedule">
           {activeJob.enabled
             ? `Next run: ${activeJob.next_run_at ? new Date(activeJob.next_run_at).toLocaleString() : 'Not scheduled'}`
             : 'Paused: no scheduled runs until resumed'}
@@ -285,7 +285,7 @@ export default function TelemetryReportsPanel() {
               data-testid="report-item"
               data-focus-id={`report-${report.id}`}
             >
-              <div className="flex items-center justify-between text-[11px] text-slate-500">
+              <div className="flex items-center justify-between text-xs text-slate-500">
                 <span className="uppercase tracking-wider">
                   {report.period} | {report.type}
                 </span>

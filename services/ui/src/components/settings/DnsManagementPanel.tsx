@@ -164,7 +164,7 @@ export default function DnsManagementPanel() {
                 type="text"
                 value={form.domain}
                 onChange={(e) => setForm({ ...form, domain: e.target.value })}
-                className="glass-input w-full text-sm"
+                className="glass-input w-full text-base"
                 placeholder="hostname (e.g., ollama-server)"
                 required
               />
@@ -175,7 +175,7 @@ export default function DnsManagementPanel() {
               <select id="dns-record-type"
                 value={form.record_type}
                 onChange={(e) => setForm({ ...form, record_type: e.target.value as 'A' | 'CNAME' })}
-                className="glass-input w-full text-sm"
+                className="glass-input w-full text-base"
               >
                 <option value="A">A (IPv4)</option>
                 <option value="CNAME">CNAME (Alias)</option>
@@ -195,7 +195,7 @@ export default function DnsManagementPanel() {
                 type="text"
                 value={form.values[0] || ''}
                 onChange={(e) => handleValueChange(0, e.target.value)}
-                className="glass-input w-full text-sm"
+                className="glass-input w-full text-base"
                 placeholder="target.local"
               />
             ) : (
@@ -206,7 +206,7 @@ export default function DnsManagementPanel() {
                       type="text"
                       value={value}
                       onChange={(e) => handleValueChange(index, e.target.value)}
-                      className="glass-input flex-1 text-sm"
+                      className="glass-input flex-1 text-base"
                       aria-label={`IP address ${index + 1}`}
                       placeholder={`IP address ${index + 1}`}
                     />
@@ -238,7 +238,7 @@ export default function DnsManagementPanel() {
               inputMode="numeric"
               value={form.ttl}
               onValue={(n) => setForm({ ...form, ttl: n ? Math.round(n) : 300 })}
-              className="glass-input w-32 text-sm"
+              className="glass-input w-32 text-base"
               min={60}
               max={86400}
             />
@@ -384,7 +384,7 @@ function DnsFailoverSettings({ settings }: { settings: GlobalSetting[] }) {
             value={healthPorts}
             onChange={(e) => setHealthPorts(e.target.value)}
             disabled={!failoverEnabled}
-            className="glass-input w-full text-sm disabled:opacity-50"
+            className="glass-input w-full text-base disabled:opacity-50"
             placeholder="11434,80,443,8080,8000,9000"
           />
         </div>
@@ -395,7 +395,7 @@ function DnsFailoverSettings({ settings }: { settings: GlobalSetting[] }) {
             value={healthPath}
             onChange={(e) => setHealthPath(e.target.value)}
             disabled={!failoverEnabled}
-            className="glass-input w-full text-sm disabled:opacity-50"
+            className="glass-input w-full text-base disabled:opacity-50"
             placeholder="/api/health"
           />
         </div>

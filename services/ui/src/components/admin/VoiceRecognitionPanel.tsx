@@ -121,7 +121,7 @@ export const VoiceRecognitionPanel: FC = () => {
           <ul className="space-y-2">
             {(data.people ?? []).map((p) => (
               <li key={p.username} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-white/5 bg-white/[0.03] px-3 py-2 text-sm" data-testid="voice-person">
-                <span className="min-w-0 truncate text-white">{p.name}</span>
+                <span className="text-white min-w-0 break-words [overflow-wrap:anywhere]">{p.name}</span>
                 <span className={`shrink-0 text-xs ${p.enrolled ? 'text-emerald-200' : 'text-amber-200'}`}>
                   {p.enrolled
                     ? `${p.samples} recordings${p.satellite_samples ? `, ${p.satellite_samples} at a satellite` : ''}${p.auto_samples ? `, ${p.auto_samples} auto-added` : ''}`

@@ -191,12 +191,12 @@ export function FirmwarePanel() {
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate font-semibold text-white">{row.device ?? row.name}</span>
+                    <span className="font-semibold text-white min-w-0 break-words [overflow-wrap:anywhere]">{row.device ?? row.name}</span>
                     <span className={`rounded-full border px-2 py-0.5 text-xs font-black uppercase tracking-widest ${badge.className}`}>
                       {status === 'busy' && row.progress != null ? `Installing ${Math.round(row.progress)}%` : badge.text}
                     </span>
                   </div>
-                  <div className="truncate text-xs text-slate-400">
+                  <div className="text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">
                     {[row.integration, row.model].filter(Boolean).join(' | ') || 'Unknown integration'}
                   </div>
                   <div className="mt-1 font-mono text-xs text-slate-300">{firmwareLine(row)}</div>

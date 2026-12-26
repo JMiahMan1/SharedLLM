@@ -67,14 +67,14 @@ export default function HomeHubTile() {
         </div>
         <div className="flex-1 md:flex-none min-w-0">
           <h3 className="font-bold text-white break-words">HomeHub</h3>
-          <p className="text-[11px] text-slate-400 mt-1 break-words" data-testid="integration-status-HomeHub">{line}</p>
+          <p className="text-xs text-slate-400 mt-1 break-words" data-testid="integration-status-HomeHub">{line}</p>
         </div>
-        <button onClick={open} aria-label="Manage HomeHub" className="glass-button shrink-0 md:w-full text-[10px] uppercase font-bold tracking-widest md:mt-2 min-h-11 px-3">
+        <button onClick={open} aria-label="Manage HomeHub" className="glass-button shrink-0 md:w-full text-xs uppercase font-bold tracking-widest md:mt-2 min-h-11 px-3">
           {running || saved ? 'Manage' : 'Connect'}
         </button>
         <div className="hidden md:flex items-center gap-2 mt-2">
           <div className={`w-1.5 h-1.5 rounded-full ${running ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]' : 'bg-slate-600'}`} />
-          <span className="text-[9px] uppercase font-black tracking-tighter text-slate-500">{running ? 'On' : 'Off'}</span>
+          <span className="text-xs uppercase font-black tracking-tighter text-slate-500">{running ? 'On' : 'Off'}</span>
         </div>
       </div>
 
@@ -86,7 +86,7 @@ export default function HomeHubTile() {
           </p>
 
           <div>
-            <label htmlFor="homehub-url" className="mb-2 block text-[10px] text-slate-400 uppercase font-black tracking-widest">
+            <label htmlFor="homehub-url" className="mb-2 block text-xs text-slate-400 uppercase font-black tracking-widest">
               HomeHub address
             </label>
             <input
@@ -96,12 +96,12 @@ export default function HomeHubTile() {
               value={value}
               onChange={(e) => { setValue(e.target.value); setTestResult(null); }}
               placeholder="http://homehub.example.internal:8123"
-              className="glass-input w-full text-sm py-3 bg-black/20 focus:bg-black/40"
+              className="glass-input w-full text-base py-3 bg-black/20 focus:bg-black/40"
             />
-            {!valid && <p className="mt-1 text-[11px] text-amber-300" role="alert">Start the address with http:// or https://</p>}
+            {!valid && <p className="mt-1 text-xs text-amber-300" role="alert">Start the address with http:// or https://</p>}
           </div>
 
-          <p className="text-[11px] text-slate-400 leading-relaxed">{HOMEHUB_RESTART_NOTE}</p>
+          <p className="text-xs text-slate-400 leading-relaxed">{HOMEHUB_RESTART_NOTE}</p>
 
           {testResult && (
             <div role="status" data-testid="homehub-test-result"
@@ -114,12 +114,12 @@ export default function HomeHubTile() {
 
           <div className="grid grid-cols-2 gap-3">
             <button type="button" onClick={() => void test()} disabled={testing || address === '' || !valid}
-              className="glass-button min-h-11 py-3 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-50">
+              className="glass-button min-h-11 py-3 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest disabled:opacity-50">
               <RefreshCcw size={16} className={testing ? 'animate-spin' : undefined} />
               {testing ? 'Testing...' : 'Test'}
             </button>
             <button type="button" onClick={() => save.mutate(address)} disabled={save.isPending || !valid || address === (saved ?? '')}
-              className="glass-button min-h-11 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-50">
+              className="glass-button min-h-11 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest disabled:opacity-50">
               <Save size={16} />
               {address === '' && saved ? 'Turn off' : 'Save'}
             </button>

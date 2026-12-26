@@ -109,7 +109,7 @@ export default function MyVoicePanel() {
               onChange={(e) => void save(e.target.value)}
               disabled={!data || saving}
               data-testid="my-voice-select"
-              className="glass-input w-full min-h-11 px-3 text-base sm:text-sm"
+              className="glass-input w-full min-h-11 px-3 text-base"
             >
               <option value="">Jarvis&apos;s voice</option>
               {!known && <option value={chosen}>{describeVoice(chosen, featured).name}</option>}

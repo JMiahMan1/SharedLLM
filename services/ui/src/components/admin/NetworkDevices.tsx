@@ -224,7 +224,7 @@ const NetworkDevices: FC = () => {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="truncate text-sm font-medium text-white">{deviceName(d)}</span>
+                      <span className="text-sm font-medium text-white min-w-0 break-words [overflow-wrap:anywhere]">{deviceName(d)}</span>
                       {isNewDevice(d) && (
                         <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-emerald-300">
                           New
@@ -236,10 +236,10 @@ const NetworkDevices: FC = () => {
                         </span>
                       )}
                     </span>
-                    <span className="mt-0.5 block truncate text-xs text-slate-400">
+                    <span className="mt-0.5 block text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">
                       {[d.kind ? KIND_LABELS[d.kind] : '', d.make, d.model, d.os].filter(Boolean).join(' | ') || 'No details yet'}
                     </span>
-                    <span className="mt-0.5 block truncate text-xs text-slate-500">
+                    <span className="mt-0.5 block text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">
                       {[
                         d.owner ? `Owner: ${d.owner}` : '',
                         d.ip || '',

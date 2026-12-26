@@ -320,7 +320,7 @@ function ProviderRow({
   return (
     <li className="space-y-1.5" data-testid={`bible-admin-translation-${item.id}`}>
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-xs text-slate-300 truncate">{item.name}</span>
+        <span className="text-xs text-slate-300 min-w-0 break-words [overflow-wrap:anywhere]">{item.name}</span>
         <span className="text-xs text-slate-500">{item.language}</span>
         <button
           type="button"
@@ -618,7 +618,7 @@ function LibrarySection({
                 Up one level
               </button>
             ) : null}
-            <span className="truncate">{shown.root}</span>
+            <span className="min-w-0 break-words [overflow-wrap:anywhere]">{shown.root}</span>
             <span className="ml-auto shrink-0">
               {shown.installable} of {shown.count} ready to install
             </span>
@@ -633,7 +633,7 @@ function LibrarySection({
               className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 text-left text-xs text-slate-300"
             >
               <Folder size={13} className="shrink-0 text-slate-500" />
-              <span className="truncate">{entry.name}</span>
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{entry.name}</span>
               <ChevronRight size={13} className="ml-auto shrink-0 text-slate-500" />
             </button>
           ))}
@@ -646,8 +646,8 @@ function LibrarySection({
               >
                 <FileText size={13} className="shrink-0 text-slate-500" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-slate-300">{entry.name}</span>
-                  <span className="block truncate text-xs text-slate-500">{entry.note}</span>
+                  <span className="block text-slate-300 min-w-0 break-words [overflow-wrap:anywhere]">{entry.name}</span>
+                  <span className="block text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">{entry.note}</span>
                 </span>
                 <button
                   type="button"

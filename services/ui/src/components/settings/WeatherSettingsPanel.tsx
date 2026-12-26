@@ -216,7 +216,7 @@ function MyReminders({ reminders, saving, onSave }: {
       {reminders.map((rule) => (
         <div key={rule.id} className="flex items-center justify-between gap-2 rounded-xl bg-black/20 px-3 py-2 text-sm text-slate-300">
           <span className="min-w-0">
-            <span className="block truncate font-medium">{rule.title}</span>
+            <span className="block font-medium min-w-0 break-words [overflow-wrap:anywhere]">{rule.title}</span>
             <span className="block text-xs text-slate-500">{WEATHER_KINDS[rule.kind].label}</span>
           </span>
           <span className="flex shrink-0 gap-1">

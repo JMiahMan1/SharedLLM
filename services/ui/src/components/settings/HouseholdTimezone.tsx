@@ -80,7 +80,7 @@ const HouseholdTimezone: FC = () => {
     <div data-testid="household-timezone" className="space-y-3">
       <div className="flex items-center gap-2">
         <Clock size={14} className="text-slate-500 shrink-0" />
-        <h4 className="text-[9px] font-black uppercase tracking-widest text-slate-500">Household time zone</h4>
+        <h4 className="text-xs font-black uppercase tracking-widest text-slate-500">Household time zone</h4>
       </div>
 
       <div data-testid="household-timezone-effective" className="rounded-lg border border-white/10 bg-black/30 p-3 text-xs">
@@ -92,12 +92,12 @@ const HouseholdTimezone: FC = () => {
         ) : (
           <p role="alert" className="text-red-400">{data.error || 'No time zone is configured.'}</p>
         )}
-        <p className="mt-1 text-[10px] text-slate-500">
+        <p className="mt-1 text-xs text-slate-500">
           TZ in the server .env: {data.env_tz ? data.env_tz : 'not set'}. The gateway uses a change at once; other
           services pick it up when they restart.
         </p>
         {data.order?.length > 0 && (
-          <p className="mt-1 text-[10px] text-slate-500">Checked in this order: {data.order.join(', then ')}.</p>
+          <p className="mt-1 text-xs text-slate-500">Checked in this order: {data.order.join(', then ')}.</p>
         )}
       </div>
 
@@ -110,20 +110,20 @@ const HouseholdTimezone: FC = () => {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search, e.g. Berlin or New York"
-              className="glass-input w-full min-h-11 text-xs"
+              className="glass-input w-full min-h-11 text-base"
             />
             <select
               aria-label="Household time zone"
               value={selected}
               onChange={(e) => setDraft(e.target.value)}
-              className="glass-input w-full min-h-11 text-xs bg-black/40"
+              className="glass-input w-full min-h-11 text-base bg-black/40"
             >
               <option value="">Not set (use TZ from the server .env)</option>
               {shown.map((zone) => (
                 <option key={zone} value={zone}>{zone}</option>
               ))}
             </select>
-            {query && shown.length === 0 && <p className="text-[10px] text-slate-500">No zone matches "{query}".</p>}
+            {query && shown.length === 0 && <p className="text-xs text-slate-500">No zone matches "{query}".</p>}
           </>
         ) : (
           // Older browsers cannot list zones: type one; the server checks it.
@@ -133,7 +133,7 @@ const HouseholdTimezone: FC = () => {
             value={selected}
             onChange={(e) => setDraft(e.target.value.trim())}
             placeholder="IANA zone, e.g. Europe/Berlin"
-            className="glass-input w-full min-h-11 text-xs"
+            className="glass-input w-full min-h-11 text-base"
           />
         )}
 
@@ -179,7 +179,7 @@ const HouseholdTimezone: FC = () => {
         />
         <span>
           Derive from home location
-          <span className="block text-[10px] text-slate-500">
+          <span className="block text-xs text-slate-500">
             {data.location_set
               ? 'Used only when neither the household setting nor TZ in .env gives a zone.'
               : 'No home location is set yet, so this cannot supply a zone.'}

@@ -110,14 +110,14 @@ export default function BookCatalogueTile({ id, userData }: { id: BookCatalogueI
         </div>
         <div className="flex-1 md:flex-none min-w-0">
           <h3 className="font-bold text-white break-words">{name}</h3>
-          <p className={`text-[11px] mt-1 break-words ${line.problem ? 'text-rose-300' : 'text-slate-400'}`} data-testid={`integration-status-${slug}`}>{line.text}</p>
+          <p className={`text-xs mt-1 break-words ${line.problem ? 'text-rose-300' : 'text-slate-400'}`} data-testid={`integration-status-${slug}`}>{line.text}</p>
         </div>
-        <button onClick={open} aria-label={`Manage ${name}`} className="glass-button shrink-0 md:w-full text-[10px] uppercase font-bold tracking-widest md:mt-2 min-h-11 px-3">
+        <button onClick={open} aria-label={`Manage ${name}`} className="glass-button shrink-0 md:w-full text-xs uppercase font-bold tracking-widest md:mt-2 min-h-11 px-3">
           {source?.ready ? 'Manage' : 'Set up'}
         </button>
         <div className="hidden md:flex items-center gap-2 mt-2">
           <div className={`w-1.5 h-1.5 rounded-full ${source?.ready ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]' : line.problem ? 'bg-rose-500' : 'bg-slate-600'}`} />
-          <span className="text-[9px] uppercase font-black tracking-tighter text-slate-500">{source?.ready ? 'Filling in books' : 'Not used'}</span>
+          <span className="text-xs uppercase font-black tracking-tighter text-slate-500">{source?.ready ? 'Filling in books' : 'Not used'}</span>
         </div>
       </div>
 
@@ -142,7 +142,7 @@ export default function BookCatalogueTile({ id, userData }: { id: BookCatalogueI
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm text-white">Use {name} for book details</p>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-400">
                 {source?.enabled_from === 'own' ? (isDefault ? 'Set for the household' : 'Your own choice')
                   : source?.enabled_from === 'household' ? 'Following the household setting' : 'The default'}
                 {source?.enabled_from === 'own' && !isDefault && (
@@ -157,7 +157,7 @@ export default function BookCatalogueTile({ id, userData }: { id: BookCatalogueI
           {id === 'google_books' ? (
             <div>
               <div className="flex items-center mb-2">
-                <label htmlFor="google-books-key" className="text-[10px] text-slate-400 uppercase font-black tracking-widest">
+                <label htmlFor="google-books-key" className="text-xs text-slate-400 uppercase font-black tracking-widest">
                   {isDefault ? 'Household Google Books API key' : keySaved ? 'Your Google Books API key' : 'Your own Google Books API key (optional)'}
                 </label>
                 <HelpTooltip docName="INTEGRATIONS.md" sectionTitle="Google Books" label="Google Books API key" />
@@ -169,9 +169,9 @@ export default function BookCatalogueTile({ id, userData }: { id: BookCatalogueI
                 onChange={(e) => setKey(e.target.value)}
                 autoComplete="off"
                 placeholder={keySaved ? 'Saved (paste a new key to replace it)' : 'Paste the API key from Google Cloud Console'}
-                className="glass-input w-full text-sm py-3 bg-black/20 focus:bg-black/40"
+                className="glass-input w-full text-base py-3 bg-black/20 focus:bg-black/40"
               />
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 Free: in Google Cloud Console turn on the Books API, then Credentials, Create credentials, API key.
                 Saving a key turns Google Books on.
               </p>
@@ -179,7 +179,7 @@ export default function BookCatalogueTile({ id, userData }: { id: BookCatalogueI
           ) : (
             <div>
               <div className="flex items-center mb-2">
-                <label htmlFor="open-library-email" className="text-[10px] text-slate-400 uppercase font-black tracking-widest">
+                <label htmlFor="open-library-email" className="text-xs text-slate-400 uppercase font-black tracking-widest">
                   Contact email (optional)
                 </label>
                 <HelpTooltip docName="INTEGRATIONS.md" sectionTitle="Open Library" label="Contact email" />
@@ -191,7 +191,7 @@ export default function BookCatalogueTile({ id, userData }: { id: BookCatalogueI
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder={source?.contact_email && source.contact_email_from !== 'own' ? `${source.contact_email} (household)` : 'you@example.com'}
-                className="glass-input w-full text-sm py-3 bg-black/20 focus:bg-black/40"
+                className="glass-input w-full text-base py-3 bg-black/20 focus:bg-black/40"
               />
             </div>
           )}
@@ -202,7 +202,7 @@ export default function BookCatalogueTile({ id, userData }: { id: BookCatalogueI
                 type="button"
                 onClick={() => save.mutate({ [KEY_FIELD]: key.trim(), book_metadata: { google_books_enabled: true } } as Partial<UserProfile>)}
                 disabled={save.isPending || key.trim() === ''}
-                className="glass-button flex-1 min-h-11 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+                className="glass-button flex-1 min-h-11 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest disabled:opacity-50"
               >
                 <Save size={18} /> Save key
               </button>
@@ -211,7 +211,7 @@ export default function BookCatalogueTile({ id, userData }: { id: BookCatalogueI
                 type="button"
                 onClick={() => save.mutate({ book_metadata: { open_library_email: email.trim() } } as Partial<UserProfile>)}
                 disabled={save.isPending}
-                className="glass-button flex-1 min-h-11 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+                className="glass-button flex-1 min-h-11 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest disabled:opacity-50"
               >
                 <Save size={18} /> Save email
               </button>
@@ -220,7 +220,7 @@ export default function BookCatalogueTile({ id, userData }: { id: BookCatalogueI
               type="button"
               onClick={() => runTest.mutate()}
               disabled={runTest.isPending}
-              className="glass-button flex-1 min-h-11 py-3 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+              className="glass-button flex-1 min-h-11 py-3 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest disabled:opacity-50"
             >
               <FlaskConical size={18} /> {runTest.isPending ? `Asking ${name}...` : 'Test'}
             </button>
@@ -240,21 +240,21 @@ export default function BookCatalogueTile({ id, userData }: { id: BookCatalogueI
               onChange={(e) => setFirst(e.target.value as BookCatalogueId)}
               disabled={save.isPending}
               aria-label="Which catalogue to ask first"
-              className="glass-input min-h-11 text-sm"
+              className="glass-input min-h-11 text-base"
               data-testid={`${slug}-order`}
             >
               <option value="google_books">Google Books</option>
               <option value="open_library">Open Library</option>
             </select>
           </label>
-          <p className="-mt-3 text-[11px] text-slate-500">
+          <p className="-mt-3 text-xs text-slate-500">
             {first ? `${name} is asked first; ${CATALOGUE_NAMES[other]} fills in what it lacks.` : `${CATALOGUE_NAMES[other]} is asked first; ${name} fills in what it lacks.`}
           </p>
 
           {id === 'google_books' && (
             <div className="p-3 bg-indigo-500/10 border border-indigo-500/20 rounded-xl flex gap-3">
               <LockKeyhole className="text-indigo-400 shrink-0" size={18} aria-hidden />
-              <p className="text-[11px] text-slate-300 leading-relaxed">
+              <p className="text-xs text-slate-300 leading-relaxed">
                 Stored encrypted and never shown again: a saved key shows as Saved. Google Books is never asked without a key.
               </p>
             </div>

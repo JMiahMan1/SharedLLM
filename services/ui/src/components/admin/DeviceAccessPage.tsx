@@ -153,10 +153,10 @@ export const DeviceAccessPage: FC<{ users: UserProfile[] }> = ({ users }) => {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-100" data-testid={`device-name-${group.deviceId}`}>
+                    <p className="text-sm font-semibold text-slate-100 min-w-0 break-words [overflow-wrap:anywhere]" data-testid={`device-name-${group.deviceId}`}>
                       {display}
                     </p>
-                    <p className="mt-0.5 truncate font-mono text-xs text-slate-500" data-testid={`device-id-${group.deviceId}`}>
+                    <p className="mt-0.5 font-mono text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]" data-testid={`device-id-${group.deviceId}`}>
                       {group.deviceId}
                     </p>
                   </div>

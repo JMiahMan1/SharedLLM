@@ -86,7 +86,7 @@ const LLMSettings: React.FC = () => {
         <button
           onClick={handleSave}
           disabled={isSaving || Object.keys(drafts).length === 0}
-          className={`glass-button flex items-center gap-2 px-6 py-3 text-[10px] font-black uppercase tracking-widest transition-all ${
+          className={`glass-button flex items-center gap-2 px-6 py-3 text-xs font-black uppercase tracking-widest transition-all ${
             Object.keys(drafts).length > 0 ? 'bg-purple-600/40 border-purple-500/50 text-white shadow-lg shadow-purple-500/20' : 'opacity-50 cursor-not-allowed'
           }`}
         >
@@ -123,7 +123,7 @@ const LLMSettings: React.FC = () => {
                     <provider.icon size={18} className={activeProvider === provider.id ? 'text-indigo-300' : 'text-slate-500'} />
                     <span className={`font-bold ${activeProvider === provider.id ? 'text-white' : 'text-slate-400'}`}>{provider.label}</span>
                   </div>
-                  <p className="text-[10px] text-slate-500 leading-relaxed">{provider.desc}</p>
+                  <p className="text-xs text-slate-500 leading-relaxed">{provider.desc}</p>
                 </button>
               ))}
             </div>
@@ -136,28 +136,28 @@ const LLMSettings: React.FC = () => {
             </div>
             <div className="space-y-4">
               <div>
-                <label htmlFor="llm-local-url" className="text-[9px] font-black uppercase tracking-widest text-slate-500 block mb-2">Local LLM URL</label>
+                <label htmlFor="llm-local-url" className="text-xs font-black uppercase tracking-widest text-slate-500 block mb-2">Local LLM URL</label>
                 <input id="llm-local-url" 
                   type="text" 
                   value={getSetting('llm_local_url')} 
                   onChange={e => setDrafts({...drafts, llm_local_url: e.target.value})}
-                  className="glass-input w-full text-xs"
+                  className="glass-input w-full text-base"
                   placeholder="Base URL for Ollama / llama.cpp / /api/chat-compatible endpoint"
                 />
-                <p className="text-[9px] text-slate-600 mt-1">Works with Ollama, llama.cpp server, or any /api/chat compatible endpoint.</p>
+                <p className="text-xs text-slate-600 mt-1">Works with Ollama, llama.cpp server, or any /api/chat compatible endpoint.</p>
               </div>
               <div>
-                <label htmlFor="llm-cloud-url" className="text-[9px] font-black uppercase tracking-widest text-slate-500 block mb-2">Cloud API URL</label>
+                <label htmlFor="llm-cloud-url" className="text-xs font-black uppercase tracking-widest text-slate-500 block mb-2">Cloud API URL</label>
                 <input id="llm-cloud-url" 
                   type="text" 
                   value={getSetting('llm_cloud_url')} 
                   onChange={e => setDrafts({...drafts, llm_cloud_url: e.target.value})}
-                  className="glass-input w-full text-xs"
+                  className="glass-input w-full text-base"
                   placeholder="https://openrouter.ai/api/v1"
                 />
               </div>
               <div>
-                <label htmlFor="llm-cloud-api-key" className="text-[9px] font-black uppercase tracking-widest text-slate-500 block mb-2">Cloud API Key</label>
+                <label htmlFor="llm-cloud-api-key" className="text-xs font-black uppercase tracking-widest text-slate-500 block mb-2">Cloud API Key</label>
                 <div className="relative">
                   <Key className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-500" size={14} />
                   {/* The eye shows only what is in the box: a saved key arrives masked ("***") and stays masked. */}
@@ -169,18 +169,18 @@ const LLMSettings: React.FC = () => {
                         setDrafts({...drafts, llm_cloud_api_key: ''});
                       }
                     }}
-                    className="glass-input min-h-11 w-full text-xs pl-10"
+                    className="glass-input min-h-11 w-full text-base pl-10"
                     placeholder="sk-****************"
                   />
                 </div>
               </div>
               <div>
-                <label htmlFor="llm-vision-ocr-url" className="text-[9px] font-black uppercase tracking-widest text-slate-500 block mb-2">Vision OCR Proxy URL</label>
+                <label htmlFor="llm-vision-ocr-url" className="text-xs font-black uppercase tracking-widest text-slate-500 block mb-2">Vision OCR Proxy URL</label>
                 <input id="llm-vision-ocr-url" 
                   type="text" 
                   value={getSetting('vision_ocr_proxy_url')} 
                   onChange={e => setDrafts({...drafts, vision_ocr_proxy_url: e.target.value})}
-                  className="glass-input w-full text-xs"
+                  className="glass-input w-full text-base"
                   placeholder="http://host:port for Qwen2.5-VL / Vision OCR endpoint"
                 />
               </div>
@@ -218,10 +218,10 @@ const LLMSettings: React.FC = () => {
                     <div className="flex items-center justify-between gap-2 mb-3">
                       <div className="flex items-center gap-2">
                         <role.icon size={14} className="text-slate-500" />
-                        <label htmlFor={`llm-local-${role.key}`} className="text-[10px] font-black uppercase tracking-widest text-slate-400">{role.label}</label>
+                        <label htmlFor={`llm-local-${role.key}`} className="text-xs font-black uppercase tracking-widest text-slate-400">{role.label}</label>
                       </div>
                       {'hint' in role && role.hint && (
-                        <span className="text-[10px] text-slate-500">{role.hint}</span>
+                        <span className="text-xs text-slate-500">{role.hint}</span>
                       )}
                     </div>
                     <select
@@ -229,7 +229,7 @@ const LLMSettings: React.FC = () => {
                       value={activeProvider === 'ollama' ? getSetting(role.key) : ''}
                       onChange={e => setDrafts({...drafts, [role.key]: e.target.value})}
                       disabled={activeProvider !== 'ollama'}
-                      className="glass-input w-full text-xs bg-black/40 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="glass-input w-full text-base bg-black/40 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <option value="">Select Local Model</option>
                       {availableModels.map(m => (
@@ -256,7 +256,7 @@ const LLMSettings: React.FC = () => {
                   <div key={role.key} className="glass-card p-4 bg-white/5">
                     <div className="flex items-center gap-2 mb-3">
                       <role.icon size={14} className="text-slate-500" />
-                      <label htmlFor={`llm-cloud-${role.key}`} className="text-[10px] font-black uppercase tracking-widest text-slate-400">{role.label}</label>
+                      <label htmlFor={`llm-cloud-${role.key}`} className="text-xs font-black uppercase tracking-widest text-slate-400">{role.label}</label>
                     </div>
                     <input 
                       id={`llm-cloud-${role.key}`}
@@ -264,7 +264,7 @@ const LLMSettings: React.FC = () => {
                       value={isCloudProvider ? getSetting(role.key) : ''} 
                       onChange={e => setDrafts({...drafts, [role.key]: e.target.value})}
                       disabled={!isCloudProvider}
-                      className="glass-input w-full text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="glass-input w-full text-base disabled:opacity-50 disabled:cursor-not-allowed"
                       placeholder={role.placeholder}
                     />
                   </div>

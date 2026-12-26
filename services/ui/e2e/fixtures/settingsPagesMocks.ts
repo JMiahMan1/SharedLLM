@@ -1,3 +1,4 @@
+import { STATS as PERSON_STATS } from './adminPersonStats';
 import type { Page, Route } from '@playwright/test';
 import { PROFILES } from './homeMocks';
 import { isServerCall, INTEGRATIONS_STATUS_PATH, integrationsStatus } from './serverCalls';
@@ -434,6 +435,9 @@ export async function mockSettingsPages(page: Page): Promise<void> {
     // Remote reads the house's players as a POST to execution.
     if (p === '/execute/media/status') return json({ status: 'SUCCESS', message: 'ok', detail: { all_players: PLAYERS } });
     if (p === '/execute/media/transport') return json({ status: 'SUCCESS', message: 'ok' });
+
+    // Admin > People. It crashes on an answer of the wrong shape, so it gets a whole one.
+    if (p.startsWith('/api/profile/admin/')) return json(PERSON_STATS);
 
     // Audiobookshelf admin (used by the admin page and by other settings tests that open it).
     if (p === '/api/media/audiobookshelf/admin/accounts' && req.method() === 'GET') {
