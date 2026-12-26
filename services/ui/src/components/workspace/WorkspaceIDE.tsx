@@ -2504,9 +2504,6 @@ export default function WorkspaceIDE({
             activeView === 'artifacts' && mobilePane === 'panel' && !isTablet && layoutMode !== 'chat' ? 'md:flex' : '',
           )}
         >
-          <div className="md:hidden flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2 min-h-11">
-            <span className="text-xs font-black uppercase tracking-widest text-slate-400">{ACTIVITY.find((a) => a.id === activeView)?.label ?? activeView}</span>
-          </div>
           {activeView === 'explorer' && (
             <>
               <div
