@@ -60,33 +60,38 @@ function RecipeTile({
       data-testid={`recipe-tile-${recipe.path}`}
       className="group flex flex-col overflow-hidden rounded-2xl border border-white/5 bg-white/[0.03] text-left shadow-lg shadow-black/20 transition hover:-translate-y-0.5 hover:border-purple-400/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-400"
     >
-      <div className="relative aspect-[4/5] w-full overflow-hidden sm:aspect-[4/4.4]">
-        <RecipePhoto
-          path={recipe.image ? recipe.path : null}
-          file={recipe.image}
-          meal={recipe.meal}
-          className="h-full w-full transition-transform duration-500 group-hover:scale-105"
-        />
+      {/* The words are in the flow: a long name or enlarged text makes the card taller instead of being cut. */}
+      <div className="relative flex aspect-[4/5] w-full flex-col sm:aspect-[4/4.4]">
+        <div className="absolute inset-0 overflow-hidden" aria-hidden>
+          <RecipePhoto
+            path={recipe.image ? recipe.path : null}
+            file={recipe.image}
+            meal={recipe.meal}
+            className="h-full w-full transition-transform duration-500 group-hover:scale-105"
+          />
+        </div>
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" aria-hidden />
-        {recipe.made > 0 && (
-          <span className="absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur">
-            Made {recipe.made}×
-          </span>
-        )}
-        {recipe.ratings > 0 && (
-          <span className="absolute right-2 top-2 flex items-center gap-0.5 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-amber-200 backdrop-blur">
-            ★ {recipe.rating?.toFixed(1)}
-          </span>
-        )}
-        {matchesGarden && (
-          <span className="absolute right-2 top-10 flex items-center gap-0.5 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur">
-            <Scissors size={10} className="mr-0.5" />
-            Fresh from garden
-          </span>
-        )}
-        <div className="absolute inset-x-0 bottom-0 p-3">
-          <span className="line-clamp-2 text-[15px] font-semibold leading-tight text-white drop-shadow sm:text-base">{recipe.title}</span>
-          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-white/75">
+        <div className="relative flex flex-wrap items-start justify-between gap-1 p-2">
+          {recipe.made > 0 && (
+            <span className="rounded-full bg-black/55 px-2 py-0.5 text-xs font-semibold text-white backdrop-blur">
+              Made {recipe.made}×
+            </span>
+          )}
+          {recipe.ratings > 0 && (
+            <span className="ml-auto flex items-center gap-0.5 rounded-full bg-black/55 px-2 py-0.5 text-xs font-semibold text-amber-200 backdrop-blur">
+              ★ {recipe.rating?.toFixed(1)}
+            </span>
+          )}
+          {matchesGarden && (
+            <span className="ml-auto flex items-center gap-0.5 rounded-full bg-emerald-500/90 px-2 py-0.5 text-xs font-semibold text-white backdrop-blur">
+              <Scissors size={10} className="mr-0.5" />
+              Fresh from garden
+            </span>
+          )}
+        </div>
+        <div className="relative mt-auto p-3 pt-8">
+          <span className="block text-base font-semibold [overflow-wrap:anywhere] leading-tight text-white drop-shadow">{recipe.title}</span>
+          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-white/75">
             {time ? (
               <span className="flex items-center gap-1">
                 <Clock size={11} aria-hidden /> {time}
@@ -102,7 +107,7 @@ function RecipeTile({
           </span>
         </div>
       </div>
-      <span className="flex items-center justify-between gap-2 px-3 py-2 text-[11px] text-slate-400">
+      <span className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-slate-400">
         <span>{MEAL_LABELS[recipe.meal] ?? recipe.meal}</span>
         {recipe.ratings > 0 ? <StarRating value={recipe.rating} size={11} /> : <span className="text-slate-500">Not rated</span>}
       </span>
@@ -189,23 +194,23 @@ export default function RecipeBrowser({
 
   return (
     <div className="space-y-3" data-testid="recipe-browser">
-      <div className="flex items-center gap-2">
-        <label className="relative min-w-0 flex-1">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <label className="relative min-w-0 sm:flex-1">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-500" aria-hidden />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search the cookbook: chili, cheese, Mom..."
+            placeholder="Search the cookbook"
             aria-label="Search the cookbook"
             type="search"
-            className="glass-input min-h-11 w-full py-2 pl-9 pr-3 text-base sm:text-sm"
+            className="glass-input min-h-11 w-full py-2 pl-9 pr-3 text-base"
           />
         </label>
         <select
           value={sort}
           onChange={(event) => setSort(event.target.value as RecipeSort)}
           aria-label="Sort recipes"
-          className="glass-input min-h-11 w-full sm:w-48 px-2 text-base sm:px-3 sm:text-sm"
+          className="glass-input min-h-11 w-full sm:w-56 px-2 text-base sm:px-3"
         >
           {SORTS.map(([key, label]) => (
             <option key={key} value={key}>
@@ -276,7 +281,7 @@ export default function RecipeBrowser({
         </p>
       )}
       {!loading && recipes.length > 0 && (
-        <p className="text-[11px] text-slate-500" aria-live="polite">
+        <p className="text-xs text-slate-500" aria-live="polite">
           {visible.length === recipes.length ? `${recipes.length} recipes` : `${visible.length} of ${recipes.length} recipes`}
         </p>
       )}

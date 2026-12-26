@@ -6,15 +6,15 @@ import type { Page } from '@playwright/test';
  * a field's hint or value wider than the field, or smaller than 12px. Unlike
  * the shared audit it does not accept "..." as a design: a deliberate preview
  * sits inside `[data-preview]`, next to a control that shows all of it.
- * Pass `scope` to audit only inside one element (a page's own area), instead
- * of the open dialog or the whole body.
+ * An open dialog is audited by itself; otherwise `scope` (a page's own area),
+ * or the whole body.
  */
 export function findCutText(scope?: string): string[] {
   const out = new Set<string>();
   const short = (t: string) => t.trim().replace(/\s+/g, ' ').slice(0, 60);
   const root =
-    (scope ? document.querySelector<HTMLElement>(scope) : null) ??
     [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].at(-1) ??
+    (scope ? document.querySelector<HTMLElement>(scope) : null) ??
     document.body;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const vw = document.documentElement.clientWidth;
@@ -24,6 +24,19 @@ export function findCutText(scope?: string): string[] {
     let bar: Element | null = over;
     while (bar && getComputedStyle(bar).position !== 'sticky') bar = bar.parentElement;
     return !!bar?.parentElement?.contains(el);
+  };
+  /** A bar fixed to the top or bottom of the screen: fine when the page still scrolls far enough to bring the line out. */
+  const scrollsOut = (over: Element, el: Element, line: DOMRect) => {
+    let bar: Element | null = over;
+    while (bar && getComputedStyle(bar).position !== 'fixed') bar = bar.parentElement;
+    if (!bar || bar.contains(el)) return false;
+    let page: Element | null = el.parentElement;
+    while (page && !(/(auto|scroll)/.test(getComputedStyle(page).overflowY) && page.scrollHeight > page.clientHeight)) page = page.parentElement;
+    page ??= document.scrollingElement!;
+    const edge = bar.getBoundingClientRect();
+    return edge.top > vh / 2
+      ? page.scrollHeight - page.clientHeight - page.scrollTop >= line.bottom - edge.top
+      : page.scrollTop >= edge.bottom - line.top;
   };
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = short(node.textContent ?? '');
@@ -65,7 +78,7 @@ export function findCutText(scope?: string): string[] {
     }
     if (x > 0 && x < vw && line.top >= clip.top && line.bottom <= clip.bottom && style.pointerEvents !== 'none') {
       const over = document.elementFromPoint(x, y);
-      if (over && !el.contains(over) && !over.contains(el) && !over.closest('label')?.contains(el) && !passes(over, el)) out.add(`covered by <${over.tagName.toLowerCase()}> "${short(over.textContent ?? '')}": "${text}"`);
+      if (over && !el.contains(over) && !over.contains(el) && !over.closest('label')?.contains(el) && !passes(over, el) && !scrollsOut(over, el, line)) out.add(`covered by <${over.tagName.toLowerCase()}> "${short(over.textContent ?? '')}": "${text}"`);
     }
   }
   const pen = document.createElement('canvas').getContext('2d')!;

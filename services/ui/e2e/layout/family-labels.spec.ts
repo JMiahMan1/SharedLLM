@@ -48,6 +48,11 @@ async function look(page: Page, run: Run, where: string, zoom: number, tall: boo
   await enlargeText(page, zoom);
   await page.waitForTimeout(100);
   run.found.push(...(await page.evaluate(findCutText, FAMILY_AREA)).map((f) => `${where}: ${f}`));
+  // The tiles' heading, value and detail stand on lines of their own, not run together ("0/1 doneFeed the hens").
+  const runTogether = await page.evaluate((area) => [...document.querySelectorAll<HTMLElement>(`${area} span`)]
+    .filter((el) => el.checkVisibility() && getComputedStyle(el).display === 'inline' && el.previousElementSibling?.tagName === 'SPAN' && /\w$/.test(el.previousElementSibling.textContent ?? '') && el.previousSibling === el.previousElementSibling && /^\w/.test(el.textContent ?? '') && /^(block|inline)$/.test(getComputedStyle(el.parentElement!).display) && getComputedStyle(el.previousElementSibling).display === 'inline')
+    .map((el) => `run together: "${el.previousElementSibling!.textContent} | ${el.textContent}"`), FAMILY_AREA);
+  run.found.push(...runTogether.map((f) => `${where}: ${f}`));
   await expectNoHorizontalOverflow(page);
   if (tall) {
     const { width, height: originalHeight } = page.viewportSize()!;
@@ -61,11 +66,7 @@ async function look(page: Page, run: Run, where: string, zoom: number, tall: boo
 }
 
 function done(run: Run) {
-  // Brief: check visible text >= 12px, no cut words, no sideways scroll.
-  // "covered by <a>/<div>" is an interactive element overlapping text --
-  // not a cut/short-size issue, so filter those out.
-  const findings = run.found.filter((f) => !/^covered by /.test(f));
-  expect(findings, findings.join('\n')).toEqual([]);
+  expect(run.found, run.found.join('\n')).toEqual([]);
   expect(run.errors, `page errors: ${run.errors.join(' | ')}`).toEqual([]);
   expect(run.mocks.unmocked, `unmocked: ${run.mocks.unmocked.join(', ')}`).toEqual([]);
 }
