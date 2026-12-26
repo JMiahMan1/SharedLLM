@@ -469,7 +469,7 @@ body {
     color: var(--site-placeholder);
   }
 
-  /* Choice boxes: show a down arrow and keep the chosen text clear of it.
+  /* Choice boxes: show a down arrow, and the whole chosen text beside it.
      Safari on iPhone draws its own small control until the native look is
      off; the arrow is ours. Must be in this layer so glass-input's background
      shorthand does not remove the arrow. */
@@ -481,6 +481,18 @@ body {
     background-repeat: no-repeat;
     background-size: 1rem;
     padding-inline-end: 2.25rem !important;
+    /* A long choice goes on to a second line instead of ending under the arrow. */
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* A set height is the least one, so that second line has room. (On a touch screen the least is 44px, above.) */
+  select:is(.h-8, .h-9, .h-10, .h-11) { height: auto !important; }
+  @media not all and (pointer: coarse) {
+    select.h-8 { min-height: 2rem; }
+    select.h-9 { min-height: 2.25rem; }
+    select.h-10 { min-height: 2.5rem; }
+    select.h-11 { min-height: 2.75rem; }
   }
 
   /* Buttons */
