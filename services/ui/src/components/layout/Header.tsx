@@ -292,7 +292,7 @@ const Header = () => {
               <div className="mb-3 flex items-center justify-between gap-3 border-b border-white/5 pb-2">
                 <h4 className="text-sm font-bold text-white">Notifications</h4>
               </div>
-              <div role="dialog" aria-modal="true" aria-label="Notifications" className="relative space-y-2 max-h-[60dvh] sm:max-h-72 overflow-y-auto pr-1 bg-black/60 backdrop-blur-sm">
+              <div role="dialog" aria-modal="true" aria-label="Notifications" className="relative space-y-2 max-h-[60dvh] sm:max-h-72 overflow-y-auto pr-1">
                 {visible.length > 0 && (
                   <button
                     onClick={() => {

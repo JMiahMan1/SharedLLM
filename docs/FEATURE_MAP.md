@@ -353,7 +353,7 @@ disagree with this map, this map wins.
 | Challenges / rewards (family health challenges, stars) | Implemented | health, geo | `challenges.py`; stars ledger | see §8 |
 | Game home-screen shortcuts + notification dots | Implemented | Android | `GameIconArt.java`, `GameShortcutPickerActivity.java` | unverified in-repo |
 | Stories / karaoke / dance party / jokes / celebrations | Proposed | — | none found | celebrations exist only via Beloved special days + game nights |
-| Frame around every page: readable labels | In progress | ui | `services/ui/src/components/layout/Header.tsx`, `BottomNav.tsx`, `LockedShell.tsx`, `NotificationActions.tsx`, `ServerConfigBanner.tsx`; `services/ui/e2e/layout/frame-labels.spec.ts` | First piece: frame labels/fields raised to 12/16 px, bottom bar wraps at 320 px/130% text, More sheet/notices/profile-menu covered by e2e. Still open: other frame surfaces beyond these five components. |
+| Frame around every page: readable labels | In progress | ui | `services/ui/src/components/layout/Header.tsx`, `services/ui/src/components/layout/BottomNav.tsx`, `services/ui/src/components/layout/LockedShell.tsx`, `services/ui/src/components/layout/NotificationActions.tsx`, `services/ui/src/components/layout/ServerConfigBanner.tsx`; `services/ui/e2e/layout/frame-labels.spec.ts` | First piece: frame labels/fields raised to 12/16 px, bottom bar wraps at 320 px/130% text, More sheet/notices/profile-menu covered by e2e. Still open: other frame surfaces beyond these five components. |
 
 ---
 

@@ -519,11 +519,8 @@ existing Nextcloud private calendars need migration.
   selection at once, a caption, and a try with the frame in the house.
 
 - **Frame around every page: labels large enough to read** (asked 2026-12-26):
-  first piece done — Header, BottomNav, LockedShell, NotificationActions, and
-  ServerConfigBanner now use >=12 px text and >=16 px fields; the bottom bar
-  wraps at 320 px/130% text; e2e covers More sheet, notices, and profile menu
-  at 100%/130%. Still open: the other frame surfaces (sidebar, banners/dialogs
-  not in this set) and a real-device pass on the full app.
+  still open: other frame surfaces (sidebar, banners/dialogs not in the first
+  set) and a real-device pass on the full app.
 
 - **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`):
   in use since 2026-12-25, with the old messages and files copied; the switch
