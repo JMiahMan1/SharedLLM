@@ -5,7 +5,7 @@ import { roomOfflineMessages } from '../../lib/offlineChat';
 import { OfflineChatNotice, OfflineRoomComposer, OfflineRoomMessages } from './OfflineRoom';
 import { useOfflineChat } from './useOfflineChat';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import ChatNotify from '../../plugins/chatNotify';
 import { useKeyboardSafeHeight } from '../../lib/useKeyboardSafeHeight';
@@ -193,6 +193,9 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
   // A text shared in from another app: put it in this conversation's field once.
   // The draft map is the source the composer reads; bumping the version remounts
   // it so the new text appears even when the conversation was already open.
+  // location.key changes on every navigation, so sharing into the conversation
+  // that is already on screen merges again instead of being dropped.
+  const location = useLocation();
   useEffect(() => {
     if (!activeToken) return;
     const shared = takeStagedShareText(activeToken);
@@ -200,7 +203,7 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
     const existing = drafts.get(activeToken) || '';
     drafts.set(activeToken, existing ? `${existing}\n${shared}` : shared);
     setDraftVersion((v) => v + 1);
-  }, [activeToken, drafts]);
+  }, [activeToken, drafts, location.key]);
 
   // "Add to home screen": the Android app only, and only where the launcher pins shortcuts.
   const shortcutSupport = useQuery({
