@@ -93,12 +93,12 @@ export default function TeacherTracesCard() {
 
       {summary?.health ? (
         <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3" data-testid="teacher-health">
-          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+          <p className="text-xs font-black uppercase tracking-widest text-slate-500">
             Runs on its own | last pass {summary.health.last_pass_at ? new Date(summary.health.last_pass_at).toLocaleString() : 'not yet'}
           </p>
           <ul className="mt-2 space-y-1">
             {healthRows(summary.health).map((row) => (
-              <li key={row.label} className="flex flex-wrap justify-between gap-x-3 text-[11px]">
+              <li key={row.label} className="flex flex-wrap justify-between gap-x-3 text-xs">
                 <span className="text-slate-400">{row.label}</span>
                 <span className={`min-w-0 break-words ${row.failing ? 'text-rose-300' : 'text-slate-200'}`}>{row.value}</span>
               </li>
@@ -107,7 +107,7 @@ export default function TeacherTracesCard() {
           {summary.health.failures.length ? (
             <ul className="mt-2 space-y-1" data-testid="teacher-failures">
               {summary.health.failures.map((failure) => (
-                <li key={failure.part} className="break-words rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-[11px] text-rose-300">
+                <li key={failure.part} className="break-words rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-xs text-rose-300">
                   {failure.label}: {failure.reason}
                 </li>
               ))}
@@ -118,8 +118,8 @@ export default function TeacherTracesCard() {
 
       {summary?.raven_failures ? (
         <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3" data-testid="raven-failures">
-          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Raven's own failed missions</p>
-          <p className="mt-1 text-[11px] text-slate-300">
+          <p className="text-xs font-black uppercase tracking-widest text-slate-500">Raven's own failed missions</p>
+          <p className="mt-1 text-xs text-slate-300">
             Learned from {summary.raven_failures.learned_from} | {summary.raven_failures.lessons} avoid lessons |{' '}
             {summary.raven_failures.cases} test cases | {summary.raven_failures.infrastructure} outages left out
           </p>
@@ -127,13 +127,13 @@ export default function TeacherTracesCard() {
             {failureKinds(summary.raven_failures.by_kind).map((item) => (
               <span
                 key={item.kind}
-                className="rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400"
+                className="rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-xs font-black uppercase tracking-wider text-slate-400"
               >
                 {item.label} | {item.count}
               </span>
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-slate-400" data-testid="raven-failures-trend">
+          <p className="mt-2 text-xs text-slate-400" data-testid="raven-failures-trend">
             Local model on failed missions: {failureTrend.latest} ({failureTrend.change})
           </p>
         </div>
@@ -147,7 +147,7 @@ export default function TeacherTracesCard() {
         <Stat label="Test cases" value={summary?.eval_cases ?? '-'} />
         <Stat label="Local score" value={trend.latest} testId="teacher-score" />
       </div>
-      <p className="mt-2 text-[11px] text-slate-400" data-testid="teacher-trend">
+      <p className="mt-2 text-xs text-slate-400" data-testid="teacher-trend">
         Local model on teacher tasks: {trend.change}
         {trend.runs ? ` (${trend.runs} run${trend.runs === 1 ? '' : 's'})` : ''}
         {summary ? ` | ${summary.traces.masked_values} values masked, ${summary.traces.dropped_steps} steps removed` : ''}
@@ -157,7 +157,7 @@ export default function TeacherTracesCard() {
         <ul className="mt-3 space-y-1" data-testid="teacher-scores">
           {summary.scores.slice(-8).map((row) => (
             <li key={row.report_id} className="flex items-center gap-3">
-              <span className="w-24 shrink-0 text-[10px] font-black uppercase tracking-wider text-slate-400">
+              <span className="w-24 shrink-0 text-xs font-black uppercase tracking-wider text-slate-400">
                 {row.started_at ? new Date(row.started_at).toLocaleDateString() : '-'}
               </span>
               <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10">
@@ -172,7 +172,7 @@ export default function TeacherTracesCard() {
                   style={{ width: `${Math.round(row.pass_rate * 100)}%` }}
                 />
               </div>
-              <span className="w-20 shrink-0 text-right text-[10px] font-black text-slate-400">
+              <span className="w-20 shrink-0 text-right text-xs font-black text-slate-400">
                 {row.passed}/{row.cases} | {passRateLabel(row.pass_rate)}
               </span>
             </li>
@@ -184,11 +184,11 @@ export default function TeacherTracesCard() {
         <button
           disabled={lessons.isPending || !summary?.lessons.eligible}
           onClick={() => lessons.mutate()}
-          className="flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-[10px] font-black uppercase tracking-widest text-white disabled:opacity-40"
+          className="flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-black uppercase tracking-widest text-white disabled:opacity-40"
         >
           <Lightbulb size={14} /> Write lessons ({summary?.lessons.eligible ?? 0} ready)
         </button>
-        <label className="flex min-h-11 items-center gap-2 text-[10px] font-black uppercase tracking-widest text-slate-500">
+        <label className="flex min-h-11 items-center gap-2 text-xs font-black uppercase tracking-widest text-slate-500">
           Format
           <select
             value={format}
@@ -202,13 +202,13 @@ export default function TeacherTracesCard() {
         <button
           disabled={dataset.isPending || !kept}
           onClick={() => dataset.mutate()}
-          className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 px-4 text-[10px] font-black uppercase tracking-widest text-slate-300 hover:text-white disabled:opacity-40"
+          className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 px-4 text-xs font-black uppercase tracking-widest text-slate-300 hover:text-white disabled:opacity-40"
         >
           <Download size={14} /> Export dataset
         </button>
       </div>
       {exported ? (
-        <p className="mt-2 break-all text-[11px] text-slate-400" data-testid="teacher-export">
+        <p className="mt-2 break-all text-xs text-slate-400" data-testid="teacher-export">
           Last export ({exported.format}): {exported.train_rows} train / {exported.eval_rows} eval rows |{' '}
           {exported.paths.train}
         </p>
@@ -221,7 +221,7 @@ export default function TeacherTracesCard() {
             role="tab"
             aria-selected={filter === item.key}
             onClick={() => setFilter(item.key)}
-            className={`min-h-11 rounded-lg px-3 text-[10px] font-black uppercase tracking-wider ${
+            className={`min-h-11 rounded-lg px-3 text-xs font-black uppercase tracking-wider ${
               filter === item.key ? 'bg-indigo-600/40 text-white' : 'border border-white/10 text-slate-500 hover:text-white'
             }`}
           >
@@ -245,12 +245,12 @@ export default function TeacherTracesCard() {
                 {row.goal || <span className="italic text-slate-500">content removed by the scrubber</span>}
               </p>
               <span
-                className={`shrink-0 rounded-lg border px-2 py-1 text-[10px] font-black uppercase tracking-wider ${scrubTone(row.scrub_status)}`}
+                className={`shrink-0 rounded-lg border px-2 py-1 text-xs font-black uppercase tracking-wider ${scrubTone(row.scrub_status)}`}
               >
                 {scrubLabel(row)}
               </span>
             </div>
-            <p className="mt-1 break-words text-[11px] text-slate-400">
+            <p className="mt-1 break-words text-xs text-slate-400">
               <span className={`font-black uppercase ${outcomeTone(row.outcome)}`}>{row.outcome}</span>
               {' | '}
               {row.model || 'unknown model'} | {row.source}
@@ -269,7 +269,7 @@ export default function TeacherTracesCard() {
 function Stat({ label, value, testId }: { label: string; value: number | string; testId?: string }) {
   return (
     <div className="min-w-0 rounded-xl border border-white/10 bg-black/20 p-3" data-testid={testId}>
-      <p className="truncate text-[10px] font-black uppercase tracking-widest text-slate-500">{label}</p>
+      <p className="text-xs font-black uppercase tracking-widest text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">{label}</p>
       <p className="mt-1 text-2xl font-black text-white">{value}</p>
     </div>
   );

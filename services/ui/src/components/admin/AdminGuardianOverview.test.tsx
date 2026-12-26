@@ -6,7 +6,7 @@ import { renderWithProviders } from '../../test/render';
 import { server } from '../../test/setup';
 
 describe('AdminGuardianOverview', () => {
-  it('puts every child in one table and flags missing usage', async () => {
+  it('lists every child and flags missing usage', async () => {
     server.use(http.get('*/api/admin/guardian/metrics', () => HttpResponse.json({
       days: 30,
       children: [{
@@ -20,10 +20,10 @@ describe('AdminGuardianOverview', () => {
       }],
     })));
     renderWithProviders(<AdminGuardianOverview />);
-    const table = await screen.findByTestId('admin-guardian-overview');
+    const list = await screen.findByTestId('admin-guardian-overview');
     const kid = await screen.findByTestId('admin-guardian-kid');
-    expect(within(table).getByText('Kid')).toBeInTheDocument();
-    expect(within(table).getByText('2h 30m')).toBeInTheDocument();
+    expect(within(list).getByText('Kid')).toBeInTheDocument();
+    expect(within(list).getByText('2h 30m')).toBeInTheDocument();
     expect(within(kid).getByText('missing')).toHaveAttribute('title', '2026-11-28');
     expect(within(screen.getByTestId('admin-guardian-sib')).getByText('ok')).toBeInTheDocument();
   });

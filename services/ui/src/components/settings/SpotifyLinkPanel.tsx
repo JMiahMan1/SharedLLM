@@ -51,11 +51,11 @@ export default function SpotifyLinkPanel() {
         </p>
       ) : status.linked ? (
         <>
-          <p className="text-sm text-slate-200" data-testid="spotify-linked">
+          <p className="break-words text-sm text-slate-200 [overflow-wrap:anywhere]" data-testid="spotify-linked">
             Linked{status.account_name ? ` as ${status.account_name}` : ''}. What you play in Spotify shows on your activity.
           </p>
           {status.last_error && <p className="text-xs text-amber-300">Last sync failed: {status.last_error}</p>}
-          {status.last_sync_at && <p className="text-[11px] text-slate-500">Last synced {new Date(status.last_sync_at).toLocaleString()}</p>}
+          {status.last_sync_at && <p className="text-xs text-slate-500">Last synced {new Date(status.last_sync_at).toLocaleString()}</p>}
           <button type="button" disabled={unlink.isPending} onClick={() => unlink.mutate()} className="px-3 py-1.5 text-xs min-h-11 text-slate-400">
             Unlink Spotify
           </button>

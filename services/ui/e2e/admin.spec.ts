@@ -49,7 +49,7 @@ test.describe('@live Admin Page - System Matrix', () => {
     await page.waitForTimeout(3000);
     await page.getByRole('button', { name: 'Users & Devices' }).click();
 
-    const searchInput = page.getByPlaceholder('Search the home hub\'s entities...');
+    const searchInput = page.getByPlaceholder('Find an entity');
     await expect(searchInput).toBeVisible();
     await searchInput.click();
     await page.waitForTimeout(3000);
@@ -84,7 +84,7 @@ test.describe('@live Admin Page - System Matrix', () => {
     await page.waitForTimeout(3000);
     await page.getByRole('button', { name: 'Device Groups' }).click();
 
-    const multiSelect = page.getByPlaceholder('Search and add media entities...');
+    const multiSelect = page.getByPlaceholder('Find a player');
     await expect(multiSelect).toBeVisible();
     await multiSelect.click();
     await page.waitForTimeout(3000);
@@ -118,7 +118,7 @@ test.describe('@live Admin Page - System Matrix', () => {
     await page.waitForTimeout(3000);
     await page.getByRole('button', { name: 'Telemetry' }).click();
 
-    const searchInput = page.getByPlaceholder('Search HA entities for telemetry...');
+    const searchInput = page.getByPlaceholder('Find an entity');
     await expect(searchInput).toBeVisible();
     await searchInput.click();
     await page.waitForTimeout(3000);

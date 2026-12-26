@@ -140,7 +140,7 @@ export const SharedCredentialsCard: FC<{ username: string; isAdmin: boolean; isS
         <Users size={16} className="text-purple-400" />
         <p className="text-xs font-bold text-white">Shared Service Access</p>
       </div>
-      <p className="text-[10px] text-slate-500 leading-relaxed">
+      <p className="text-xs text-slate-500 leading-relaxed">
         Your own credentials always win. If you have none for a service, Jarvis can use the system default
         user's credentials for it
         {data?.shared_owner ? (
@@ -174,7 +174,7 @@ export const SharedCredentialsCard: FC<{ username: string; isAdmin: boolean; isS
       </ul>
 
       {data?.granted_by ? (
-        <p className="text-[9px] text-slate-500">
+        <p className="text-xs text-slate-500">
           Last changed by <span className="font-mono">{data.granted_by}</span>
           {data.granted_at ? ` on ${new Date(data.granted_at).toLocaleString()}` : ''}
           {data.note ? `: "${data.note}"` : ''}
@@ -189,11 +189,11 @@ export const SharedCredentialsCard: FC<{ username: string; isAdmin: boolean; isS
             onChange={(e) => setNote(e.target.value)}
             placeholder="Note (optional, e.g. guest tablet)"
             aria-label="Grant note"
-            className="glass-input flex-1 text-xs py-2 bg-black/20"
+            className="glass-input text-base flex-1 py-2 bg-black/20"
           />
         </div>
       ) : (
-        <p className="text-[9px] text-slate-500">An admin grants or revokes shared access.</p>
+        <p className="text-xs text-slate-500">An admin grants or revokes shared access.</p>
       )}
 
       {isAdmin ? (
@@ -214,24 +214,24 @@ export const SharedCredentialsCard: FC<{ username: string; isAdmin: boolean; isS
             data-testid="abs-issue-tokens"
             onClick={() => tokens.mutate()}
             disabled={tokens.isPending}
-            className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
+            className="glass-button min-h-11 px-3 text-xs font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
           >
             <KeyRound size={14} />
             {tokens.isPending ? 'Filing tokens...' : 'Give everyone their own Audiobookshelf token'}
           </button>
-          <p className="text-[10px] text-slate-500 leading-relaxed">
+          <p className="text-xs text-slate-500 leading-relaxed">
             Audiobookshelf keeps one token per account. This copies each account&apos;s own token onto the
             member of the same name, so everyone reads and listens as themselves instead of through the
             household login.
           </p>
           {tokenResult ? (
-            <p role="status" className="text-[10px] text-slate-300">
+            <p role="status" className="text-xs text-slate-300">
               {tokenResult}
             </p>
           ) : null}
 
           <div className="pt-2 space-y-2">
-            <label className="block text-[10px] text-slate-500" htmlFor="abs-account-password">
+            <label className="block text-xs text-slate-500" htmlFor="abs-account-password">
               Temporary password for any account created here
             </label>
             <PasswordField
@@ -240,19 +240,19 @@ export const SharedCredentialsCard: FC<{ username: string; isAdmin: boolean; isS
               onChange={(e) => setAbsPassword(e.target.value)}
               autoComplete="new-password"
               aria-label="Temporary password for any account created here"
-              className="glass-input w-full text-xs py-2 bg-black/20 font-mono"
+              className="glass-input text-base w-full py-2 bg-black/20 font-mono"
             />
             <button
               type="button"
               data-testid="abs-provision-accounts"
               onClick={() => provision.mutate()}
               disabled={provision.isPending || !absPassword}
-              className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
+              className="glass-button min-h-11 px-3 text-xs font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
             >
               <UserPlus size={14} />
               {provision.isPending ? 'Setting accounts up...' : 'Create missing Audiobookshelf accounts'}
             </button>
-            <p className="text-[10px] text-slate-500 leading-relaxed">
+            <p className="text-xs text-slate-500 leading-relaxed">
               Anyone in this household without an Audiobookshelf account gets one with this password (they can
               change it), and everyone&apos;s own token is filed straight after. Only works while the default
               account holds an administrator token.
