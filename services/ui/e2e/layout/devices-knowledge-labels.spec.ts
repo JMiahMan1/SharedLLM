@@ -1,15 +1,11 @@
 import { test, expect as baseExpect, type Page, type TestInfo } from '@playwright/test';
 import { mockHome } from '../fixtures/homeMocks';
 import { mockLibraryPages } from '../fixtures/libraryPagesMocks';
-import { registryMocks } from '../fixtures/registryMocks';
 import { findCutText, enlargeText } from '../fixtures/cutText';
 import { expectNoHorizontalOverflow } from '../fixtures/layoutChecks';
 import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 
 const expect = baseExpect.configure({ timeout: 15_000 });
-
-/** The Devices page's own area. */
-const DEVICES_AREA = '[data-testid="devices-sections"]';
 
 /** The Knowledge page's own area. */
 const KNOWLEDGE_AREA = 'body';
