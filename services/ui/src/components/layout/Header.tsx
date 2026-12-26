@@ -420,7 +420,7 @@ const Header = () => {
                     size={32}
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-white truncate">{account?.username || 'Guest'}</p>
+                    <p className="text-sm font-semibold text-white break-words [overflow-wrap:anywhere]">{account?.username || 'Guest'}</p>
                     <p className="text-xs text-slate-500">
                       {account?.is_admin ? 'Admin' : 'Family Member'}
                     </p>

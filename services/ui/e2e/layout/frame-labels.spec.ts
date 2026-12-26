@@ -30,13 +30,12 @@ const NOTICE = {
 test('frame labels stay readable at 100% and 130% text', async ({ page }, info) => {
   test.setTimeout(90_000);
 
-  const mocks = await mockHome(page, 'admin');
+  await mockHome(page, 'admin');
   await mockHealth(page);
   // Long display name so the profile menu is exercised with real-looking length.
   await page.route('**/api/users/me', (route) =>
     route.fulfill({
       json: {
-        ...mocks.me,
         username: LONG_NAME,
         full_name: LONG_NAME,
         is_admin: true,

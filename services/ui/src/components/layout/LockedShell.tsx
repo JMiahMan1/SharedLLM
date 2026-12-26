@@ -65,7 +65,7 @@ export default function LockedShell({ children, sections: chosen }: { children: 
         style={{ paddingBottom: 'var(--safe-bottom)' }}
         data-testid="locked-nav"
       >
-        <div className="mx-auto flex h-16 w-full max-w-lg items-center justify-around px-1">
+        <div className="mx-auto flex min-h-16 w-full max-w-lg items-center justify-around px-1">
           <NavItem to="/" label="Home" icon={Home} end />
           {nav.map((s) => (
             <NavItem key={s.id} to={s.to as string} label={s.label} icon={s.icon} />
