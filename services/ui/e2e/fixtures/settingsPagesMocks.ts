@@ -270,6 +270,9 @@ const GET: Record<string, unknown> = {
   '/api/mail/mailcow/connection': { configured: true, url: 'https://household-mail.a-rather-long-domain-name.example.com', auth: 'password',
     admin_user: 'administrator-of-the-household-mail', own_certificate: true, has_secret: true },
   // Its numbers, with a long address, a stopped part and one that cannot be read.
+  '/api/mail/mailcow/logs': { configured: true, kind: 'postfix', ok: true, lines: [
+    { time: '2026-12-23T10:11:12Z', level: 'warning', text: 'postfix/smtp: 4B2C12345: to=<r***@example.net>, relay=mail.a-rather-long-domain-name.example.net[198.51.100.20]:25, delay=0.42, status=deferred (temporary failure while talking to the other server)' },
+  ] },
   '/api/mail/mailcow/overview': { configured: true, url: 'https://household-mail.a-rather-long-domain-name.example.com', parts: {
     mailboxes: { ok: true, data: { total: 14, active: 13, used_bytes: 51_539_607_552,
       last_sign_ins: { 'someone.with.a.long.name@a-rather-long-domain-name.example.com': 1_766_400_000 } } },

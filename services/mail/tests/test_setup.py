@@ -499,6 +499,75 @@ def test_a_mailcow_that_refuses_everything_reports_each_part(owner_client, ident
     assert all(part["message"] and part["hint"] for part in body["parts"].values())
 
 
+def test_logs_need_a_manager(owner_client, identity):
+    identity["household"].update(may_manage=False, may_link=True, connection={"url": "https://x.example.com", "auth": "key", "secret": "k"})
+    answer = owner_client.get("/mailcow/logs?kind=postfix")
+    assert answer.status_code == 403
+    assert "Only an admin or a parent" in answer.json()["detail"]
+
+
+def test_logs_return_safe_lines_without_subject_or_full_address(owner_client, identity, linked_cow):
+    body = owner_client.get("/mailcow/logs?kind=postfix&limit=200").json()
+    assert body["configured"] is True and body["ok"] is True and body["kind"] == "postfix"
+    assert len(body["lines"]) == 3
+    assert "birthday" not in json.dumps(body)
+    line = body["lines"][2]
+    assert line["time"] == "2024-05-11T10:53:33Z"
+    assert line["level"] in ("info", "warning", "error", "notice", "debug")
+    assert "postfix/cleanup" in line["text"]
+    # full addresses are never exposed
+    dumped = json.dumps(body)
+    assert "alice.sender@example.org" not in dumped
+    assert "bob.receiver@example.net" not in dumped
+    # shortened form is present
+    assert "a***@example.org" in dumped
+    assert "b***@example.net" in dumped
+
+    rspamd = owner_client.get("/mailcow/logs?kind=rspamd-history&limit=200").json()
+    dumped = json.dumps(rspamd)
+    assert "Secret subject line" not in dumped
+    assert "promo.sender@example.com" not in dumped
+    assert "real.person@example.org" not in dumped
+    assert "p***@example.com" in dumped
+    assert "r***@example.org" in dumped
+    assert rspamd["lines"][0]["level"] in ("warning", "error", "info", "notice")
+
+    netfilter = owner_client.get("/mailcow/logs?kind=netfilter&limit=200").json()
+    dumped = json.dumps(netfilter)
+    assert "hidden.person@example.org" not in dumped
+    assert "h***@example.org" in dumped
+
+    dovecot = owner_client.get("/mailcow/logs?kind=dovecot&limit=200").json()
+    dumped = json.dumps(dovecot)
+    assert "casey.person@example.org" not in dumped
+    assert "c***@example.org" in dumped
+
+
+def test_logs_reject_unknown_kind_and_cap_limit(owner_client, identity, linked_cow):
+    bad = owner_client.get("/mailcow/logs?kind=secrets")
+    assert bad.status_code == 422
+    # asking for more than 200 still works (server caps)
+    many = owner_client.get("/mailcow/logs?kind=postfix&limit=999").json()
+    assert many["ok"] is True
+    assert len(many["lines"]) <= 200
+
+
+def test_logs_without_connection_say_so(owner_client, identity):
+    answer = owner_client.get("/mailcow/logs?kind=postfix")
+    assert answer.status_code == 200
+    assert answer.json() == {"configured": False, "kind": "postfix", "lines": []}
+
+
+def test_logs_report_mailcow_errors_in_plain_words(owner_client, identity, linked_cow):
+    linked_cow.error_as_200 = True
+    body = owner_client.get("/mailcow/logs?kind=postfix").json()
+    assert body["configured"] is True
+    assert body["ok"] is False
+    assert body["lines"] == []
+    assert body["message"]
+    assert body["hint"]
+
+
 def test_five_wrong_passwords_make_a_pause(owner_client, identity, linked_cow):
     for _ in range(5):
         assert owner_client.post("/mailcow/link", json={"address": USER, "password": "wrong-One-1"}).json()["ok"] is False

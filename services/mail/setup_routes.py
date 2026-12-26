@@ -321,6 +321,31 @@ async def mailcow_overview(request: Request) -> dict[str, Any]:
         return _problem(err)
 
 
+@router.get("/mailcow/logs")
+async def mailcow_logs(request: Request, kind: str = "postfix", limit: int = mailcow.LOG_LIMIT) -> dict[str, Any]:
+    """The newest log lines of one MailCow part, for admins.
+
+    Only time, level and a plain text are returned. Mail addresses in the text
+    are shortened and subjects/message content are never included.
+    """
+    user = _user(request)
+    household = await _household(user)
+    if not household.get("may_manage"):
+        raise HTTPException(status_code=403, detail="Only an admin or a parent can see the MailCow logs")
+    if not household.get("connection"):
+        return {"configured": False, "kind": kind, "lines": []}
+    if kind not in mailcow.LOG_KINDS:
+        raise HTTPException(status_code=422, detail="Choose one of the offered log parts")
+    safe_limit = max(1, min(int(limit or mailcow.LOG_LIMIT), mailcow.LOG_LIMIT))
+    client = mailcow.MailcowClient(_connection(household["connection"]))
+    try:
+        lines = await asyncio.to_thread(client.logs, kind, safe_limit)
+    except CheckFailed as err:
+        log.warning("MailCow logs failed at step %s (%s)", err.step, err.code)
+        return {"configured": True, "kind": kind, "ok": False, "message": err.message, "hint": err.hint, "code": err.code, "lines": []}
+    return {"configured": True, "kind": kind, "ok": True, "lines": lines}
+
+
 async def _may_link(user: str) -> dict[str, Any]:
     household = await _household(user)
     if not household.get("may_link"):
