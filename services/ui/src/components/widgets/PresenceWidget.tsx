@@ -156,17 +156,17 @@ const PresenceWidget = ({ settingsButton }: IWidgetProps) => {
                 <li
                   key={member.userId}
                   data-testid={`presence-row-${member.userId}`}
-                  className="flex items-center gap-2 text-xs"
+                  className="flex flex-wrap items-center gap-2 text-xs"
                 >
                   <span
                     aria-hidden
                     className="h-2 w-2 rounded-full shrink-0"
                     style={{ backgroundColor: style.color }}
                   />
-                  <span className="text-slate-200 truncate">
+                  <span className="min-w-0 text-slate-200 [overflow-wrap:anywhere]">
                     {member.userId}
                     {isYou && (
-                      <span className="ml-1.5 text-[10px] text-purple-300">You</span>
+                      <span className="ml-1.5 text-xs text-purple-300">You</span>
                     )}
                   </span>
                   {member.freshness === 'live' && (member.speed ?? 0) >= MOVING_MPS && (
@@ -183,15 +183,15 @@ const PresenceWidget = ({ settingsButton }: IWidgetProps) => {
 
         {latestTrip && (
           <div className="pt-3 border-t border-white/5">
-            <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">
+            <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-1">
               Latest trip
             </p>
-            <p className="text-xs text-slate-200 truncate">
+            <p className="text-xs text-slate-200 [overflow-wrap:anywhere]">
               {formatTripLocation(latestTrip.start_location, 'Unknown start')}
               {' to '}
               {formatTripLocation(latestTrip.end_location, 'Unknown')}
             </p>
-            <p className="mt-0.5 text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap">
+            <p className="mt-0.5 text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
               {isTripLive(latestTrip) && (
                 <span className="inline-flex items-center gap-1 text-purple-300">
                   <Radio size={10} /> In progress
@@ -205,14 +205,14 @@ const PresenceWidget = ({ settingsButton }: IWidgetProps) => {
               <span>| {displayName(latestTrip)}</span>
             </p>
             {canEditTrip && (
-              <p className="mt-1 text-[10px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 Tap to edit on Wander.
               </p>
             )}
           </div>
         )}
 
-        <p className="text-[10px] text-slate-500 inline-flex items-center gap-1">
+        <p className="text-xs text-slate-500 inline-flex items-center gap-1">
           <Compass size={10} /> Open Wander
         </p>
       </div>

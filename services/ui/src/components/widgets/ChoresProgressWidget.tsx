@@ -498,8 +498,8 @@ const ChoresProgressWidget = ({ settingsButton }: IWidgetProps) => {
               }}
               className={
                 active
-                  ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border pointer-coarse:min-h-11'
-                  : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold hover:bg-white/5 pointer-coarse:min-h-11'
+                  ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold border pointer-coarse:min-h-11'
+                  : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold hover:bg-white/5 pointer-coarse:min-h-11'
               }
               style={
                 active
