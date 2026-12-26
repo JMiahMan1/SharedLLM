@@ -17,7 +17,7 @@ import binascii
 import json
 import logging
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from services.gateway import workspace_api as ws
@@ -44,7 +44,15 @@ MANIFEST_WRITE_ATTEMPTS = 3
 
 
 class MediaError(RuntimeError):
-    """The host could not make the asset, or its record could not be kept."""
+    """The host could not make the asset, or its record could not be kept.
+
+    ``status`` is the host's own answer when it refused the request (a 400 is
+    the person's to correct, not a broken host).
+    """
+
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass
@@ -56,9 +64,14 @@ class Asset:
     size: str = ""
     bytes: int = 0
     made_at: str = ""
+    #: What else it takes to make it again: a song's words, key, seed, the song it came from.
+    details: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        entry = asdict(self)
+        if not self.details:
+            del entry["details"]
+        return entry
 
 
 def asset_path(

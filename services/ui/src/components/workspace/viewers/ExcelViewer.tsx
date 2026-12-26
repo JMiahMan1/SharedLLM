@@ -5,12 +5,20 @@ interface ExcelViewerProps {
   url: string;
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+type Sheet = { name: string; rows: string[][] };
+
+/** What a cell shows: the result of a formula, the words of a link, a day without its clock. */
+function shown(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (value instanceof Date) return value.toISOString().replace(/T00:00:00.*$/, '').replace('T', ' ').replace(/(:00)?\.\d+Z$/, '');
+  if (typeof value === 'object') {
+    const cell = value as { richText?: { text: string }[]; text?: unknown; result?: unknown; error?: string };
+    if (cell.richText) return cell.richText.map((part) => part.text).join('');
+    if ('text' in cell) return shown(cell.text);
+    if ('result' in cell) return shown(cell.result);
+    return cell.error ?? '';
+  }
+  return String(value);
 }
 
 function parseCsv(text: string): string[][] {
@@ -60,7 +68,7 @@ function parseCsv(text: string): string[][] {
 
 // Renders .xlsx/.xls/.csv workbooks as HTML tables (one section per sheet).
 export function ExcelViewer({ url }: ExcelViewerProps) {
-  const [sheets, setSheets] = useState<{ name: string; html: string }[]>([]);
+  const [sheets, setSheets] = useState<Sheet[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -71,40 +79,22 @@ export function ExcelViewer({ url }: ExcelViewerProps) {
         const buf = await fetch(url).then((r) => r.arrayBuffer());
         if (cancelled) return;
         const bytes = new Uint8Array(buf);
-        let out: { name: string; html: string }[] = [];
+        let out: Sheet[] = [];
         if (bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b) {
           const workbook = new ExcelJS.Workbook();
           await workbook.xlsx.load(buf);
           out = workbook.worksheets.map((ws) => {
-            const rows: string[] = [];
-            ws.eachRow((row) => {
-              const cells = (row.values as unknown[]) ?? [];
-              const tds = cells
-                .slice(1)
-                .map((c) => {
-                  const v =
-                    c && typeof c === 'object' && 'text' in (c as Record<string, unknown>)
-                      ? (c as { text: unknown }).text
-                      : c && typeof c === 'object' && 'result' in (c as Record<string, unknown>)
-                      ? (c as { result: unknown }).result
-                      : c;
-                  return `<td>${escapeHtml(String(v ?? ''))}</td>`;
-                })
-                .join('');
-              rows.push(`<tr>${tds}</tr>`);
+            const rows: string[][] = [];
+            ws.eachRow({ includeEmpty: true }, (row) => {
+              rows.push(Array.from({ length: ws.columnCount }, (_, i) => shown(row.getCell(i + 1).value)));
             });
-            const html = `<table class="excel-table"><tbody>${rows.join('')}</tbody></table>`;
-            return { name: ws.name, html };
+            return { name: ws.name, rows };
           });
         } else if (bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) {
           throw new Error('Legacy .xls (binary) format is not supported; please convert to .xlsx');
         } else {
           const text = new TextDecoder().decode(buf);
-          const rows = parseCsv(text);
-          const html = `<table class="excel-table"><tbody>${rows
-            .map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`)
-            .join('')}</tbody></table>`;
-          out = [{ name: 'CSV', html }];
+          out = [{ name: '', rows: parseCsv(text) }];
         }
         if (!cancelled) setSheets(out);
       } catch (e: unknown) {
@@ -119,14 +109,31 @@ export function ExcelViewer({ url }: ExcelViewerProps) {
   }, [url]);
 
   return (
-    <div className="h-full w-full overflow-auto custom-scrollbar bg-white p-4 text-slate-900">
-      {loading && <div className="text-slate-400 text-sm p-4">Loading spreadsheet...</div>}
-      {error && <div className="text-red-500 text-sm p-4">Spreadsheet error: {error}</div>}
-      {sheets.map((s) => (
-        <div key={s.name} className="mb-6">
-          <div className="text-sm font-semibold mb-2 text-slate-700">Sheet: {s.name}</div>
-          <div className="overflow-auto" dangerouslySetInnerHTML={{ __html: s.html }} />
-        </div>
+    <div className="h-full w-full overflow-auto custom-scrollbar p-4 text-slate-200">
+      {loading && <div className="p-4 text-sm text-slate-400">Loading the table...</div>}
+      {error && <div role="alert" className="p-4 text-sm text-red-400">The table could not be read: {error}</div>}
+      {sheets.map((sheet, n) => (
+        <section key={n} className="mb-6">
+          {sheet.name && <h3 className="mb-2 text-sm font-semibold text-slate-300">{sheet.name}</h3>}
+          {sheet.rows.length === 0 ? (
+            <p className="text-sm text-slate-400">Nothing in this table yet.</p>
+          ) : (
+            <div className="max-w-full overflow-auto rounded-lg border border-white/10">
+              <table className="border-collapse text-sm">
+                <tbody>
+                  {sheet.rows.map((row, r) => (
+                    <tr key={r} className={r === 0 ? 'bg-white/10 font-semibold text-white' : 'even:bg-white/5'}>
+                      <th scope="row" className="border-r border-white/10 px-2 py-1.5 text-right text-xs font-normal text-slate-500">{r + 1}</th>
+                      {row.map((cell, c) => (
+                        <td key={c} className="max-w-xs border border-white/10 px-3 py-1.5 align-top break-words">{cell}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       ))}
     </div>
   );

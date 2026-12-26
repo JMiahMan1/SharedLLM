@@ -30,6 +30,10 @@ from services.gateway.studio.actions import (
     NarrationBody,
     PreviewBody,
     RunBody,
+    SongBody,
+    SongChangeBody,
+    SongForgetBody,
+    SongMixBody,
     StlBody,
     StlPreviewBody,
     StlTransformBody,
@@ -127,6 +131,36 @@ async def make_narration(request: Request, body: NarrationBody) -> dict[str, Any
 async def make_music(request: Request, body: MusicBody) -> dict[str, Any]:
     """Compose music from a description into the workspace."""
     return await _act(request, "music", body)
+
+
+@router.post("/music/song")
+async def make_song(request: Request, body: SongBody) -> dict[str, Any]:
+    """Order a whole song; it is saved in the workspace when it is ready."""
+    return await _act(request, "song", body)
+
+
+@router.post("/music/change")
+async def change_song(request: Request, body: SongChangeBody) -> dict[str, Any]:
+    """Order a changed version of a song of the workspace, as a new file."""
+    return await _act(request, "song_change", body)
+
+
+@router.post("/music/mix")
+async def mix_songs(request: Request, body: SongMixBody) -> dict[str, Any]:
+    """Mix, cut, fade, join or convert sounds of the workspace into one file."""
+    return await _act(request, "song_mix", body)
+
+
+@router.post("/music/list")
+async def list_songs(request: Request, body: WorkspaceBody) -> dict[str, Any]:
+    """The songs and sounds of the workspace, and the songs still being made."""
+    return await _act(request, "songs", body)
+
+
+@router.post("/music/forget")
+async def forget_song(request: Request, body: SongForgetBody) -> dict[str, Any]:
+    """Take back an order that still waits, or put away one that failed."""
+    return await _act(request, "song_forget", body)
 
 
 @router.post("/assets/animation")
