@@ -7,7 +7,7 @@ import { WordProcessorToolbar } from './WordProcessorToolbar';
 import SpellingCard from '../../writing/SpellingCard';
 import ImproveText from '../../writing/ImproveText';
 import { useSpelling } from '../../../lib/writingHelp/useSpelling';
-import { improveTarget, replaceEditorRange } from '../../../lib/writingHelp/editorImprove';
+import { replaceEditorRange } from '../../../lib/writingHelp/editorImprove';
 import { improveDocumentText, improveErrorText } from '../../../lib/writingHelp/documents';
 import { useImproveText } from '../../../lib/writingHelp/useImproveText';
 import { readEditor } from '../../../lib/writingHelp/editorText';
@@ -228,15 +228,14 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
   const improveSelection = useCallback(() => {
     const root = editorRef.current;
     if (!root) return;
-    root.focus();
-    const target = improveTarget(root);
-    if (!target) {
+    const text = editorText();
+    if (!text.trim()) {
       toast.error('Nothing to improve. Put the cursor in a paragraph or mark some text first.');
       return;
     }
-    selectionRef.current = { selectionStart: target.start, selectionEnd: target.end };
+    selectionRef.current = { selectionStart: 0, selectionEnd: text.length };
     void improve.improve();
-  }, [improve]);
+  }, [improve, editorText]);
 
   const makeW = (doc: Document, local: string, attrs: Record<string, string> = {}) => {
     const el = doc.createElementNS(W, qn(local));
