@@ -542,6 +542,11 @@ existing Nextcloud private calendars need migration.
 - **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
   Memories. Adding a frame and sending one picture are done. Still open: a whole
   selection at once, a caption, and a try with the frame in the house.
+
+- **Frame around every page: labels large enough to read** (asked 2026-12-26):
+  still open: other frame surfaces (sidebar, banners/dialogs not in the first
+  set) and a real-device pass on the full app.
+
 - **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`):
   in use since 2026-12-25, with the old messages and files copied; the switch
   back to Talk (`family_chat_backend`) stays. Links have cards and play, as in
