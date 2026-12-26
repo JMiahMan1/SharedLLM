@@ -114,50 +114,24 @@ Done so far: spelling while typing in the rich text editor of Workspaces, on
 the device (see `FEATURE_MAP.md`), and spelling and "Improve my text" in the
 mail composer, the rich note editor and the Word and OpenDocument editors of
 Workspaces (shared library `lib/writingHelp/`, gateway route
-`POST /api/documents/improve` beside `POST /api/mail/improve`).
+`POST /api/documents/improve` beside `POST /api/mail/improve`). First piece of
+the writer's own voice: a per-person style description (off by default, max
+800 chars, kept in identity, self-only gateway routes, never logged and never
+sent to an online model), a "Learn from my sent mail" draft (local model only,
+newest 30 sent messages with quoted/forwarded/signatures/addresses/links/names/numbers
+removed; shown only, saved when the person says so), and "Improve my text"
+uses it as a marked style description (never instructions) with the same
+name/number/date/link protections. UI: "My way of writing" beside Improve my
+text in the mail composer.
 
-Still open: grammar while typing, and the writer's own voice (the private
-style profile learned from sent mail and documents).
+Still open:
+- Grammar while typing (underline + short reason; accept/ignore/add to personal word list; local/on-device where possible).
+- "Correct while I type" option for plain spelling mistakes (off until turned on).
+- Learn the style profile from the person's own documents too (and let them review/correct/delete it there as well).
+- Show "My way of writing" in other editors that use the shared writing help.
+- Generated documents go through the same step before they are shown.
 
-What "done" means:
-
-1. **While typing.** Spelling and grammar mistakes are underlined after a short
-   pause, without slowing the typing. A tap shows the correction and a short
-   reason; accept, ignore, or add the word to a personal word list (names,
-   places). Simple mistakes are found on the device or by a local checker, so
-   this works while the model is busy.
-2. **Whole text.** One button improves a selection or the whole text: clearer
-   sentences and structure, same meaning. The result is shown as marked
-   changes, to accept one by one or all at once, and always with undo.
-   Nothing changes or is sent by itself. An option "correct while I type"
-   applies plain spelling mistakes at once; it is off until a person turns it
-   on.
-3. **The writer's own voice.** Tone and character are kept: greeting, humour,
-   favourite words, length of sentences, formal or informal. Each person has a
-   private style profile learned from their own sent mail and documents, only
-   after they switch it on, and can look at it, correct it and delete it.
-   Another person's text never goes into it.
-4. **Never touched:** names, numbers, dates, links, quoted mail, Bible quotes,
-   code and signatures. A change that alters one of these is thrown away.
-5. **Generated documents** go through the same step before they are shown.
-6. **Private.** Text stays on the local model and is not logged. It is never
-   sent to an online model. The help is about language only: no judgement,
-   warnings or advice about what somebody writes, for adults or children.
-
-How to build it: one shared library in the UI and one gateway call used by
-all editors (`MarkdownEditor`, `OfficeEditor`, `RichNoteEditor` and
-the mail composer), so family notes and other text fields can use it later.
-Requests from somebody who is typing rank with other chats, behind the voice
-assistant and Bible questions. Formatting in documents must survive a
-correction.
-
-Order: grammar while typing next, then the style profile. Drafts are saved
-before a text is changed.
-
-Tests: mistakes in a sample text are found; a text without mistakes stays as
-it is; protected parts stay exactly the same; a playful and a formal text keep
-their tone (compared by a second model and by a person); phone at 320 px with
-enlarged text; the editor stays fluent in a long document.
+Rules that still apply: names, numbers, dates, links, quoted mail, Bible quotes, code and signatures are never changed; text stays on the local model and is never logged or sent to an online model; no judgement/warnings/advice about what somebody writes; one shared UI library and one gateway call for all editors; formatting must survive corrections; drafts saved before a text is changed.
 
 ### Curator page chat + Workspaces progress artifacts + model-agnostic orchestrator (alpaca-curator + gateway + workspace + ui)
 
