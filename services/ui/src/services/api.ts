@@ -90,6 +90,7 @@ import type {
   StudioRunResult,
   StudioVerdict,
 } from '../lib/studio';
+import type { MixFormat, MixTrack, SongChangeRequest, SongOrder, SongRequest, WorkspaceSong, WorkspaceSongs } from '../lib/songs';
 import { Capacitor } from '@capacitor/core';
 import { nativeBinaryAdapter, wantsNativeBinary } from '../lib/nativeBinary';
 import { nearbyState, type NearbyParts, type NearbySettingsState } from '../lib/nearbySettings';
@@ -164,6 +165,7 @@ import type {
   ArcadeGamesResponse,
   ArcadeScoreboardResponse,
   ArcadeSort,
+  ArcadeFamilyScoresResponse,
   ArcadeHighscoresResponse,
   ArcadeCollection,
   FamilyGamesResponse,
@@ -5972,6 +5974,12 @@ export const api = {
     return resp.data;
   },
 
+  /** The card of a link in the family chat, or null when the page gives none. */
+  async getChatLinkPreview(room: string, url: string): Promise<unknown> {
+    const resp = await apiClient.post(`/api/chat/rooms/${encodeURIComponent(room)}/link-preview`, { url }, { timeout: 20_000 });
+    return resp.data?.preview ?? null;
+  },
+
   async nudgePrivateChat(token: string): Promise<{ nudged: string[]; next_in: number }> {
     const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/nudge`);
     return resp.data;
@@ -6262,6 +6270,21 @@ export const api = {
     const resp = await apiClient.get('/api/arcade/highscores', {
       params: collection === 'family' ? { collection } : undefined,
     });
+    return resp.data;
+  },
+
+  /** Finished matches of the family games and the people their scores sit under. */
+  async getArcadeFamilyScores(): Promise<ArcadeFamilyScoresResponse> {
+    const resp = await apiClient.get('/api/arcade/scores');
+    return resp.data;
+  },
+
+  /** Admin: name a person, mark them guest or family, or join two records. */
+  async updateArcadePerson(
+    personId: number,
+    body: { name?: string; kind?: 'family' | 'guest'; same_as?: number },
+  ): Promise<{ success?: boolean; error?: string }> {
+    const resp = await apiClient.post(`/api/arcade/people/${personId}`, body);
     return resp.data;
   },
 
@@ -7159,6 +7182,31 @@ export const api = {
   },
 
   /** Which parts of the sandbox shell work, and what is wrong when one is not. */
+  // The workspace's music studio. Songs are ordered; the list says when they are there.
+  async workspaceSongs(workspaceId: string): Promise<WorkspaceSongs> {
+    const resp = await apiClient.post('/api/studio/music/list', { workspace_id: workspaceId }, { timeout: 90_000 });
+    return resp.data;
+  },
+
+  async orderWorkspaceSong(workspaceId: string, song: SongRequest): Promise<{ job: SongOrder }> {
+    const resp = await apiClient.post('/api/studio/music/song', { workspace_id: workspaceId, ...song }, { timeout: 90_000 });
+    return resp.data;
+  },
+
+  async changeWorkspaceSong(workspaceId: string, change: SongChangeRequest): Promise<{ job: SongOrder }> {
+    const resp = await apiClient.post('/api/studio/music/change', { workspace_id: workspaceId, ...change }, { timeout: 90_000 });
+    return resp.data;
+  },
+
+  async mixWorkspaceSongs(workspaceId: string, tracks: MixTrack[], name: string, format: MixFormat): Promise<WorkspaceSong> {
+    const resp = await apiClient.post('/api/studio/music/mix', { workspace_id: workspaceId, tracks, name, format }, { timeout: 600_000 });
+    return resp.data;
+  },
+
+  async forgetWorkspaceSong(workspaceId: string, jobId: string): Promise<void> {
+    await apiClient.post('/api/studio/music/forget', { workspace_id: workspaceId, job_id: jobId });
+  },
+
   async studioDiagnose(workspaceId: string): Promise<StudioDiagnosis> {
     const resp = await apiClient.post('/api/studio/diagnose', { workspace_id: workspaceId });
     return resp.data;
@@ -8263,8 +8311,8 @@ export const api = {
   },
 
   // Workspace files (POST-backed; backend routes are POST)
-  async listWorkspaceFiles(workspaceId: string, relative_path = '.', recursive = false, max_depth = 3): Promise<WorkspaceFileListResponse> {
-    const resp = await apiClient.post('/api/workspaces/files/list', { workspace_id: workspaceId, relative_path, recursive, max_depth });
+  async listWorkspaceFiles(workspaceId: string, relative_path = '.', recursive = false, max_depth = 3, more: { max_entries?: number; include_dirs?: boolean } = {}): Promise<WorkspaceFileListResponse> {
+    const resp = await apiClient.post('/api/workspaces/files/list', { workspace_id: workspaceId, relative_path, recursive, max_depth, max_entries: 2000, ...more });
     return resp.data;
   },
 

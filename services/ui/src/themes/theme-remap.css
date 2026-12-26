@@ -319,6 +319,7 @@
 [data-site-theme-active] .border-violet-400\/60 { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
 [data-site-theme-active] .border-violet-500\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-violet-500\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
+[data-site-theme-active] .focus\:border-blue-500:focus { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .focus\:border-emerald-400\/50:focus { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
 [data-site-theme-active] .focus\:border-emerald-500:focus { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .focus\:border-fuchsia-400:focus { border-color: var(--site-accent) !important; }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoHorizontalOverflow, snap } from '../fixtures/layoutChecks';
+import { expectNoHorizontalOverflow, expectTapTargets, snap } from '../fixtures/layoutChecks';
 import { mockHome } from '../fixtures/homeMocks';
 
 // Made-up test data
@@ -45,136 +45,79 @@ async function openRichNote(page: Page, content: string) {
   return { editor, sent };
 }
 
-async function mockImproveApi(page: Page, response: unknown) {
-  await page.route('**/api/documents/improve', (route) => {
-    route.fulfill({ json: response });
+const NOTE = 'This is a **test note** wich links to [Example](https://example.com) and is short.\n\n- first thing\n- secnd thing\n';
+
+/** Answers like the server: each wrong word and what it becomes. */
+async function answerWith(page: Page, words: Record<string, string>, notes: string[] = [], until?: Promise<void>) {
+  const asked: string[] = [];
+  await page.route('**/api/documents/improve', async (route) => {
+    const { text } = route.request().postDataJSON() as { text: string };
+    asked.push(text);
+    const marked = Object.entries(words).filter(([wrong]) => text.includes(wrong))
+      .map(([original, improved]) => ({ start: text.indexOf(original), end: text.indexOf(original) + original.length, original, improved }))
+      .sort((a, b) => a.start - b.start);
+    await until;
+    await route.fulfill({ json: { ok: true, improved: marked.reduce((all, one) => all.replace(one.original, one.improved), text), marked, notes } });
   });
+  return asked;
 }
 
-test('improve a paragraph with a link, take one change, and undo', async ({ page }, info) => {
-  // Markdown with a link - this renders as rich text in the editor
-  const markdown = 'This is a test note with a link to [Example](https://example.com) and some misspelled wrd that should be fixed.\n';
-  const { editor } = await openRichNote(page, markdown);
-  // The mock returns improved text with the link preserved (as it would be in the editor's plain text)
-  // The marked offsets are in the plain text that the editor sees
-  await mockImproveApi(page, {
-    ok: true,
-    improved: 'This is a test note with a link to Example and some misspelled word that should be fixed.',
-    marked: [
-      { start: 63, end: 66, original: 'wrd', improved: 'word' },
-      { start: 72, end: 78, original: 'should', improved: 'should be' },
-    ],
-    notes: [],
-  });
+const improve = (page: Page) => page.getByRole('button', { name: 'Improve my text' });
 
-  // Click the Improve my text button
-  const improveButton = page.getByRole('button', { name: 'Improve my text' });
-  await improveButton.click();
-
-  // The improvement pane appears with "Suggested improvement" header
-  const pane = page.getByText('Suggested improvement').first();
+test('improves the paragraph with the cursor and keeps bold, link and list', async ({ page }, info) => {
+  const { editor } = await openRichNote(page, NOTE);
+  const asked = await answerWith(page, { wich: 'which nicely', short: 'very short indeed' });
+  await editor.getByText('and is short').click();
+  await improve(page).click();
+  const pane = page.getByRole('region', { name: 'Suggested improvement' });
   await expect(pane).toBeVisible();
-
-  // Check that both changes are shown with Take buttons
-  const takeButtons = page.getByRole('button', { name: /^Take:/ });
-  await expect(takeButtons).toHaveCount(2);
-
-  // Type while the improve answer is in flight: the typed letter must not be
-  // lost when the offer arrives and a change is taken.
-  await editor.type('z');
-  await expect(editor).toContainText('z');
-
-  // Take the first change (wrd -> word)
-  await takeButtons.first().click();
-
-  // Verify the change was applied - check inner text
-  await expect(editor).toContainText('word');
-  await expect(editor).not.toContainText('wrd');
-  await expect(editor).toContainText('z');
-
-  // The undo notice should appear after taking a change
-  const notice = page.getByText('Your text was improved.');
-  await expect(notice).toBeVisible();
-
-  // Click undo - the button appears with the notice when canUndo is set
-  const undoButton = page.getByRole('button', { name: 'Undo improvement' });
-  await expect(undoButton).toBeVisible();
-
-  // Click undo
-  await undoButton.click();
-
-  // Verify undo restored the original text  
-  await expect(editor).toContainText('wrd');
-  await expect(notice).not.toBeVisible();
-
-  // Screenshot for visual verification
-  if (process.env.SNAP_DIR) await page.screenshot({ path: `${process.env.SNAP_DIR}/improve-paragraph-${page.viewportSize()?.width}.png` });
-});
-
-// Run the same test for a phone size (390px), tablet (820px) and desktop (1440px)
-test.describe('phone, tablet and desktop sizes', () => {
-  test('improve paragraph on phone', async ({ page }, info) => {
-    await runImproveTest(page, info, 360, 740);
-  });
-
-  test('improve paragraph on tablet', async ({ page }, info) => {
-    await runImproveTest(page, info, 820, 1180);
-  });
-
-  test('improve paragraph on desktop', async ({ page }, info) => {
-    await runImproveTest(page, info, 1440, 900);
-  });
-});
-
-async function runImproveTest(page: Page, info: { snapshotPath: (dir: string, name: string, width: number) => string }, width: number, height: number): Promise<void> {
-  await page.setViewportSize({ width, height });
-  // Markdown with a link - this renders as rich text in the editor
-  const markdown = 'This is a test note with a link to [Example](https://example.com) and some misspelled wrd that should be fixed.\n';
-  const { editor } = await openRichNote(page, markdown);
-  // The mock returns improved text with the link preserved (as it would be in the editor's plain text)
-  // The marked offsets are in the plain text that the editor sees
-  await mockImproveApi(page, {
-    ok: true,
-    improved: 'This is a test note with a link to Example and some misspelled word that should be fixed.',
-    marked: [
-      { start: 63, end: 66, original: 'wrd', improved: 'word' },
-      { start: 72, end: 78, original: 'should', improved: 'should be' },
-    ],
-    notes: [],
-  });
-
-  const improveButton = page.getByRole('button', { name: 'Improve my text' });
-  await improveButton.click();
-
-  // The improvement pane appears with "Suggested improvement" header
-  const pane = page.getByText('Suggested improvement').first();
-  await expect(pane).toBeVisible();
-
-  const takeButtons = page.getByRole('button', { name: /^Take:/ });
-  await expect(takeButtons).toHaveCount(2);
-
-  // Type while the improve answer is in flight: the typed letter must not be
-  // lost when the offer arrives and a change is taken.
-  await editor.type('z');
-  await expect(editor).toContainText('z');
-
-  await takeButtons.first().click();
-  await expect(editor).toContainText('word');
-  await expect(editor).not.toContainText('wrd');
-  await expect(editor).toContainText('z');
-
-  // The undo notice should appear
-  const notice = page.getByText('Your text was improved.');
-  await expect(notice).toBeVisible();
-
-  // Click undo
-  const undoButton = page.getByRole('button', { name: 'Undo improvement' });
-  await undoButton.click();
-  await expect(editor).toContainText('wrd');
-
-  // Check for layout issues at small sizes
+  expect(asked[0]).toBe('This is a test note wich links to Example and is short.');
+  await snap(page, info, 'improve-offer');
   await expectNoHorizontalOverflow(page);
+  await expectTapTargets(pane);
 
-  // Take screenshot
-  await snap(page, info, `improve-${page.viewportSize()?.width}`);
-}
+  await pane.getByRole('button', { name: 'Take: which nicely' }).click();
+  await expect(editor.locator('p').first()).toHaveText('This is a test note which nicely links to Example and is short.');
+  await pane.getByRole('button', { name: 'Use this' }).click();
+  await expect(editor.locator('p').first()).toHaveText('This is a test note which nicely links to Example and is very short indeed.');
+  await expect(editor.locator('strong, b')).toHaveText('test note');
+  await expect(editor.locator('a')).toHaveText('Example');
+  await expect(editor.locator('li')).toHaveText(['first thing', 'secnd thing']);
+  await snap(page, info, 'improve-done');
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click();
+  await expect(editor.locator('p').first()).toHaveText('This is a test note wich links to Example and is short.');
+  await expect(editor.locator('strong, b')).toHaveText('test note');
+});
+
+test('never overwrites what was typed while the answer was on its way', async ({ page }) => {
+  const { editor } = await openRichNote(page, NOTE);
+  let answer = () => {};
+  await answerWith(page, { secnd: 'second' }, [], new Promise<void>((done) => { answer = done; }));
+  await editor.getByText('secnd thing').click();
+  await improve(page).click();
+  await expect(page.getByRole('button', { name: 'Improving...' })).toBeDisabled();
+  await editor.getByText('secnd thing').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' for me');
+  answer();
+  await page.getByRole('button', { name: 'Use this' }).click();
+  await expect(page.getByRole('alert')).toContainText('The text was changed while improving');
+  await page.getByRole('button', { name: 'Keep mine' }).click();
+  await expect(editor.locator('li').nth(1)).toHaveText('secnd thing for me');
+});
+
+test('improves everything that is marked, and says what it left alone', async ({ page }) => {
+  const { editor } = await openRichNote(page, NOTE);
+  const kept = '1 paragraph kept its original words because the improvement changed a name, number, date or link.';
+  const asked = await answerWith(page, { wich: 'which', secnd: 'second' }, [kept]);
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await improve(page).click();
+  await expect(page.getByText(kept)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use this' })).toBeInViewport({ ratio: 1 });
+  expect(asked[0]).toContain('secnd thing');
+  await page.getByRole('button', { name: 'Use this' }).click();
+  await expect(editor.locator('li')).toHaveText(['first thing', 'second thing']);
+  await expect(editor.locator('p').first()).toContainText('test note which links to Example');
+});

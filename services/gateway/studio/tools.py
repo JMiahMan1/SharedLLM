@@ -31,6 +31,11 @@ TOOL_ACTIONS: dict[str, str] = {
     "StudioImageRequest": "image",
     "StudioNarrationRequest": "narration",
     "StudioMusicRequest": "music",
+    "StudioSongRequest": "song",
+    "StudioSongChangeRequest": "song_change",
+    "StudioSongMixRequest": "song_mix",
+    "StudioSongsRequest": "songs",
+    "StudioSongForgetRequest": "song_forget",
     "StudioAnimationRequest": "animation",
     "StudioDeckRequest": "deck",
     "StudioGameRequest": "game",
@@ -50,6 +55,11 @@ TOOL_PATHS: dict[str, str] = {
     "StudioImageRequest": "/api/studio/assets/image",
     "StudioNarrationRequest": "/api/studio/assets/narration",
     "StudioMusicRequest": "/api/studio/assets/music",
+    "StudioSongRequest": "/api/studio/music/song",
+    "StudioSongChangeRequest": "/api/studio/music/change",
+    "StudioSongMixRequest": "/api/studio/music/mix",
+    "StudioSongsRequest": "/api/studio/music/list",
+    "StudioSongForgetRequest": "/api/studio/music/forget",
     "StudioAnimationRequest": "/api/studio/assets/animation",
     "StudioDeckRequest": "/api/studio/deck",
     "StudioGameRequest": "/api/studio/game",
@@ -93,6 +103,8 @@ async def call(
     fields = {k: v for k, v in (payload or {}).items() if k not in {"user_context", "user"}}
     if workspace_id:
         fields["workspace_id"] = workspace_id
+    if "wait" in action.body.model_fields:
+        fields["wait"] = True  # the model goes on with the finished song, it does not come back for it
     try:
         body = action.body.model_validate(fields)
     except ValidationError as exc:

@@ -16,6 +16,7 @@ from pydantic import AliasChoices, BaseModel, Field
 
 from services.gateway import workspace_api as ws
 from services.gateway.studio import media, runtime, stl, works
+from services.gateway.studio import music as music_mod
 from services.gateway.studio import profiles as profiles_mod
 
 
@@ -69,6 +70,68 @@ class MusicBody(WorkspaceBody):
     prompt: Prompt
     name: str | None = None
     seconds: int = Field(default=20, ge=1, le=300)
+
+
+Track = Literal["vocals", "backing_vocals", "drums", "bass", "guitar", "keyboard", "percussion", "strings", "synth",
+                "fx", "brass", "woodwinds", "instruments"]
+#: What a song can be taken apart into; "instruments" is everything but the voice.
+PARTS = ("vocals", "instruments", "drums", "bass", "guitar", "keyboard")
+Seed = Annotated[int | None, Field(default=None, ge=0, le=2**31 - 1, description="The same seed and words give the same song")]
+
+
+class SongBody(WorkspaceBody):
+    prompt: Prompt
+    lyrics: str = Field(default="", max_length=6000,
+                        description="Words to sing with [Verse]/[Chorus] lines; 'auto' writes them; empty is instrumental")
+    seconds: int = Field(default=180, ge=10, le=240)
+    name: str = "song"
+    key: str | None = Field(default=None, max_length=20, description="C major")
+    bpm: int | None = Field(default=None, ge=40, le=220)
+    seed: Seed
+    wait: bool = Field(default=False, description="Answer when the song is saved instead of at once")
+
+
+class SongChangeBody(WorkspaceBody):
+    path: str = Field(..., description="Workspace-relative song (.wav, .mp3)")
+    change: Literal["style", "section", "longer", "add", "separate", "accompany"]
+    prompt: str = Field(default="", description="How it should sound")
+    lyrics: str = Field(default="", max_length=6000, description="The words of the whole song, with the new ones in place")
+    track: Track | None = Field(default=None, description="For add, separate and accompany")
+    from_s: float | None = Field(default=None, ge=0, description="For section")
+    to_s: float | None = Field(default=None, ge=0, description="For section")
+    seconds: float | None = Field(default=None, ge=1, le=240, description="For longer")
+    at: Literal["start", "end"] = Field(default="end", description="For longer")
+    closeness: float | None = Field(default=None, ge=0, le=1, description="For style: how near it stays to the song")
+    name: str | None = None
+    seed: Seed
+    wait: bool = Field(default=False, description="Answer when the song is saved instead of at once")
+
+
+class MixTrack(BaseModel):
+    path: str = Field(..., description="Workspace-relative sound file")
+    start_s: float = Field(default=0, ge=0, le=7200, description="Where it begins in the mix")
+    from_s: float = Field(default=0, ge=0, le=7200, description="Cut: use it from here")
+    to_s: float | None = Field(default=None, gt=0, le=7200, description="Cut: up to here")
+    gain_db: float = Field(default=0, ge=-60, le=24)
+    pan: float = Field(default=0, ge=-1, le=1, description="-1 left, 1 right")
+    fade_in_s: float = Field(default=0, ge=0, le=60)
+    fade_out_s: float = Field(default=0, ge=0, le=60)
+    tempo: float = Field(default=1, ge=0.5, le=2)
+    semitones: float = Field(default=0, ge=-12, le=12, description="Higher or lower, at the same tempo")
+    bass_db: float = Field(default=0, ge=-24, le=24)
+    treble_db: float = Field(default=0, ge=-24, le=24)
+    room: float = Field(default=0, ge=0, le=1, description="A little room around it")
+
+
+class SongMixBody(WorkspaceBody):
+    tracks: list[MixTrack] = Field(..., min_length=1, max_length=40)
+    name: str = "mix"
+    format: Literal["wav", "flac", "mp3"] = "wav"
+    lufs: float | None = Field(default=None, ge=-40, le=-6, description="Loudness; -14 is what music services play at")
+
+
+class SongForgetBody(WorkspaceBody):
+    job_id: str = Field(..., pattern=r"^[0-9a-zA-Z]{6,40}$")
 
 
 class AnimationBody(WorkspaceBody):
@@ -169,6 +232,48 @@ async def music(body: MusicBody, user: str) -> dict[str, Any]:
     return asset.to_dict()
 
 
+async def song(body: SongBody, user: str) -> dict[str, Any]:
+    request = {"prompt": body.prompt.strip(), "duration_s": body.seconds, "lyrics": body.lyrics.strip() or None,
+               "key": body.key or None, "bpm": body.bpm, "seed": body.seed}
+    if not request["prompt"]:
+        raise StudioActionError(400, "Describe how the song should sound")
+    return await music_mod.order(
+        body.workspace_id, {k: v for k, v in request.items() if v is not None}, name=body.name, user=user, wait=body.wait
+    )
+
+
+async def song_change(body: SongChangeBody, user: str) -> dict[str, Any]:
+    used = {"section": ("from_s", "to_s"), "longer": ("seconds", "at"), "style": ("closeness",),
+            "add": ("track",), "separate": ("track",), "accompany": ("track",)}[body.change]
+    request = {"change": body.change, "prompt": body.prompt.strip() or None, "lyrics": body.lyrics.strip() or None,
+               "seed": body.seed, **{name: getattr(body, name) for name in used}}
+    if body.change == "separate" and body.track not in PARTS:
+        raise StudioActionError(400, f"Say what to take out: {', '.join(PARTS)}")
+    if body.change in ("add", "accompany") and body.track in (None, "instruments"):
+        raise StudioActionError(400, "Say what to add, for example strings")
+    stem = body.path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    name = body.name or f"{stem}-{body.track if 'track' in used and body.track else body.change}"
+    return await music_mod.order(
+        body.workspace_id, {k: v for k, v in request.items() if v is not None}, name=name, user=user,
+        source=body.path, wait=body.wait,
+    )
+
+
+async def song_mix(body: SongMixBody, user: str) -> dict[str, Any]:
+    tracks = [track.model_dump(exclude_none=True, exclude_defaults=True) for track in body.tracks]
+    return await music_mod.mix(
+        body.workspace_id, tracks, name=body.name, kind=body.format, lufs=body.lufs, user=user
+    )
+
+
+async def songs(body: WorkspaceBody, user: str) -> dict[str, Any]:
+    return await music_mod.songs(body.workspace_id, user)
+
+
+async def song_forget(body: SongForgetBody, user: str) -> dict[str, Any]:
+    return await music_mod.forget(body.workspace_id, body.job_id, user)
+
+
 async def animation(body: AnimationBody, user: str) -> dict[str, Any]:
     asset = await media.animate(body.workspace_id, body.images, name=body.name, kind=body.kind, user=user)
     return asset.to_dict()
@@ -260,6 +365,25 @@ ACTIONS: dict[str, Action] = {
         Action("music", MusicBody, music,
                "Compose music from a description into assets/<name>.wav and record it in the manifest.",
                "payload fields: prompt (style, instruments, mood), name, seconds."),
+        Action("song", SongBody, song,
+               "Write and sing a whole song (up to 4 minutes) into assets/<name>.wav; takes a few minutes.",
+               "payload fields: prompt (style, voice, instruments, harmonies), lyrics ([Verse]/[Chorus] lines), seconds,"
+               " name, key, bpm, seed."),
+        Action("song_change", SongChangeBody, song_change,
+               "Change a song of the workspace into a new file: style, one section, longer, add or separate an"
+               " instrument or the voices, or a band around one voice.",
+               "payload fields: path, change (style|section|longer|add|separate|accompany), prompt, lyrics, track, from_s,"
+               " to_s, seconds, at, closeness, name, seed."),
+        Action("song_mix", SongMixBody, song_mix,
+               "Mix, cut, fade, join, retune or convert sounds of the workspace into one file (wav, flac, mp3).",
+               "payload fields: tracks ([{path, start_s, from_s, to_s, gain_db, pan, fade_in_s, fade_out_s, tempo,"
+               " semitones, bass_db, treble_db, room}]), name, format, lufs."),
+        Action("songs", WorkspaceBody, songs,
+               "List the songs and sounds of the workspace with their words and settings, and those still being made.",
+               "payload fields: none beyond workspace_id."),
+        Action("song_forget", SongForgetBody, song_forget,
+               "Take back a song that still waits in the queue, or put away one that failed.",
+               "payload fields: job_id."),
         Action("animation", AnimationBody, animation,
                "Bring one or more workspace pictures into motion as assets/<name>.webp.",
                "payload fields: images ([assets/path]), name, kind (ken_burns|parallax|crossfade)."),
@@ -295,7 +419,8 @@ def error_for(exc: Exception) -> StudioActionError | None:
     if isinstance(exc, runtime.StudioError):
         return StudioActionError(400, str(exc))
     if isinstance(exc, media.MediaError):
-        return StudioActionError(502, str(exc))
+        # The host refusing the request itself is the person's to correct, or to try again later.
+        return StudioActionError(exc.status if exc.status in (400, 503) else 502, str(exc))
     if isinstance(exc, ws.WorkspaceConflict):
         return StudioActionError(409, str(exc))
     if isinstance(exc, ws.WorkspaceFileNotFound):

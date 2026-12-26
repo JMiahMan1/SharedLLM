@@ -4,11 +4,29 @@ import { FitAddon } from '@xterm/addon-fit';
 import { storageGetSync } from '../../../lib/storage';
 import { gatewaySocketUrl } from '../../../lib/serverUrl';
 import type { Workspace } from '../../../services/api';
+import { listenToPhoneKeyboard, writesWords } from '../../../lib/phoneKeyboard';
 import '@xterm/xterm/css/xterm.css';
 
 interface TerminalPaneProps {
   workspace: Workspace;
 }
+
+/** Keys a phone's keyboard does not have. `app` is what a full-screen program (vim, less) wants instead. */
+const EXTRA_KEYS: { label: string; name: string; keys: string; app?: string }[] = [
+  { label: 'Esc', name: 'Escape', keys: '\x1b' },
+  { label: 'Tab', name: 'Tab', keys: '\t' },
+  { label: '\u2191', name: 'Up', keys: '\x1b[A', app: '\x1bOA' },
+  { label: '\u2193', name: 'Down', keys: '\x1b[B', app: '\x1bOB' },
+  { label: '\u2190', name: 'Left', keys: '\x1b[D', app: '\x1bOD' },
+  { label: '\u2192', name: 'Right', keys: '\x1b[C', app: '\x1bOC' },
+  { label: '/', name: 'Slash', keys: '/' },
+  { label: '-', name: 'Dash', keys: '-' },
+  { label: '|', name: 'Pipe', keys: '|' },
+  { label: '~', name: 'Tilde', keys: '~' },
+];
+
+/** What Ctrl makes of a letter: Ctrl and C is 3. */
+const withCtrl = (keys: string) => (/^[a-z@[\\\]^_]$/i.test(keys) ? String.fromCharCode(keys.toUpperCase().charCodeAt(0) & 31) : keys);
 
 interface ContextMenuState {
   visible: boolean;
@@ -36,11 +54,20 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
   });
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const menuLeaveRef = useRef(false);
+  const ctrlRef = useRef(false);
+  const [ctrl, setCtrl] = useState(false);
+  /** Counts up to open a new session after one has ended. */
+  const [session, setSession] = useState(0);
+  const [ended, setEnded] = useState(false);
+  const holdCtrl = useCallback((on: boolean) => {
+    ctrlRef.current = on;
+    setCtrl(on);
+  }, []);
 
   // Close menu when clicking outside
   useEffect(() => {
-    const handleClick = () => {
-      if (menuRef.current && !menuRef.current.contains(document.activeElement)) {
+    const handleClick = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setMenuPos(prev => ({ ...prev, visible: false }));
       }
     };
@@ -74,7 +101,7 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
     const items: MenuItem[] = [
       {
         label: 'Copy',
-        shortcut: 'Ctrl+C',
+        shortcut: 'Ctrl+Shift+C',
         action: () => {
           const sel = term?.getSelection();
           if (sel) {
@@ -90,7 +117,8 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
         action: async () => {
           try {
             const text = await navigator.clipboard.readText();
-            ws?.send(text);
+            term?.paste(text);
+            term?.focus();
           } catch {
             term?.writeln('\r\n\x1b[33mPaste failed: clipboard access denied\x1b[0m');
           }
@@ -144,6 +172,16 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
       }
     };
 
+    term.attachCustomKeyEventHandler((event) => {
+      const copy = event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'c' && term.hasSelection();
+      if (copy && event.type === 'keydown') {
+        event.preventDefault();
+        void navigator.clipboard?.writeText(term.getSelection());
+      }
+      return !copy;
+    });
+    const stopListening = writesWords() ? listenToPhoneKeyboard(ref.current, (keys) => term.input(keys)) : () => undefined;
+
     // Attach context menu handler to terminal element
     term.element!.addEventListener('contextmenu', handleContextMenu);
 
@@ -180,6 +218,7 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
     } catch (err) {
       term.writeln(`\x1b[31m${err instanceof Error ? err.message : 'No server is configured.'}\x1b[0m`);
       return () => {
+        stopListening();
         term.element?.removeEventListener('contextmenu', handleContextMenu);
         term.dispose();
       };
@@ -191,6 +230,7 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
     wsRef.current = ws;
 
     ws.onopen = () => {
+      setEnded(false);
       term.writeln('\x1b[32mInteractive terminal session established.\x1b[0m\r\n');
       fitTerminal();
       focusTerminal();
@@ -217,6 +257,7 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
     };
 
     ws.onclose = (event) => {
+      setEnded(true);
       term.writeln(`\r\n\x1b[31mTerminal session closed (code: ${event.code}, reason: ${event.reason || 'none'}).\x1b[0m`);
     };
 
@@ -228,13 +269,14 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
 
     term.onData((data) => {
       if (ws.readyState === WebSocket.OPEN) {
-        ws.send(data);
+        ws.send(ctrlRef.current ? withCtrl(data) : data);
+        if (ctrlRef.current) holdCtrl(false);
         return;
       }
       if (!warnedAboutClosedSocket) {
         warnedAboutClosedSocket = true;
         term.writeln(
-          '\r\n\x1b[33mNot connected to the workspace shell, so this keystroke was not sent. Reopen the terminal to reconnect.\x1b[0m'
+          '\r\n\x1b[33mNot connected to the workspace shell, so this keystroke was not sent. Press Reconnect for a new one.\x1b[0m'
         );
       }
     });
@@ -246,6 +288,7 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
     if (ref.current) ro.observe(ref.current);
 
     return () => {
+      stopListening();
       term.element!.removeEventListener('contextmenu', handleContextMenu);
       window.removeEventListener('resize', onResize);
       ro.disconnect();
@@ -257,7 +300,7 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
       }
       term.dispose();
     };
-  }, [workspace.id, handleContextMenu]);
+  }, [workspace.id, handleContextMenu, holdCtrl, session]);
 
   // Clicking anywhere in the pane puts the caret back in the terminal. xterm
   // only focuses when its own screen is clicked, so a click on the panel's
@@ -272,11 +315,44 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
   }, []);
 
   return (
-    <div 
-      className="h-full w-full bg-[#0b0f1a] p-1" 
-      ref={ref}
-      onMouseDown={focusOnMouseDown}
-    >
+    <div className="flex h-full w-full flex-col bg-[#0b0f1a]">
+      <div className="min-h-0 flex-1 p-1" ref={ref} onMouseDown={focusOnMouseDown} />
+      {ended && (
+        <button
+          type="button"
+          onClick={() => {
+            setEnded(false);
+            setSession((count) => count + 1);
+          }}
+          className="m-2 min-h-11 shrink-0 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-500"
+        >
+          Reconnect
+        </button>
+      )}
+      <div
+        role="toolbar"
+        aria-label="More keys"
+        className="hidden shrink-0 gap-1 overflow-x-auto border-t border-white/10 p-1 pointer-coarse:flex"
+        // The keyboard stays open while these are pressed.
+        onPointerDown={(event) => event.preventDefault()}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        <button type="button" aria-pressed={ctrl} onClick={() => holdCtrl(!ctrl)} className={`h-11 min-w-12 shrink-0 rounded-lg px-3 font-mono text-sm ${ctrl ? 'bg-indigo-600 text-white' : 'bg-white/5 text-slate-200'}`}>Ctrl</button>
+        {EXTRA_KEYS.map((key) => (
+          <button
+            key={key.name}
+            type="button"
+            aria-label={key.name}
+            onClick={() => {
+              const term = termRef.current;
+              term?.input(key.app && term.modes.applicationCursorKeysMode ? key.app : key.keys);
+            }}
+            className="h-11 min-w-11 shrink-0 rounded-lg bg-white/5 px-3 font-mono text-sm text-slate-200 active:bg-white/20"
+          >
+            {key.label}
+          </button>
+        ))}
+      </div>
       {/* Context Menu Overlay */}
       {menuPos.visible && (
         <div

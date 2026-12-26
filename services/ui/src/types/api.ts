@@ -1934,6 +1934,45 @@ export interface ArcadeScoreboardResponse {
 
 export type ArcadeSort = 'benchmark' | 'family' | 'plays' | 'title';
 
+/** A person the arcade keeps family-game scores under (family or a named guest). */
+export interface ArcadeFamilyPerson {
+  id: number;
+  name: string;
+  kind: 'guest' | 'family';
+  last_played: number | null;
+  games: number;
+  wins: number;
+  by_game: Record<string, { games: number; wins: number; best: number | null }>;
+}
+
+/** One player's line in a finished family match. */
+export interface ArcadeFamilyMatchPlayer {
+  name: string;
+  /** Checkers has no points. */
+  score: number | null;
+  won: boolean;
+  computer: boolean;
+  place: number;
+  person: number | null;
+}
+
+/** One finished family match: the game, when it ended, and how each player did. */
+export interface ArcadeFamilyMatch {
+  game: string;
+  ended_at: number;
+  players: ArcadeFamilyMatchPlayer[];
+}
+
+export interface ArcadeFamilyScoresResponse {
+  success: boolean;
+  arcade_available: boolean;
+  /** May rename and join people. */
+  is_admin: boolean;
+  results: ArcadeFamilyMatch[];
+  people: ArcadeFamilyPerson[];
+  error?: string;
+}
+
 /** Which arcade board: the benchmark shelf or the Family Games collection. */
 export type ArcadeCollection = 'arcade' | 'family';
 
@@ -2775,8 +2814,9 @@ export interface WorkspaceFileEntry {
   path: string;
   name: string;
   is_dir: boolean;
-  size?: number;
-  mtime?: string;
+  size?: number | null;
+  /** Seconds since 1970, as the server counts them. */
+  mtime?: number | null;
   content?: string;
 }
 

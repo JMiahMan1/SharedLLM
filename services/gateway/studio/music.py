@@ -1,0 +1,240 @@
+"""The workspace as a music studio: write songs, change them, mix them.
+
+A song takes minutes, longer than a browser or a tunnel keeps a request open.
+So the model host gets an order, the order is written down in the workspace
+(``assets/music-jobs.json``), and the finished song lands under ``assets/`` with
+everything it was made from. Whoever looks next (a task here, the open page, the
+model asking) brings it in: closing the page or restarting this service does
+not lose a song.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+import time
+from collections.abc import Callable
+from typing import Any
+
+from services.gateway import workspace_api as ws
+from services.gateway.studio import media
+
+log = logging.getLogger("gateway.studio.music")
+
+JOBS_PATH = f"{media.ASSETS_DIR}/music-jobs.json"
+ORDERS = "/api/audio/music/jobs"
+LOOK_EVERY_S = 4.0
+#: The queue is shared with everybody's songs and pictures, so waiting is normal.
+WAIT_S = 45 * 60.0
+ORDER_TIMEOUT_S = 90.0
+MIX_TIMEOUT_S = 900.0
+#: A failed or lost order stays listed this long, so that the person sees why.
+FAILED_KEPT_S = 24 * 3600.0
+SOUNDS = (".wav", ".flac", ".mp3", ".m4a", ".ogg")
+
+_locks: dict[str, asyncio.Lock] = {}
+_followers: set[asyncio.Task] = set()
+
+
+def _lock(workspace_id: str) -> asyncio.Lock:
+    return _locks.setdefault(workspace_id, asyncio.Lock())
+
+
+async def _change_jobs(
+    workspace_id: str, user: str, change: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
+) -> list[dict[str, Any]]:
+    """Read the list of orders, change it, write it back unless someone else wrote in between."""
+    for _attempt in range(media.MANIFEST_WRITE_ATTEMPTS):
+        try:
+            raw = await ws.read_text_exact(workspace_id, JOBS_PATH, user=user, max_bytes=media.MANIFEST_MAX_BYTES)
+            sha = ws.sha256(raw)
+        except ws.WorkspaceFileNotFound:
+            raw, sha = "", ws.CREATE_ONLY
+        try:
+            jobs = json.loads(raw)["jobs"] if raw else []
+        except (ValueError, KeyError, TypeError) as exc:
+            raise media.MediaError(f"{JOBS_PATH} cannot be read: {exc}") from exc
+        changed = change([dict(job) for job in jobs])
+        if changed == jobs:
+            return changed
+        try:
+            await ws.write_file(workspace_id, JOBS_PATH, json.dumps({"jobs": changed}, indent=2, ensure_ascii=False),
+                                user=user, expected_sha256=sha)
+            return changed
+        except ws.WorkspaceConflict:
+            continue
+    raise media.MediaError(f"{JOBS_PATH} kept changing; try again")
+
+
+async def _host(method: str, endpoint: str, payload: dict[str, Any], timeout: float) -> tuple[int, dict[str, Any]]:
+    return await ws.request(endpoint, payload, timeout, method=method, base_url=media._studio_url(), internal=False)
+
+
+async def _store(workspace_id: str, asset: media.Asset, data: bytes, user: str) -> media.Asset:
+    """Write the sound under a name nothing has yet: a new take never replaces the one somebody liked."""
+    first, dot, suffix = asset.path.rpartition(".")
+    for number in range(1, 500):
+        asset.path = f"{first}{f'-{number}' if number > 1 else ''}{dot}{suffix}"
+        try:
+            await ws.write_bytes(workspace_id, asset.path, data, user=user, expected_sha256=ws.CREATE_ONLY)
+        except ws.WorkspaceConflict:
+            continue
+        asset.bytes = len(data)
+        asset.made_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        await media._record(workspace_id, asset, user)
+        return asset
+    raise media.MediaError(f"there are too many songs called {first}; choose another name")
+
+
+async def order(
+    workspace_id: str, request: dict[str, Any], *, name: str, user: str, source: str = "", wait: bool = False
+) -> dict[str, Any]:
+    """Order a song or a change of one; answers with the order, or with the finished song when ``wait``."""
+    payload = dict(request)
+    if source:
+        payload["source_b64"] = base64.b64encode(await ws.read_bytes(workspace_id, source, user=user)).decode("ascii")
+    status, body = await _host("POST", ORDERS, payload, ORDER_TIMEOUT_S)
+    if not 200 <= status < 300 or not body.get("id"):
+        raise media.MediaError(str(body.get("error") or f"the music studio answered HTTP {status}")[:300], status=status)
+    path = media.asset_path(name, suffix=".wav")
+    made = {"id": str(body["id"]), "status": "queued", "path": path, "request": request, "source": source,
+            "ordered_at": time.time()}
+    async with _lock(workspace_id):
+        await _change_jobs(workspace_id, user, lambda jobs: [*jobs, made])
+    task = asyncio.create_task(_follow(workspace_id, made["id"], user))
+    _followers.add(task)
+    task.add_done_callback(_followers.discard)
+    if not wait:
+        return {"ok": True, "job": made, "message": f"The song is being made; it will be saved as {path}."}
+    done = await asyncio.shield(task)
+    if done is None or done.get("status") != "done":
+        raise media.MediaError(str((done or {}).get("error") or "the song was not finished in time"))
+    return {"ok": True, **done["asset"]}
+
+
+async def _follow(workspace_id: str, job_id: str, user: str) -> dict[str, Any] | None:
+    """Look after one order until it is in the workspace."""
+    until = time.monotonic() + WAIT_S
+    while time.monotonic() < until:
+        await asyncio.sleep(LOOK_EVERY_S)
+        try:
+            job = await bring_in(workspace_id, job_id, user)
+        except (media.MediaError, ws.WorkspaceError, OSError) as exc:
+            log.warning("a song could not be looked after just now: %s", exc)
+            continue
+        if job is None or job["status"] in ("done", "error"):
+            return job
+    return None
+
+
+async def bring_in(workspace_id: str, job_id: str, user: str) -> dict[str, Any] | None:
+    """Where one order is. A finished song is saved first; ``None`` when there is no such order (any more)."""
+    async with _lock(workspace_id):
+        jobs = await _change_jobs(workspace_id, user, lambda jobs: jobs)
+        job = next((one for one in jobs if one.get("id") == job_id), None)
+        if job is None or job["status"] == "error":
+            return job or _finished.get(job_id)
+        status, body = await _host("GET", f"{ORDERS}/{job_id}", {}, ORDER_TIMEOUT_S)
+        if status == 404:
+            body = {"status": "error", "error": "the music studio was restarted and forgot this song; order it again"}
+        elif not 200 <= status < 300:
+            raise media.MediaError(f"the music studio answered HTTP {status}")
+        if body.get("audio_b64"):
+            asset = await _save(workspace_id, job, body, user)
+            await _change_jobs(workspace_id, user, lambda jobs: [one for one in jobs if one.get("id") != job_id])
+            _finished[job_id] = {**job, "status": "done", "asset": asset.to_dict()}
+            while len(_finished) > 200:
+                _finished.pop(next(iter(_finished)))
+            return _finished[job_id]
+        state = "error" if body.get("status") in ("error", "cancelled") else str(body.get("status") or "queued")
+        news = {"status": state, "position": body.get("position"),
+                "section": (body.get("progress") or {}).get("section")}
+        if state == "error":
+            news["error"] = str(body.get("error") or "the song was cancelled")[:300]
+            await _change_jobs(workspace_id, user,
+                               lambda jobs: [{**one, **news} if one.get("id") == job_id else one for one in jobs])
+        return {**job, **news}
+
+
+#: Orders that ended, for whoever still asks after them.
+_finished: dict[str, dict[str, Any]] = {}
+
+
+async def _save(workspace_id: str, job: dict[str, Any], body: dict[str, Any], user: str) -> media.Asset:
+    meta = body.get("meta") if isinstance(body.get("meta"), dict) else {}
+    request = job["request"]
+    details = {name: meta.get(name) for name in ("duration_s", "bpm", "key", "seed", "lyrics", "track") if meta.get(name)}
+    details.update({name: value for name, value in request.items() if value is not None and name != "duration_s"})
+    if meta.get("seed") is not None:
+        details["seed"] = meta["seed"]
+    if job.get("source"):
+        details["source"] = job["source"]
+    asset = media.Asset(kind="audio", path=job["path"], prompt=str(request.get("prompt") or ""),
+                        model=str(meta.get("model") or ""), details=details)
+    return await _store(workspace_id, asset, media._decoded(body["audio_b64"], "music"), user)
+
+
+async def songs(workspace_id: str, user: str) -> dict[str, Any]:
+    """Every sound of this workspace, newest first, and the songs that are still being made."""
+    now = time.time()
+    async with _lock(workspace_id):
+        jobs = await _change_jobs(workspace_id, user, lambda jobs: [
+            job for job in jobs
+            if job.get("status") != "error" or now - float(job.get("ordered_at") or 0) < FAILED_KEPT_S])
+    seen = await asyncio.gather(*(bring_in(workspace_id, str(job["id"]), user) for job in jobs), return_exceptions=True)
+    making = []
+    for job, state in zip(jobs, seen, strict=True):
+        if isinstance(state, (media.MediaError, ws.WorkspaceError, OSError)):
+            making.append({**job, "note": "the music studio does not answer right now"})
+        elif isinstance(state, BaseException):
+            raise state
+        elif state is not None and state["status"] != "done":
+            making.append(state)
+    known = await media.manifest(workspace_id, user=user)
+    told = {str(item.get("path")): item for item in known["assets"] if isinstance(item, dict)}
+    files = await ws.list_files(workspace_id, user=user, recursive=True, max_depth=4, max_entries=2000)
+    # The files are what counts: one that was added by hand is a sound too, one that was deleted is gone.
+    sounds = [
+        told.get(str(entry.get("path"))) or {"kind": "audio", "path": str(entry.get("path")), "bytes": entry.get("size") or 0}
+        for entry in files if str(entry.get("path")).lower().endswith(SOUNDS)]
+    sounds.sort(key=lambda item: str(item.get("made_at") or ""), reverse=True)
+    return {"songs": sounds, "making": making}
+
+
+async def forget(workspace_id: str, job_id: str, user: str) -> dict[str, Any]:
+    """Take back an order that still waits, or put away one that failed."""
+    async with _lock(workspace_id):
+        jobs = await _change_jobs(workspace_id, user, lambda jobs: jobs)
+        job = next((one for one in jobs if one.get("id") == job_id), None)
+        if job is None:
+            raise ws.WorkspaceFileNotFound("no such song is being made", 404)
+        if job["status"] != "error":
+            status, body = await _host("DELETE", f"{ORDERS}/{job_id}", {}, ORDER_TIMEOUT_S)
+            if status not in (200, 404):
+                raise ws.WorkspaceConflict(str(body.get("error") or "the song is being made and cannot be stopped"), 409)
+        await _change_jobs(workspace_id, user, lambda jobs: [one for one in jobs if one.get("id") != job_id])
+    return {"ok": True}
+
+
+async def mix(
+    workspace_id: str, tracks: list[dict[str, Any]], *, name: str, kind: str, lufs: float | None, user: str
+) -> dict[str, Any]:
+    """Several sounds of the workspace become one file."""
+    sounds: dict[str, str] = {}
+    for path in dict.fromkeys(str(track["path"]) for track in tracks):
+        sounds[path] = base64.b64encode(await ws.read_bytes(workspace_id, path, user=user)).decode("ascii")
+    order_ = {"format": kind, "tracks": [
+        {**{key: value for key, value in track.items() if key != "path"}, "audio_b64": sounds[track["path"]]}
+        for track in tracks]}
+    if lufs is not None:
+        order_["lufs"] = lufs
+    status, body = await _host("POST", "/api/audio/music/mix", order_, MIX_TIMEOUT_S)
+    if not 200 <= status < 300:
+        raise media.MediaError(str(body.get("error") or f"the music studio answered HTTP {status}")[:300], status=status)
+    meta = body.get("meta") if isinstance(body.get("meta"), dict) else {}
+    async with _lock(workspace_id):
+        asset = media.Asset(kind="audio", path=media.asset_path(name, suffix=f".{kind}"), prompt=f"mix of {', '.join(sounds)}", model="mixing desk",
+                            details={"duration_s": meta.get("duration_s"), "lufs": meta.get("lufs"), "mix": tracks})
+        await _store(workspace_id, asset, media._decoded(body.get("audio_b64"), "mix"), user)
+    return {"ok": True, **asset.to_dict()}

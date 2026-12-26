@@ -76,8 +76,7 @@ def test_documents_improve_requires_auth(monkeypatch):
         return None
 
     monkeypatch.setattr(gateway_main, "_resolve_strict_identity", nobody)
-    with TestClient(gateway_main.app) as anon:
-        resp = anon.post("/api/documents/improve", json={"text": "Please meet at noon."})
+    resp = TestClient(gateway_main.app).post("/api/documents/improve", json={"text": "Please meet at noon."})
     assert resp.status_code == 401
 
 
@@ -91,11 +90,10 @@ def test_documents_improve_happy_path(client, monkeypatch):
     provider = _FakeProvider(text="Robin can come to the picnic on Saturday.")
     _patch_local(monkeypatch, provider)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post(
-            "/api/documents/improve",
-            json={"text": "Robin can come too the picnic on Saturday."},
-        )
+    resp = client.post(
+        "/api/documents/improve",
+        json={"text": "Robin can come too the picnic on Saturday."},
+    )
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["ok"] is True
@@ -111,8 +109,7 @@ def test_documents_improve_word_added_at_start(client, monkeypatch):
     provider = _FakeProvider(text="Please Hello world.")
     _patch_local(monkeypatch, provider)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/documents/improve", json={"text": "Hello world."})
+    resp = client.post("/api/documents/improve", json={"text": "Hello world."})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["improved"] == "Please Hello world."
@@ -130,8 +127,7 @@ def test_documents_improve_word_added_in_middle(client, monkeypatch):
     provider = _FakeProvider(text="Hello nice world.")
     _patch_local(monkeypatch, provider)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/documents/improve", json={"text": "Hello world."})
+    resp = client.post("/api/documents/improve", json={"text": "Hello world."})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["improved"] == "Hello nice world."
@@ -149,8 +145,7 @@ def test_documents_improve_word_added_at_end(client, monkeypatch):
     provider = _FakeProvider(text="Hello world. today")
     _patch_local(monkeypatch, provider)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/documents/improve", json={"text": "Hello world."})
+    resp = client.post("/api/documents/improve", json={"text": "Hello world."})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["improved"] == "Hello world. today"
@@ -168,8 +163,7 @@ def test_documents_improve_altered_number_refused(client, monkeypatch):
     provider = _FakeProvider(text="Please meet at 5 o'clock.")
     _patch_local(monkeypatch, provider)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/documents/improve", json={"text": "Please meet at 3 o'clock."})
+    resp = client.post("/api/documents/improve", json={"text": "Please meet at 3 o'clock."})
     assert resp.status_code == 422
 
 
@@ -178,8 +172,7 @@ def test_documents_improve_empty_text_refused(client, monkeypatch):
     provider = _FakeProvider(text="unused")
     _patch_local(monkeypatch, provider)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/documents/improve", json={"text": "   "})
+    resp = client.post("/api/documents/improve", json={"text": "   "})
     assert resp.status_code == 422
 
 
@@ -188,8 +181,7 @@ def test_documents_improve_cloud_model_refused(client, monkeypatch):
     monkeypatch.setattr(gateway_main, "get_llm_settings", _fake_settings)
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: False)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/documents/improve", json={"text": "Hello world."})
+    resp = client.post("/api/documents/improve", json={"text": "Hello world."})
     assert resp.status_code == 503
     assert "local model" in resp.json()["detail"].lower()
 
@@ -201,8 +193,7 @@ def test_documents_improve_model_busy_returns_503(client, monkeypatch):
     provider = _FakeProvider(exc=SlotBusyError("no slots available"))
     _patch_local(monkeypatch, provider)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/documents/improve", json={"text": "Hello world."})
+    resp = client.post("/api/documents/improve", json={"text": "Hello world."})
     assert resp.status_code == 503
     assert "try again" in resp.json()["detail"].lower()
 
@@ -220,12 +211,10 @@ def test_documents_improve_long_text_paragraph_by_paragraph(client, monkeypatch)
     provider = _FakeProvider(answer)
     _patch_local(monkeypatch, provider)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/documents/improve", json={"text": text})
+    resp = client.post("/api/documents/improve", json={"text": text})
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    # Two paragraphs per model call.
-    assert len(provider.calls) == 20
+    assert len(provider.calls) == 40, "every paragraph by itself"
     expected = "\n".join(p.replace("practice", "sample") for p in paragraphs)
     assert body["improved"] == expected
     assert body["notes"] == []
@@ -250,13 +239,12 @@ def test_documents_improve_long_text_keeps_bad_paragraph(client, monkeypatch):
     provider = _FakeProvider(answer)
     _patch_local(monkeypatch, provider)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/documents/improve", json={"text": text})
+    resp = client.post("/api/documents/improve", json={"text": text})
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert f"practice paragraph number 3" in body["improved"]
+    assert "practice paragraph number 3" in body["improved"]
     # One note for all kept paragraphs, not one per paragraph.
-    assert len(body["notes"]) == 1 and "kept" in body["notes"][0]
+    assert body["notes"] == [writing_help._keep_note(11)], "number 3 and 30 to 39"
 
 
 def test_documents_improve_long_text_busy_refuses(client, monkeypatch):
@@ -276,8 +264,7 @@ def test_documents_improve_long_text_busy_refuses(client, monkeypatch):
     provider = _BusyProvider(text="")
     _patch_local(monkeypatch, provider)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/documents/improve", json={"text": text})
+    resp = client.post("/api/documents/improve", json={"text": text})
     assert resp.status_code == 503
 
 
@@ -286,11 +273,10 @@ def test_documents_improve_single_huge_paragraph_refused(client, monkeypatch):
     provider = _FakeProvider(text="unused")
     _patch_local(monkeypatch, provider)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post(
-            "/api/documents/improve",
-            json={"text": "word " * 1200},  # 6000 chars, one paragraph
-        )
+    resp = client.post(
+        "/api/documents/improve",
+        json={"text": "word " * 1200},  # 6000 chars, one paragraph
+    )
     assert resp.status_code == 422
     assert provider.calls == []
 
@@ -302,11 +288,10 @@ def test_documents_improve_over_total_limit_refused(client, monkeypatch):
 
     paragraphs = _long_paragraphs(280)
     assert len("\n".join(paragraphs)) > writing_help.MAX_TOTAL
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post(
-            "/api/documents/improve",
-            json={"text": "\n".join(paragraphs)},
-        )
+    resp = client.post(
+        "/api/documents/improve",
+        json={"text": "\n".join(paragraphs)},
+    )
     assert resp.status_code == 422
     assert provider.calls == []
 
@@ -323,9 +308,8 @@ def test_mail_and_documents_answer_alike(client, monkeypatch):
         return improved
 
     _patch_local(monkeypatch, _FakeProvider(answer))
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        by_mail = c.post("/api/mail/improve", json={"text": original})
-        by_documents = c.post("/api/documents/improve", json={"text": original})
+    by_mail = client.post("/api/mail/improve", json={"text": original})
+    by_documents = client.post("/api/documents/improve", json={"text": original})
     assert by_mail.status_code == 200, by_mail.text
     assert by_documents.status_code == 200, by_documents.text
     assert by_mail.json() == by_documents.json()
@@ -338,3 +322,14 @@ def test_shared_module_rejects_missing_text():
     with pytest.raises(Exception) as raised:
         asyncio.run(writing_help.improve_text("   ", source="shared-llm/test"))
     assert "No text to improve" in str(raised.value)
+
+
+def test_documents_improve_keeps_every_line_where_it_is(client, monkeypatch):
+    """Blank lines, indents and the last line break stay, and blank lines are never sent to the model."""
+    provider = _FakeProvider(text=lambda messages: messages[-1]["content"].replace("teh", "the") + "\n")
+    _patch_local(monkeypatch, provider)
+    text = "Look at teh garden.\n\n  And at teh old fence.\n\n\nGood night.\n"
+    body = client.post("/api/documents/improve", json={"text": text}).json()
+    assert body["improved"] == text.replace("teh", "the")
+    assert [call["messages"][-1]["content"] for call in provider.calls] == ["Look at teh garden.", "And at teh old fence.", "Good night."]
+    assert [text[one["start"]:one["end"]] for one in body["marked"]] == ["teh", "teh"]
