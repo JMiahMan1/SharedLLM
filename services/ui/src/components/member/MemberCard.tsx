@@ -34,14 +34,14 @@ export default function MemberCard({ title, icon: Icon, tone = 'text-sky-300', t
       data-testid={testId}
       aria-label={title}
     >
-      <div className="flex items-center justify-between gap-2.5 border-b border-white/[0.06] pb-2.5">
-        <h3 className="flex min-w-0 items-center gap-2.5 text-sm font-semibold tracking-tight text-white">
+      <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 border-b border-white/[0.06] pb-2.5">
+        <h3 className="flex min-w-0 grow basis-[10em] items-center gap-2.5 text-sm font-semibold tracking-tight text-white">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
             <Icon size={16} className={`shrink-0 ${tone}`} />
           </span>
           <span className="break-words [overflow-wrap:anywhere]">{title}</span>
         </h3>
-        {aside && <div className="shrink-0 text-xs font-medium text-slate-300">{aside}</div>}
+        {aside && <div className="max-w-full text-xs font-medium text-slate-300">{aside}</div>}
       </div>
       {isLoading ? (
         <div className="h-24 skeleton rounded-xl" aria-hidden data-testid={`${testId}-loading`} />

@@ -131,7 +131,7 @@ export default function MeetupPanel({
   return (
     <section className="glass-panel rounded-2xl border border-white/5 p-4" data-testid="meetup-panel" aria-label="Meet in the middle">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="min-w-0 truncate text-sm font-semibold text-slate-200">Meet in the middle</h3>
+        <h3 className="min-w-0 [overflow-wrap:anywhere] text-sm font-semibold text-slate-200">Meet in the middle</h3>
         <button type="button" onClick={onClose} aria-label="Close" className="glass-button flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-slate-300">
           <X size={16} />
         </button>
@@ -141,7 +141,7 @@ export default function MeetupPanel({
         {chip(me, 'You')}
         {members.map((m) => chip(m.username, firstName(m.name)))}
       </div>
-      {atMax && <p className="mt-1 text-[11px] text-slate-500">Up to 6 people</p>}
+      {atMax && <p className="mt-1 text-xs text-slate-500">Up to 6 people</p>}
       {!ready && <p className="mt-2 text-sm text-slate-400" role="status">Pick at least 2 people</p>}
 
       <div role="radiogroup" aria-label="Travel by" className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-white/5 p-1">
@@ -212,7 +212,7 @@ export default function MeetupPanel({
           {query.data && (
             <>
               {query.data.skipped.map((s, i) => (
-                <p key={`${s.user_id}-${i}`} className="text-[11px] text-slate-500">
+                <p key={`${s.user_id}-${i}`} className="text-xs text-slate-500">
                   {s.reason === 'stale'
                     ? `${nameOf(s.user_id)}'s location is too old to use`
                     : `${nameOf(s.user_id)} is not sharing location with you`}
@@ -248,15 +248,15 @@ export default function MeetupPanel({
                             }`}
                           >
                             <span className="flex w-full items-center justify-between gap-2">
-                              <span className="min-w-0 truncate text-sm font-semibold text-slate-100">
+                              <span className="min-w-0 [overflow-wrap:anywhere] text-sm font-semibold text-slate-100">
                                 <span aria-hidden="true" className="mr-1.5 text-slate-500">{i + 1}.</span>
                                 {place.name}
                               </span>
-                              {i === 0 && <span className="shrink-0 rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300">Fairest</span>}
+                              {i === 0 && <span className="shrink-0 rounded-full bg-emerald-400/15 px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-emerald-300">Fairest</span>}
                             </span>
-                            {kindLine && <span className="text-[11px] text-slate-400">{kindLine}</span>}
+                            {kindLine && <span className="text-xs text-slate-400">{kindLine}</span>}
                             <span className="text-xs text-slate-300">Everyone there in about {formatRouteDuration(place.max_s)}</span>
-                            <span className="text-[11px] text-slate-500">
+                            <span className="text-xs text-slate-500">
                               {display.map((p) => `${nameOf(p)} ${formatRouteDuration(place.per_person[p] ?? 0)}`).join(', ')}
                             </span>
                           </button>
@@ -276,7 +276,7 @@ export default function MeetupPanel({
                     })}
                   </div>
                   {fuelPriceText(query.data.fuel_prices) && (
-                    <p data-testid="meetup-fuel-prices" className="mt-2 text-[11px] text-slate-400">
+                    <p data-testid="meetup-fuel-prices" className="mt-2 text-xs text-slate-400">
                       {fuelPriceText(query.data.fuel_prices)}
                     </p>
                   )}

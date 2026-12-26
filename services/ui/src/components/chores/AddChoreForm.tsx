@@ -84,7 +84,7 @@ export default function AddChoreForm({ person, personName, people, onAdded, auto
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder={person ? `New chore for ${personName || person}` : 'e.g. Feed the chickens'}
+        placeholder={'e.g. Feed the hens'}
         aria-label="Chore name"
         maxLength={120}
         autoFocus={autoFocus}

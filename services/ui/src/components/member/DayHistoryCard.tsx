@@ -81,7 +81,7 @@ function DayMap({ data }: { data: PersonDay }) {
       element.style.cssText =
         'display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:9999px;' +
         'box-sizing:border-box;background:#0891b2;border:2px solid #fff;color:#fff;' +
-        'font:700 11px/1 ui-sans-serif,system-ui,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.4);';
+        'font:700 12px/1 ui-sans-serif,system-ui,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.4);';
       element.title = stop.place || `Stop ${i + 1}`;
       element.setAttribute('role', 'img');
       element.setAttribute('aria-label', stop.place || `Stop ${i + 1}`);

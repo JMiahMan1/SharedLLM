@@ -270,7 +270,7 @@ function ChildStatusBanner({ child, status }: { child: FamilyRecord; status?: Sc
                   ? bonus.mutate(m)
                   : pause.mutate({ until: new Date(Date.now() + m * 60000).toISOString() })
               }
-              className="min-h-11 flex-1 rounded-xl border border-sky-400/30 bg-sky-400/10 px-3 text-xs font-semibold text-sky-100 hover:bg-sky-400/20 disabled:opacity-50 sm:flex-none"
+              className="min-h-11 flex-1 whitespace-nowrap rounded-xl border border-sky-400/30 bg-sky-400/10 px-3 text-xs font-semibold text-sky-100 hover:bg-sky-400/20 disabled:opacity-50 sm:flex-none"
             >
               {openAction === 'bonus' ? `+${minutesWord(m)}` : minutesWord(m)}
             </button>
@@ -478,7 +478,7 @@ function GuardianChildren() {
         data-stuck={stuck || undefined}
       >
         <div
-          className="grid grid-cols-5 gap-1 rounded-2xl border border-white/10 bg-slate-900/80 p-1 md:flex md:gap-1.5 md:p-1.5"
+          className="grid grid-cols-[repeat(5,auto)] gap-1 rounded-2xl border border-white/10 bg-slate-900/80 p-1 md:flex md:gap-1.5 md:p-1.5"
           role="tablist"
           aria-label={`Guardian areas for ${name}`}
           data-testid="guardian-domain-nav"
@@ -496,7 +496,7 @@ function GuardianChildren() {
                 aria-label={d.label}
                 title={d.description}
                 onClick={() => setDomain(d.id)}
-                className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 md:min-h-11 md:shrink-0 md:flex-row md:gap-2 md:px-3.5 md:text-xs ${
+                className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 md:min-h-11 md:shrink-0 md:flex-row md:gap-2 md:px-3.5 md:text-xs ${
                   active
                     ? 'border border-sky-400/40 bg-sky-400/15 text-white'
                     : 'border border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-200'
@@ -504,7 +504,7 @@ function GuardianChildren() {
                 data-testid={`guardian-area-${d.id}`}
               >
                 <Icon size={16} aria-hidden className={active ? 'text-sky-300' : 'text-slate-400'} />
-                <span className="max-w-full [overflow-wrap:anywhere] md:hidden">{d.short}</span>
+                <span className="whitespace-nowrap md:hidden">{d.short}</span>
                 <span className="hidden md:inline">{d.label}</span>
               </button>
             );

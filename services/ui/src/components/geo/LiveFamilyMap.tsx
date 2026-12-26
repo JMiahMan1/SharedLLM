@@ -1078,7 +1078,7 @@ export default function LiveFamilyMap({
       const element = document.createElement('div');
       element.dataset.testid = 'route-duration-label';
       element.textContent = formatRouteDuration(route.duration_s);
-      element.className = `pointer-events-none whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold shadow ${
+      element.className = `pointer-events-none whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold shadow ${
         index === selectedRoute ? 'bg-sky-400 text-slate-950' : 'bg-slate-900/90 text-slate-300'
       }`;
       const marker = new Marker({ element, anchor: 'center' });
@@ -1292,7 +1292,7 @@ export default function LiveFamilyMap({
         {gasChip && !followActive && (
           <div
             data-testid="gas-price-chip"
-            className="wander-map-gas-chip absolute bottom-12 left-2 z-10 max-w-[calc(100%-1rem)] rounded-full bg-slate-900/90 px-3 py-1 text-[11px] font-medium text-slate-100 shadow"
+            className="wander-map-gas-chip absolute bottom-12 left-2 z-10 max-w-[calc(100%-1rem)] rounded-full bg-slate-900/90 px-3 py-1 text-xs font-medium text-slate-100 shadow"
           >
             {gasChip}
           </div>
@@ -1304,8 +1304,8 @@ export default function LiveFamilyMap({
           fill
             // On a full-screen map the legend rides on the map; it keeps clear
             // of the credit button in the bottom-right corner.
-            ? 'wander-map-legend pointer-events-none absolute bottom-2 left-2 right-14 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-slate-900/80 px-2 py-1 text-[10px] text-slate-200'
-            : 'mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400'
+            ? 'wander-map-legend pointer-events-none absolute bottom-2 left-2 right-14 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-slate-900/80 px-2 py-1 text-xs text-slate-200'
+            : 'mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400'
         }
       >
         <span className="flex items-center gap-1">

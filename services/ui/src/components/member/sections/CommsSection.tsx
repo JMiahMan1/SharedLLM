@@ -224,7 +224,7 @@ export default function CommsSection({ username, name }: { username: string; nam
             <input
               value={search}
               onChange={(e) => { setSearch(e.target.value); setVisibleLimit(INITIAL_VISIBLE_ITEMS); }}
-              placeholder="Search names, numbers and messages"
+              placeholder="Search calls and texts"
               aria-label="Search calls and messages"
               className="min-h-11 w-full min-w-0 bg-transparent text-base text-slate-200 outline-none"
             />

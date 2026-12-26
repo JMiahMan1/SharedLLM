@@ -64,8 +64,8 @@ const PeoplePanel = ({ people, discovered, onSave, onClose }: Props) => {
           {discovered.map((acc) => {
             const owner = ownerOf(acc);
             return (
-              <div key={acc} className="flex items-center justify-between gap-2 rounded-xl border p-2" style={{ background: 'var(--os-panel-bg)', borderColor: 'var(--os-line)' }}>
-                <div className="flex min-w-0 items-center gap-2">
+              <div key={acc} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-2" style={{ background: 'var(--os-panel-bg)', borderColor: 'var(--os-line)' }}>
+                <div className="flex min-w-0 grow basis-[14em] items-center gap-2">
                   <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: owner ? owner.color : '#a89f8d' }} />
                   <span className="text-xs font-semibold [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink)' }}>{calendarLabel(acc)}</span>
                   <span className="text-xs opacity-60 [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink-soft)' }}>{acc}</span>
@@ -74,7 +74,7 @@ const PeoplePanel = ({ people, discovered, onSave, onClose }: Props) => {
                   aria-label={`Assign ${acc}`}
                   value={owner ? owner.id : '__none__'}
                   onChange={(e) => assignAccount(acc, e.target.value)}
-                  className="shrink-0 rounded-lg border px-2 py-1 text-xs outline-none"
+                  className="min-h-9 min-w-0 max-w-full rounded-lg border px-2 py-1 text-base outline-none pointer-coarse:min-h-11"
                   style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
                 >
                   <option value="__none__">Unassigned</option>
@@ -110,7 +110,7 @@ const PeoplePanel = ({ people, discovered, onSave, onClose }: Props) => {
                   type="text"
                   value={p.name}
                   onChange={(e) => rename(p.id, e.target.value)}
-                  className="min-w-0 flex-1 rounded-lg border px-2 py-1 text-sm font-bold outline-none"
+                  className="min-h-9 min-w-0 flex-1 rounded-lg border px-2 py-1 text-base font-bold outline-none pointer-coarse:min-h-11"
                   style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
                   aria-label="Person name"
                   placeholder="Person name"
@@ -135,7 +135,7 @@ const PeoplePanel = ({ people, discovered, onSave, onClose }: Props) => {
                     aria-label={`Merge ${p.name} into`}
                     value=""
                     onChange={(e) => { if (e.target.value) mergePerson(p.id, e.target.value); }}
-                    className="rounded-lg border px-2 py-1 text-xs outline-none"
+                    className="min-h-9 min-w-0 max-w-full rounded-lg border px-2 py-1 text-base outline-none pointer-coarse:min-h-11"
                     style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
                   >
                     <option value="">Select...</option>

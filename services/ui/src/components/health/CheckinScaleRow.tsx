@@ -15,9 +15,9 @@ export default function CheckinScaleRow({
   testId: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2" data-testid={testId}>
-      <span className="w-16 shrink-0 text-xs text-slate-400">{label}</span>
-      <div className="grid min-w-0 max-w-[16rem] flex-1 grid-cols-5 gap-1" role="group" aria-label={label}>
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1" data-testid={testId}>
+      <span className="min-w-16 shrink-0 text-xs text-slate-400">{label}</span>
+      <div className="grid max-w-[16rem] grow basis-[14.75rem] grid-cols-5 gap-1" role="group" aria-label={label}>
         {[1, 2, 3, 4, 5].map((score) => (
           <button
             key={score}
