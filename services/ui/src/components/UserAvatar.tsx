@@ -73,7 +73,7 @@ export default function UserAvatar({ username, avatar, name, size = 40, classNam
     <span
       role="img"
       aria-label={label}
-      style={{ ...box, background: tint ?? avatarTint(label), fontSize: size * 0.38 }}
+      style={{ ...box, background: tint ?? avatarTint(label), fontSize: Math.max(12, size * 0.38) }}
       className={`${base} font-semibold text-[#fff]`}
       data-testid="user-avatar-initials"
     >

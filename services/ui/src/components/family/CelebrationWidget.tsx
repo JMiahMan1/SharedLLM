@@ -63,9 +63,9 @@ export default function CelebrationWidget() {
           <PartyPopper size={16} aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Celebrate</span>
-          <span className="mt-0.5 line-clamp-2 text-[13px] font-bold leading-snug text-white sm:text-sm">{next.name}</span>
-          <span className="block text-[11px] leading-normal text-slate-400 sm:text-xs">{daysText(next.days_until)}</span>
+          <span className="block text-xs font-semibold uppercase tracking-wider text-slate-400">Celebrate</span>
+          <span className="mt-0.5 block text-sm font-bold leading-snug text-white">{next.name}</span>
+          <span className="block text-xs leading-normal text-slate-400 sm:text-xs">{daysText(next.days_until)}</span>
         </span>
       </button>
 

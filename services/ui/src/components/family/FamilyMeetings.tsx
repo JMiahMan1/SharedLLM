@@ -125,7 +125,7 @@ function ScheduleMeetingSheet({
     <BottomSheet open={open} onClose={onClose} title="Schedule household meeting" testId="family-schedule-meeting-sheet">
       <form className="space-y-3 py-1" onSubmit={submit} data-testid="family-schedule-meeting-form">
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Title</span>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Title</span>
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -135,7 +135,7 @@ function ScheduleMeetingSheet({
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Agenda</span>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Agenda</span>
           <textarea
             value={agenda}
             onChange={(e) => setAgenda(e.target.value)}
@@ -146,7 +146,7 @@ function ScheduleMeetingSheet({
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Starts</span>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Starts</span>
           <input
             type="datetime-local"
             value={startTime}
@@ -156,7 +156,7 @@ function ScheduleMeetingSheet({
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Minutes</span>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Minutes</span>
           <input
             value={durationMinutes}
             onChange={(e) => setDurationMinutes(e.target.value)}
@@ -165,7 +165,7 @@ function ScheduleMeetingSheet({
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Repeats</span>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Repeats</span>
           <select
             value={repeatWeeklyOn}
             onChange={(e) => setRepeatWeeklyOn(e.target.value)}
@@ -180,7 +180,7 @@ function ScheduleMeetingSheet({
           </select>
         </label>
         <div role="group" aria-label="Invite">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">
             Invite
           </span>
           <div className="mt-1 flex flex-wrap gap-1.5">
@@ -193,7 +193,7 @@ function ScheduleMeetingSheet({
                   onClick={() => toggleInvitee(member.username!)}
                   aria-pressed={chosen}
                   data-testid={`family-meeting-invite-${member.username}`}
-                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${chosen ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-100' : 'border-white/10 bg-white/5 text-slate-400 hover:bg-white/10'}`}
+                  className={`rounded-full border px-2 py-0.5 text-xs font-semibold transition ${chosen ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-100' : 'border-white/10 bg-white/5 text-slate-400 hover:bg-white/10'}`}
                 >
                   {member.display_name || member.username}
                 </button>
@@ -202,7 +202,7 @@ function ScheduleMeetingSheet({
           </div>
         </div>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Notes (optional)</span>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Notes (optional)</span>
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -260,24 +260,24 @@ function HouseholdMeetingCard({ meeting, me }: { meeting: FamilyHouseholdMeeting
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-slate-100">{meeting.title}</p>
-          <p className="mt-0.5 text-[11px] text-slate-400" data-testid={`family-household-meeting-when-${meeting.id}`}>
+          <p className="break-words text-sm font-bold text-slate-100">{meeting.title}</p>
+          <p className="mt-0.5 text-xs text-slate-400" data-testid={`family-household-meeting-when-${meeting.id}`}>
             {formatMeetingWhen(meeting.next_occurrence)}
             {meeting.repeat_weekly_on ? ` | every ${meeting.repeat_weekly_on}` : ''}
           </p>
           {meeting.agenda && (
-            <p className="mt-0.5 text-[11px] line-clamp-1 text-slate-400" data-testid={`family-household-meeting-agenda-${meeting.id}`}>
+            <p className="mt-0.5 text-xs line-clamp-1 text-slate-400" data-testid={`family-household-meeting-agenda-${meeting.id}`}>
               {meeting.agenda}
             </p>
           )}
         </div>
         <span
-          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${MEETING_STATUS_TONE[meeting.status] ?? MEETING_STATUS_TONE.scheduled}`}
+          className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${MEETING_STATUS_TONE[meeting.status] ?? MEETING_STATUS_TONE.scheduled}`}
         >
           {meeting.status}
         </span>
       </div>
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300">
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300">
         <span>{meeting.duration_minutes} min</span>
         {meeting.notes && <span className="flex items-center gap-1"><Star size={10} fill="currentColor" /> Agenda in notes</span>}
       </div>
@@ -292,7 +292,7 @@ function HouseholdMeetingCard({ meeting, me }: { meeting: FamilyHouseholdMeeting
                   ? 'border-rose-400/30 bg-rose-500/10 text-rose-200'
                   : 'border-white/10 bg-white/5 text-slate-400';
             return (
-              <span key={invitee} className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${tone}`} data-testid={`family-household-meeting-rsvp-${invitee}`}>
+              <span key={invitee} className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${tone}`} data-testid={`family-household-meeting-rsvp-${invitee}`}>
                 {invitee}
                 {response ? ` | ${response === 'join' ? 'in' : 'out'}` : ''}
               </span>
@@ -333,11 +333,11 @@ function HouseholdMeetingCard({ meeting, me }: { meeting: FamilyHouseholdMeeting
             </button>
           </>
         ) : invited && myResponse ? (
-          <span className="text-[11px] font-semibold text-slate-300" data-testid={`family-household-meeting-mine-${meeting.id}`}>
+          <span className="text-xs font-semibold text-slate-300" data-testid={`family-household-meeting-mine-${meeting.id}`}>
             {myResponse === 'join' ? 'You are in, see you there.' : "You can't make it."}
           </span>
         ) : null}
-        {cancel.isError && <span className="text-[11px] text-rose-300">Could not cancel that meeting.</span>}
+        {cancel.isError && <span className="text-xs text-rose-300">Could not cancel that meeting.</span>}
       </div>
     </li>
   );
@@ -392,7 +392,7 @@ export default function FamilyMeetings() {
       <ul className="divide-y divide-white/10 rounded-xl border border-white/10 bg-white/5">
         {meetings.length === 0 ? (
           <li className="p-4 text-center">
-            <p className="text-[11px] text-slate-400">No household meetings yet. Schedule one to gather the family.</p>
+            <p className="text-xs text-slate-400">No household meetings yet. Schedule one to gather the family.</p>
           </li>
         ) : (
           meetings.map((meeting) => (

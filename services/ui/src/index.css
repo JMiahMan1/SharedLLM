@@ -26,17 +26,6 @@
     select {
       min-height: 2.75rem;
     }
-
-    /* Safari on an iPhone draws its own small box (20 to 25px) and ignores the height above
-       until the native look is off. The arrow it drew is ours then. */
-    select:not([multiple]):not([size]):not(.appearance-none) {
-      appearance: none;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
-      background-position: right 0.5rem center;
-      background-repeat: no-repeat;
-      background-size: 1rem;
-      padding-inline-end: 1.75rem !important;
-    }
   }
 }
 
@@ -478,6 +467,32 @@ body {
 
   .glass-input::placeholder {
     color: var(--site-placeholder);
+  }
+
+  /* Choice boxes: show a down arrow, and the whole chosen text beside it.
+     Safari on iPhone draws its own small control until the native look is
+     off; the arrow is ours. Must be in this layer so glass-input's background
+     shorthand does not remove the arrow. */
+  select:not([multiple]):not([size]):not(.appearance-none) {
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+    padding-inline-end: 2.25rem !important;
+    /* A long choice goes on to a second line instead of ending under the arrow. */
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
+  /* A set height is the least one, so that second line has room. (On a touch screen the least is 44px, above.) */
+  select:is(.h-8, .h-9, .h-10, .h-11) { height: auto !important; }
+  @media not all and (pointer: coarse) {
+    select.h-8 { min-height: 2rem; }
+    select.h-9 { min-height: 2.25rem; }
+    select.h-10 { min-height: 2.5rem; }
+    select.h-11 { min-height: 2.75rem; }
   }
 
   /* Buttons */
@@ -1064,4 +1079,9 @@ input[type="range"] {
   text-decoration: underline wavy #d97706 1.5px;
   text-decoration-skip-ink: none;
   background-color: rgb(217 119 6 / 0.12);
+}
+::highlight(grammar) {
+  text-decoration: underline wavy #0284c7 1.5px;
+  text-decoration-skip-ink: none;
+  background-color: rgb(2 132 199 / 0.12);
 }
