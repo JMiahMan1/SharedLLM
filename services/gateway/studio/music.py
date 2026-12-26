@@ -31,6 +31,9 @@ ORDER_TIMEOUT_S = 90.0
 MIX_TIMEOUT_S = 900.0
 #: A failed or lost order stays listed this long, so that the person sees why.
 FAILED_KEPT_S = 24 * 3600.0
+SHEETS_DIR = "sheets"
+#: What the music studio writes for ``sheets``, the pages to print first.
+SHEET_FILES = ("chords.html", "sheet.html", "song.musicxml", "song.mid", "song.chordpro")
 SOUNDS = (".wav", ".flac", ".mp3", ".m4a", ".ogg")
 
 _locks: dict[str, asyncio.Lock] = {}
@@ -97,7 +100,8 @@ async def order(
     status, body = await _host("POST", ORDERS, payload, ORDER_TIMEOUT_S)
     if not 200 <= status < 300 or not body.get("id"):
         raise media.MediaError(str(body.get("error") or f"the music studio answered HTTP {status}")[:300], status=status)
-    path = media.asset_path(name, suffix=".wav")
+    sheets = request.get("change") == "sheets"
+    path = media.asset_path(name, suffix="", folder=SHEETS_DIR) if sheets else media.asset_path(name, suffix=".wav")
     made = {"id": str(body["id"]), "status": "queued", "path": path, "request": request, "source": source,
             "ordered_at": time.time()}
     async with _lock(workspace_id):
@@ -106,7 +110,7 @@ async def order(
     _followers.add(task)
     task.add_done_callback(_followers.discard)
     if not wait:
-        return {"ok": True, "job": made, "message": f"The song is being made; it will be saved as {path}."}
+        return {"ok": True, "job": made, "message": f"{'The sheet music' if sheets else 'The song'} is being made; it will be saved as {path}."}
     done = await asyncio.shield(task)
     if done is None or done.get("status") != "done":
         raise media.MediaError(str((done or {}).get("error") or "the song was not finished in time"))
@@ -140,8 +144,8 @@ async def bring_in(workspace_id: str, job_id: str, user: str) -> dict[str, Any] 
             body = {"status": "error", "error": "the music studio was restarted and forgot this song; order it again"}
         elif not 200 <= status < 300:
             raise media.MediaError(f"the music studio answered HTTP {status}")
-        if body.get("audio_b64"):
-            asset = await _save(workspace_id, job, body, user)
+        if body.get("audio_b64") or body.get("files"):
+            asset = await (_save_sheets if body.get("files") else _save)(workspace_id, job, body, user)
             await _change_jobs(workspace_id, user, lambda jobs: [one for one in jobs if one.get("id") != job_id])
             _finished[job_id] = {**job, "status": "done", "asset": asset.to_dict()}
             while len(_finished) > 200:
@@ -175,6 +179,28 @@ async def _save(workspace_id: str, job: dict[str, Any], body: dict[str, Any], us
     return await _store(workspace_id, asset, media._decoded(body["audio_b64"], "music"), user)
 
 
+async def _save_sheets(workspace_id: str, job: dict[str, Any], body: dict[str, Any], user: str) -> media.Asset:
+    """Every page and file in a folder of its own, one that nothing has yet."""
+    files = {name: media._decoded(body["files"].get(name), name) for name in SHEET_FILES}
+    meta = body.get("meta") if isinstance(body.get("meta"), dict) else {}
+    details = {**(meta.get("report") or {}), "source": job.get("source"), "files": list(SHEET_FILES)}
+    for number in range(1, 500):
+        folder = f"{job['path']}{f'-{number}' if number > 1 else ''}"
+        first, *others = SHEET_FILES
+        try:
+            await ws.write_bytes(workspace_id, f"{folder}/{first}", files[first], user=user, expected_sha256=ws.CREATE_ONLY)
+        except ws.WorkspaceConflict:
+            continue
+        for name in others:
+            await ws.write_bytes(workspace_id, f"{folder}/{name}", files[name], user=user)
+        asset = media.Asset(kind="sheets", path=folder, prompt=str(job["request"].get("title") or ""), model="music_sheets",
+                            bytes=sum(map(len, files.values())), details=details,
+                            made_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        await media._record(workspace_id, asset, user)
+        return asset
+    raise media.MediaError(f"there are too many sheets called {job['path']}; choose another name")
+
+
 async def songs(workspace_id: str, user: str) -> dict[str, Any]:
     """Every sound of this workspace, newest first, and the songs that are still being made."""
     now = time.time()
@@ -199,7 +225,10 @@ async def songs(workspace_id: str, user: str) -> dict[str, Any]:
         told.get(str(entry.get("path"))) or {"kind": "audio", "path": str(entry.get("path")), "bytes": entry.get("size") or 0}
         for entry in files if str(entry.get("path")).lower().endswith(SOUNDS)]
     sounds.sort(key=lambda item: str(item.get("made_at") or ""), reverse=True)
-    return {"songs": sounds, "making": making}
+    there = {str(entry.get("path")) for entry in files}
+    sheets = [item for item in told.values() if item.get("kind") == "sheets" and f"{item['path']}/{SHEET_FILES[0]}" in there]
+    sheets.sort(key=lambda item: str(item.get("made_at") or ""), reverse=True)
+    return {"songs": sounds, "sheets": sheets, "making": making}
 
 
 async def forget(workspace_id: str, job_id: str, user: str) -> dict[str, Any]:

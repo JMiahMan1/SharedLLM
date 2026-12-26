@@ -1,5 +1,5 @@
 /** Songs of a workspace: what the gateway's music studio answers, and how the page words it. */
-export type SongChange = 'style' | 'section' | 'longer' | 'add' | 'separate' | 'accompany';
+export type SongChange = 'style' | 'section' | 'longer' | 'add' | 'separate' | 'accompany' | 'sheets';
 
 export interface SongDetails {
   duration_s?: number;
@@ -32,8 +32,27 @@ export interface SongOrder {
   note?: string;
 }
 
+/** What was heard in the song, and how well the written notes fit it. */
+export interface SheetDetails {
+  source?: string;
+  key?: string;
+  bpm?: number;
+  duration_s?: number;
+  chords?: string[];
+  tune_on_pitch_percent?: number | null;
+  beats_with_the_written_chord_percent?: number;
+  warnings?: string[];
+}
+
+export interface SongSheet {
+  path: string;
+  made_at?: string;
+  details: SheetDetails;
+}
+
 export interface WorkspaceSongs {
   songs: WorkspaceSong[];
+  sheets?: SongSheet[];
   making: SongOrder[];
 }
 
@@ -111,6 +130,7 @@ export const CHANGES: { id: SongChange; label: string; help: string; action: str
   { id: 'add', label: 'Add instrument', help: 'One more instrument or voice that goes with the song, as its own file for the mixing desk.', action: 'Play it' },
   { id: 'separate', label: 'Take apart', help: 'Only the voices, only the band or only one instrument, each as its own file.', action: 'Take it out' },
   { id: 'accompany', label: 'Add a band', help: 'For a single voice or instrument: the rest of the band around it.', action: 'Add the band' },
+  { id: 'sheets', label: 'Chords and notes', help: 'Listens to the song and writes its chords, its tune and its words, to print or to open in a music program.', action: 'Write chords and notes' },
 ];
 
 export const MAX_SECONDS = 240;
@@ -143,6 +163,17 @@ export function orderLine(order: SongOrder): string {
   if (order.status === 'running') return 'Being made now';
   const ahead = (order.position ?? 1) - 1;
   return ahead > 0 ? `Waiting, ${ahead} before it` : 'Up next';
+}
+
+/** How far the written notes can be trusted, in plain words. */
+export function sheetFit(about: SheetDetails): string {
+  const chords = about.beats_with_the_written_chord_percent;
+  const tune = about.tune_on_pitch_percent;
+  const found = [
+    chords === undefined ? '' : `the chords fit ${chords} % of the beats`,
+    tune === undefined || tune === null ? '' : `the tune fits ${tune} % of the singing`,
+  ].filter(Boolean).join(' and ');
+  return `${found ? `Checked against the recording: ${found}. ` : ''}Harmony voices and picking patterns are not written down.`;
 }
 
 export function freshTrack(path: string): MixTrack {
