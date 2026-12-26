@@ -333,3 +333,225 @@ def test_accounts_are_managed_with_the_saved_connection_else_the_own_login(clien
             fake.connected = connected
             assert client.get("/api/media/audiobookshelf/admin/accounts").status_code == 200
             assert fake.creds["audiobookshelf_api_key"] == key
+
+
+def test_admin_can_turn_account_off_and_on_and_change_is_audited(client):
+    people = _people({"username": "robin", "audiobookshelf_user": "robin"})
+    accounts = [{"id": "u1", "username": "robin", "type": "user", "is_active": True, "has_token": True, "token": "robin-secret"}]
+    updates = []
+
+    async def post_as(creds, endpoint, payload):
+        updates.append(payload)
+        # Real Audiobookshelf PATCH /api/users/{id} answer shape (api.audiobookshelf.org):
+        # {"success": true, "user": { ...user fields... , "isActive": ... }}
+        is_active = payload["is_active"]
+        accounts[0]["is_active"] = is_active
+        return _Answer({"status": "SUCCESS", "detail": {"user": {
+            "id": "u1", "username": "robin", "type": "user", "token": "tok",
+            "isActive": is_active, "isLocked": False, "lastSeen": 0, "createdAt": 0,
+            "permissions": {"download": True, "update": True, "delete": False, "upload": False,
+                            "accessAllLibraries": True, "accessAllTags": True, "accessExplicitContent": False},
+            "librariesAccessible": [], "itemTagsAccessible": []
+        }}})
+
+    with pytest.MonkeyPatch.context() as mp:
+        fake = _wire(mp, people, accounts, post_as=post_as)
+
+        off = client.post("/api/media/audiobookshelf/admin/accounts/u1/active", json={"is_active": False})
+        assert off.status_code == 200, off.text
+        body = off.json()
+        assert body["account"]["is_active"] is False
+        assert body["account"]["username"] == "robin"
+
+        on = client.post("/api/media/audiobookshelf/admin/accounts/u1/active", json={"is_active": True})
+        assert on.status_code == 200, on.text
+        assert on.json()["account"]["is_active"] is True
+
+    assert [u["action"] for u in updates] == ["user_update", "user_update"]
+    assert updates[0]["user_id"] == "u1"
+    assert updates[0]["is_active"] is False
+    assert updates[1]["is_active"] is True
+    # No password in these calls.
+    assert "password" not in updates[0] and "password" not in updates[1]
+
+    audit_posts = [p for p in fake.posts if p["url"].endswith("/api/internal/audit")]
+    assert len(audit_posts) == 2
+    assert audit_posts[0]["json"]["action"] == "audiobookshelf.account.active"
+    assert audit_posts[0]["json"]["target"] == "robin"
+    assert audit_posts[0]["json"]["changes"] == [{"field": "is_active", "change": "disabled", "from": True, "to": False}]
+    assert "password" not in json.dumps(audit_posts[0]["json"]).lower()
+    assert audit_posts[1]["json"]["changes"] == [{"field": "is_active", "change": "enabled", "from": False, "to": True}]
+
+
+def test_root_account_cannot_be_turned_off_server_refuses(client):
+    accounts = [{"id": "root-id", "username": "server-owner", "type": "root", "is_active": True, "has_token": True, "token": "t"}]
+    updates = []
+
+    async def post_as(creds, endpoint, payload):
+        updates.append(payload)
+        return _Answer({"status": "SUCCESS", "detail": {"user": {"id": "root-id", "username": "server-owner", "type": "root", "isActive": False}}})
+
+    with pytest.MonkeyPatch.context() as mp:
+        _wire(mp, _people(), accounts, post_as=post_as)
+        resp = client.post("/api/media/audiobookshelf/admin/accounts/root-id/active", json={"is_active": False})
+
+    assert resp.status_code == 409, resp.text
+    assert "root account" in resp.json()["message"].lower()
+    assert updates == []
+
+
+def test_jarvis_management_account_cannot_be_turned_off_server_refuses(client):
+    """Real shape: audiobookshelf_user is "" and the key belongs to account u-admin."""
+    accounts = [{"id": "u-admin", "username": "household-admin", "type": "admin", "is_active": True, "has_token": True, "token": "t"}]
+    updates = []
+
+    async def post_as(creds, endpoint, payload):
+        updates.append(payload)
+        return _Answer({"status": "SUCCESS", "detail": {"user": {"id": "u-admin", "username": "household-admin", "type": "admin", "isActive": False}}})
+
+    with pytest.MonkeyPatch.context() as mp:
+        fake = _wire(mp, _people(), accounts, post_as=post_as)
+
+        async def exec_abs(creds, params, *, timeout=10.0):
+            fake.creds = creds
+            assert params["action"] == "users"
+            return {"users": list(accounts), "own_id": "u-admin"}
+
+        mp.setattr(gateway_main, "_media_exec_audiobookshelf", exec_abs)
+        resp = client.post("/api/media/audiobookshelf/admin/accounts/u-admin/active", json={"is_active": False})
+
+    assert resp.status_code == 409, resp.text
+    assert "jarvis" in resp.json()["message"].lower() or "manage" in resp.json()["message"].lower()
+    assert updates == []
+
+
+def test_own_account_cannot_be_password_reset_and_fail_closed_when_own_id_unknown(client):
+    accounts = [
+        {"id": "u-admin", "username": "household-admin", "type": "admin", "is_active": True, "has_token": True, "token": "t"},
+        {"id": "u2", "username": "reader", "type": "user", "is_active": True, "has_token": True, "token": "t2"},
+    ]
+    updates = []
+
+    async def post_as(creds, endpoint, payload):
+        updates.append(payload)
+        return _Answer({"status": "SUCCESS", "detail": {"user": {"id": payload.get("user_id"), "username": "x", "type": "admin", "isActive": True}}})
+
+    with pytest.MonkeyPatch.context() as mp:
+        fake = _wire(mp, _people(), accounts, post_as=post_as)
+
+        async def exec_abs(creds, params, *, timeout=10.0):
+            fake.creds = creds
+            return {"users": list(accounts), "own_id": "u-admin"}
+
+        mp.setattr(gateway_main, "_media_exec_audiobookshelf", exec_abs)
+        # own account refused for password reset
+        resp = client.post("/api/media/audiobookshelf/admin/accounts/u-admin/password")
+        assert resp.status_code == 409, resp.text
+        assert updates == []
+
+        # unknown own_id => fail closed for admin/root
+        async def exec_abs_unknown(creds, params, *, timeout=10.0):
+            fake.creds = creds
+            return {"users": list(accounts), "own_id": ""}
+
+        mp.setattr(gateway_main, "_media_exec_audiobookshelf", exec_abs_unknown)
+        resp2 = client.post("/api/media/audiobookshelf/admin/accounts/u-admin/active", json={"is_active": False})
+        assert resp2.status_code == 409, resp2.text
+        # non-admin user is not blocked by fail-closed rule when own_id unknown
+        # (but still can be toggled) - ensure normal path not blocked for plain user
+        # turn on is allowed regardless
+        resp3 = client.post("/api/media/audiobookshelf/admin/accounts/u2/active", json={"is_active": True})
+        assert resp3.status_code == 200, resp3.text
+
+
+def test_active_rejects_non_boolean(client):
+    accounts = [{"id": "u1", "username": "robin", "type": "user", "is_active": True, "has_token": True, "token": "t"}]
+    updates = []
+
+    async def post_as(creds, endpoint, payload):
+        updates.append(payload)
+        return _Answer({"status": "SUCCESS", "detail": {"user": {"id": "u1", "username": "robin", "type": "user", "isActive": True}}})
+
+    with pytest.MonkeyPatch.context() as mp:
+        _wire(mp, _people(), accounts, post_as=post_as)
+        resp = client.post("/api/media/audiobookshelf/admin/accounts/u1/active", json={"is_active": "false"})
+    assert resp.status_code == 400, resp.text
+    assert updates == []
+
+
+def test_admin_can_reset_password_once_and_audit_has_no_password(client):
+    people = _people({"username": "robin", "audiobookshelf_user": "robin"})
+    accounts = [{"id": "u1", "username": "robin", "type": "user", "is_active": True, "has_token": True, "token": "robin-secret"}]
+    updates = []
+
+    async def post_as(creds, endpoint, payload):
+        updates.append(payload)
+        # Real Audiobookshelf PATCH /api/users/{id} answer shape.
+        return _Answer({"status": "SUCCESS", "detail": {"user": {
+            "id": "u1", "username": "robin", "type": "user", "token": "same-token",
+            "isActive": True, "isLocked": False, "lastSeen": 0, "createdAt": 0,
+            "permissions": {"download": True, "update": True, "delete": False, "upload": False,
+                            "accessAllLibraries": True, "accessAllTags": True, "accessExplicitContent": False},
+            "librariesAccessible": [], "itemTagsAccessible": []
+        }}})
+
+    with pytest.MonkeyPatch.context() as mp:
+        fake = _wire(mp, people, accounts, post_as=post_as)
+        resp = client.post("/api/media/audiobookshelf/admin/accounts/u1/password")
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "SUCCESS"
+    assert body["account"]["username"] == "robin"
+    password = body["password"]
+    assert isinstance(password, str) and len(password) >= 16
+
+    # The password was sent to ABS (PATCH password only) and never logged/stored.
+    assert len(updates) == 1
+    assert updates[0] == {"action": "user_update", "user_id": "u1", "password": password}
+    # No username change (username change would regenerate token) and no token write.
+    assert "username" not in updates[0]
+    identity_posts = _identity_posts(fake)
+    assert identity_posts == []
+
+    # Audit recorded the reset but never the password.
+    audit_posts = [p for p in fake.posts if p["url"].endswith("/api/internal/audit")]
+    assert len(audit_posts) == 1
+    audit = audit_posts[0]["json"]
+    assert audit["action"] == "audiobookshelf.account.password_reset"
+    assert audit["target"] == "robin"
+    assert "password" not in json.dumps(audit).lower() or '"field": "password"' in json.dumps(audit).lower()
+    # The actual password value must never appear in audit.
+    assert password not in json.dumps(audit)
+
+
+def test_password_reset_for_linked_person_keeps_saved_login_working(client):
+    """Password reset changes only the ABS password; the filed token stays the same."""
+    people = _people({"username": "sky", "audiobookshelf_user": "sky"})
+    accounts = [{"id": "u2", "username": "sky", "type": "user", "is_active": True, "has_token": True, "token": "sky-token"}]
+
+    async def post_as(creds, endpoint, payload):
+        return _Answer({"status": "SUCCESS", "detail": {"user": {
+            "id": "u2", "username": "sky", "type": "user", "isActive": True, "token": "sky-token",
+            "permissions": {"download": True, "update": False, "delete": False, "upload": False,
+                            "accessAllLibraries": True, "accessAllTags": True, "accessExplicitContent": False},
+            "librariesAccessible": [], "itemTagsAccessible": []
+        }}})
+
+    with pytest.MonkeyPatch.context() as mp:
+        fake = _wire(mp, people, accounts, post_as=post_as)
+        resp = client.post("/api/media/audiobookshelf/admin/accounts/u2/password")
+
+    assert resp.status_code == 200
+    # No token was re-filed and no token field was sent to ABS.
+    assert _identity_posts(fake) == []
+
+
+def test_a_member_cannot_change_account_active_or_password(client):
+    async def _not_admin(api_key):
+        return {"user": "kid", "is_admin": False}
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(gateway_main, "_resolve_strict_identity", _not_admin)
+        assert client.post("/api/media/audiobookshelf/admin/accounts/u1/active", json={"is_active": False}).status_code == 403
+        assert client.post("/api/media/audiobookshelf/admin/accounts/u1/password").status_code == 403
