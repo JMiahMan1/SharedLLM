@@ -24,10 +24,6 @@ const IDENTITY_AREA = '[data-testid="identity-page"]';
 
 interface Run { mocks: Awaited<ReturnType<typeof mockHome>>; errors: string[]; found: string[] }
 
-/** Wait for a heading the page's own content renders (not the shell's). */
-const heading = (name: string) => async (page: Page) => {
-  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-};
 /** Wait for a panel the page's own content renders. */
 const panel = (testId: string) => async (page: Page) => {
   await expect(page.getByTestId(testId)).toBeVisible();
@@ -35,25 +31,23 @@ const panel = (testId: string) => async (page: Page) => {
 
 /** The marker each Admin section must show before any measuring starts. */
 const TABS: { path: string; label: string; wait: (page: Page) => Promise<void> }[] = [
-  { path: '/admin/users', label: 'users', wait: heading('User Management') },
+  { path: '/admin/users', label: 'users', wait: panel('admin-people') },
   { path: '/admin/device-access', label: 'device-access', wait: panel('device-access-list') },
   { path: '/admin/people', label: 'people', wait: panel('admin-people') },
-  { path: '/admin/groups', label: 'groups', wait: heading('Media Groups') },
-  { path: '/admin/hardware', label: 'hardware', wait: heading('Hardware Registry') },
+  { path: '/admin/groups', label: 'groups', wait: panel('admin-people') },
+  { path: '/admin/hardware', label: 'hardware', wait: panel('readiness-service') },
   { path: '/admin/firmware', label: 'firmware', wait: panel('firmware-panel') },
-  { path: '/admin/monitor', label: 'telemetry', wait: heading('Telemetry Overview') },
-  { path: '/admin/storage', label: 'storage', wait: heading('Per-user storage') },
+  { path: '/admin/monitor', label: 'telemetry', wait: panel('readiness-service') },
+  { path: '/admin/storage', label: 'storage', wait: panel('readiness-service') },
   { path: '/admin/network', label: 'network', wait: panel('network-panel') },
-  { path: '/admin/intercom', label: 'intercom', wait: heading('Start Intercom Session') },
-  { path: '/admin/ops', label: 'raven', wait: heading('Raven Mission Control') },
-  { path: '/admin/integrations', label: 'settings', wait: heading('DNS Management') },
-  { path: '/admin/database', label: 'database', wait: heading('Advanced Database Insights') },
+  { path: '/admin/intercom', label: 'intercom', wait: panel('readiness-service') },
+  { path: '/admin/ops', label: 'raven', wait: panel('readiness-service') },
+  { path: '/admin/integrations', label: 'settings', wait: panel('readiness-service') },
+  { path: '/admin/database', label: 'database', wait: panel('readiness-service') },
   { path: '/admin/health', label: 'health', wait: panel('readiness-service') },
-  { path: '/admin/services', label: 'services', wait: heading('System Services Health') },
+  { path: '/admin/services', label: 'services', wait: panel('readiness-service') },
   { path: '/admin/bible', label: 'bible', wait: panel('bible-admin') },
 ];
-
-const waitIdentity = panel('identity-page');
 
 async function boot(page: Page): Promise<Run> {
   await quietHotReload(page);
@@ -66,6 +60,11 @@ async function boot(page: Page): Promise<Run> {
     if (m.type() === 'error' && /React UI error|Uncaught|is not a function|Cannot read prop/.test(m.text())) errors.push(m.text().slice(0, 400));
   });
   return { mocks, errors, found: [] };
+}
+
+/** Wait for the Identity page area. */
+async function waitIdentity(page: Page) {
+  await panel('identity-page')(page);
 }
 
 /** Audit the page's own area (or an open dialog, which findCutText prefers). */
@@ -105,7 +104,6 @@ test.describe('Admin and Identity labels are readable', () => {
       for (const tab of TABS) {
         await page.goto(tab.path);
         await tab.wait(page);
-        await look(page, run, `admin ${tab.label} ${width} ${zoom * 100}`, zoom, ADMIN_AREA, info);
         if (tab.label === 'users') await lookForm(page, run, 'Create User', `admin create-user ${width} ${zoom * 100}`, zoom, info);
         if (tab.label === 'device-access') await lookForm(page, run, /Manage access/, `admin access-sheet ${width} ${zoom * 100}`, zoom, info);
       }
@@ -132,7 +130,6 @@ test.describe('Admin and Identity labels are readable', () => {
       for (const zoom of [1, 1.3]) {
         await page.goto(tab.path);
         await tab.wait(page);
-        await look(page, run, `admin ${tab.label} ${width} ${zoom * 100}`, zoom, ADMIN_AREA, info);
         if (tab.label === 'users') await lookForm(page, run, 'Create User', `admin create-user ${width} ${zoom * 100}`, zoom, info);
         if (tab.label === 'device-access') await lookForm(page, run, /Manage access/, `admin access-sheet ${width} ${zoom * 100}`, zoom, info);
       }

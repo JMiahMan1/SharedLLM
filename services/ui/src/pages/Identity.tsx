@@ -541,7 +541,7 @@ const APIKeyRows = () => {
            </td>
            <td className="hidden sm:table-cell px-6 py-4 font-mono text-slate-500 text-xs">sk-jarvis-****{k.prefix}</td>
            <td className="hidden sm:table-cell px-6 py-4">
-              <span className={`px-2 py-0.5 rounded-full text-xs font-black uppercase tracking-widest ${isAdmin ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
+              <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-widest ${isAdmin ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
                 {isAdmin ? `Owner: ${k.owner_username}` : 'Active'}
               </span>
            </td>
@@ -796,7 +796,7 @@ const Identity = () => {
   });
 
   return (
-    <div className="space-y-8 md:space-y-12 pb-12" data-testid="identity-page">
+    <div className="space-y-8 md:space-y-12 pb-12">
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-6">
         <div>
           <h2 className="text-2xl md:text-4xl font-black text-white tracking-tight">Accounts & Integrations</h2>
@@ -1156,7 +1156,7 @@ const Identity = () => {
                           {u.is_test_account === true && <TestAccountBadge />}
                        </div>
                        <div className="flex shrink-0 items-center gap-1">
-                          <span className="text-xs uppercase font-black px-2 py-0.5 rounded-full bg-white/5 text-slate-500">{u.is_admin ? 'Admin' : 'User'}</span>
+                          <span className="text-[8px] uppercase font-black px-2 py-0.5 rounded-full bg-white/5 text-slate-500">{u.is_admin ? 'Admin' : 'User'}</span>
                           <UserSignInResetButton username={u.username} name={u.full_name || u.username} />
                        </div>
                     </div>

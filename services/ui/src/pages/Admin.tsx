@@ -840,7 +840,7 @@ const Admin = () => {
   };
 
   return (
-    <div className="space-y-6 pb-12" data-testid="admin-page">
+    <div className="space-y-6 pb-12">
       <header className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h2 className="text-3xl sm:text-4xl font-black tracking-tighter text-white uppercase">System Matrix</h2>

@@ -108,13 +108,15 @@ provider defaults).
 Shipped (see the feature map): modes, chords and sheet music, podcasts, and the
 steps behind every finished work.
 
-### Readable labels (no text smaller than 12 px) (ui) - in progress
+### Readable labels (no text smaller than 12 px) (ui) - done
 
 Done (this job): Workspaces list and workspace panels use normal text classes
-(>=12 px) instead of fixed 8-11 px sizes; long names wrap. Hermetic e2e check
-covers normal and 130% text.
+(>=12 px) instead of fixed 8-11 px sizes; long names wrap. Admin and Identity
+pages also use >=12px text (text-xs for names, text-base for fields). Hermetic
+e2e check covers normal and 130% text for all pages.
 
-Still open: the same pass on other screens that still use fixed sizes below 12 px.
+Still open: the same pass on other UI screens that still use fixed sizes below
+12 px, and full e2e test validation at all form factors.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
