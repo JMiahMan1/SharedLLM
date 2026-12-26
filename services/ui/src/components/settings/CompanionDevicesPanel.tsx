@@ -92,7 +92,7 @@ function BatteryHistory({ deviceKey }: { deviceKey: string }) {
   return (
     <>
       <Sparkline points={points} ariaLabel="Battery, last 24 hours" />
-      <figcaption className="mt-1 text-[11px] text-slate-500">
+      <figcaption className="mt-1 text-xs text-slate-500">
         {points.length} readings | {Math.round(points[points.length - 1].value)}% now
         {charging ? ` | ${charging} while charging (no % on USB)` : ''}
       </figcaption>
@@ -188,7 +188,7 @@ const CompanionDevicesPanel: React.FC<Props> = ({ scope = 'mine' }) => {
   return (
     <div className="glass-panel overflow-hidden border-sky-500/10">
       <div className="p-4 sm:p-6 border-b border-white/5 flex items-center justify-between gap-3 bg-sky-500/5">
-        <span className="text-[10px] font-black uppercase tracking-widest text-sky-400">
+        <span className="text-xs font-black uppercase tracking-widest text-sky-400">
           {scope === 'mine' ? 'Your devices' : 'Companion devices'}
         </span>
         {step.at === 'closed' && (
@@ -353,8 +353,8 @@ const CompanionDevicesPanel: React.FC<Props> = ({ scope = 'mine' }) => {
               >
                 <Icon size={20} className="text-sky-400 shrink-0" />
                 <span className="flex-1 min-w-0">
-                  <span className="block text-sm text-white truncate">{name}</span>
-                  <span className="block text-xs text-slate-500 truncate">{sub}</span>
+                  <span className="block text-sm text-white break-all overflow-wrap: anywhere">{name}</span>
+                  <span className="block text-xs text-slate-500 break-all overflow-wrap: anywhere">{sub}</span>
                 </span>
               </button>
               {d.battery && (
@@ -368,7 +368,7 @@ const CompanionDevicesPanel: React.FC<Props> = ({ scope = 'mine' }) => {
                   <BatteryChip reading={d.battery} />
                 </button>
               )}
-              <span className="text-[10px] uppercase tracking-widest text-slate-500">{deviceKindLabel(d.kind)}</span>
+              <span className="text-xs uppercase tracking-widest text-slate-500">{deviceKindLabel(d.kind)}</span>
               {scope === 'all' && (
                 <select
                   aria-label={`Owner of ${name}`}
