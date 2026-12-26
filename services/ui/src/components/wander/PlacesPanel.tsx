@@ -431,8 +431,8 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
               aria-label="Place name"
               value={draft.name}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              placeholder="Name (e.g. Grandma's house)"
-              className="glass-input min-h-11 w-full px-2 py-1.5 text-base"
+              placeholder="Place name"
+              className="glass-input min-h-11 w-full min-w-[14em] px-2 py-1.5 text-base"
             />
             <PlaceSearch
               label="Find the place's address"
