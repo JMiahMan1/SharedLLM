@@ -52,7 +52,7 @@ export default function AlarmContentEditor({ items, onChange, disabled }: Props)
         <span className="text-xs font-semibold text-indigo-200">
           Alarm experience (played in this order, then repeated until stopped or snoozed)
         </span>
-        <span className="text-[11px] text-slate-500">{items.length}/{MAX_CONTENT_ITEMS}</span>
+        <span className="text-xs text-slate-500">{items.length}/{MAX_CONTENT_ITEMS}</span>
       </div>
 
       {items.length > 0 && (
@@ -63,7 +63,7 @@ export default function AlarmContentEditor({ items, onChange, disabled }: Props)
               className="rounded-lg border border-white/10 bg-black/30 p-2 space-y-1.5"
             >
               <div className="flex items-center gap-1.5">
-                <span className="w-5 shrink-0 text-center text-[11px] font-semibold text-slate-400">{index + 1}</span>
+                <span className="w-5 shrink-0 text-center text-xs font-semibold text-slate-400">{index + 1}</span>
                 <span className="flex-1 truncate text-xs font-medium text-white">{contentLabel(item)}</span>
                 <button
                   type="button"
@@ -154,7 +154,7 @@ export default function AlarmContentEditor({ items, onChange, disabled }: Props)
       )}
 
       {items.length === 0 && (
-        <p className="text-[11px] text-slate-500">
+        <p className="text-xs text-slate-500">
           Empty: this alarm rings the classic way (its sound and spoken title).
         </p>
       )}

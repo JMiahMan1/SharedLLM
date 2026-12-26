@@ -30,7 +30,7 @@ const PODIUM = [
 
 function YouTag() {
   return (
-    <span className="rounded-full bg-fuchsia-500/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-fuchsia-100">
+    <span className="rounded-full bg-fuchsia-500/25 px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-fuchsia-100">
       You
     </span>
   );
@@ -58,7 +58,7 @@ function PlayerGames({
         <span className="min-w-0 flex-1 truncate text-xs font-bold text-slate-100">
           {player.display_name}&rsquo;s games
         </span>
-        <span className="shrink-0 text-[10px] uppercase tracking-wide text-slate-500">
+        <span className="shrink-0 text-xs uppercase tracking-wide text-slate-500">
           {played.length} played
         </span>
         <button
@@ -71,7 +71,7 @@ function PlayerGames({
         </button>
       </div>
       {played.length === 0 ? (
-        <p className="px-1 text-[11px] text-slate-400">
+        <p className="px-1 text-xs text-slate-400">
           Hasn&rsquo;t played yet &mdash; pick a game and set a first score.
         </p>
       ) : (
@@ -96,7 +96,7 @@ function PlayerGames({
                   </span>
                 )}
                 <span className="font-mono text-xs font-bold text-amber-200">{row.my_best.toLocaleString()}</span>
-                <span className="w-16 shrink-0 text-right text-[10px] text-slate-400">
+                <span className="w-16 shrink-0 text-right text-xs text-slate-400">
                   {row.my_rank ? `#${row.my_rank}` : '-'} | {row.my_plays} {row.my_plays === 1 ? 'play' : 'plays'}
                 </span>
               </li>
@@ -153,7 +153,7 @@ function Podium({
                 <YouTag />
               </div>
             )}
-            <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-300">
+            <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-300">
               <span className="inline-flex items-center gap-0.5" title="Games led">
                 <Crown size={11} className="text-amber-300" /> {player.crowns}
               </span>
@@ -210,7 +210,7 @@ function PlayerRow({
             <span className="truncate text-sm font-semibold text-slate-100">{player.display_name}</span>
             {player.you && <YouTag />}
           </span>
-          <span className="mt-0.5 block text-[11px] text-slate-400">
+          <span className="mt-0.5 block text-xs text-slate-400">
             {played ? (
               <>
                 👑 {player.crowns} | 🏅 {player.podiums} | {player.games_scored}{' '}
@@ -224,7 +224,7 @@ function PlayerRow({
         {played && (
           <span className="shrink-0 text-right">
             <span className="block font-mono text-sm font-bold text-amber-200">{player.best_score.toLocaleString()}</span>
-            <span className="text-[9px] uppercase tracking-wide text-slate-500">top score</span>
+            <span className="text-xs uppercase tracking-wide text-slate-500">top score</span>
           </span>
         )}
       </button>
@@ -269,7 +269,7 @@ function ChampionCard({ champion, onPlay }: { champion: Champion; onPlay: () => 
           {player ? (
             <UserAvatar username={player.username} avatar={player.avatar} name={player.display_name} size={28} />
           ) : (
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-[10px] font-bold text-slate-300">
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-xs font-bold text-slate-300">
               {champion.initials || '?'}
             </span>
           )}
@@ -359,7 +359,7 @@ export default function FamilyLeaderboard({
         </span>
         <div className="min-w-0">
           <h2 className="text-base font-black tracking-tight text-white">Family Leaderboard</h2>
-          <p className="text-[11px] text-slate-400">Lead the most games to take the crown. Tap a player to see their games.</p>
+          <p className="text-xs text-slate-400">Lead the most games to take the crown. Tap a player to see their games.</p>
         </div>
       </div>
 
@@ -399,7 +399,7 @@ export default function FamilyLeaderboard({
 
       {champions.length > 0 && (
         <div className="relative mt-4">
-          <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">Game champions</h3>
+          <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">Game champions</h3>
           <div
             className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none]"
             data-testid="family-champions"
