@@ -117,7 +117,7 @@ middle, text on text and overlapping buttons (`findCollisions` in
 `e2e/fixtures/cutText.ts`) and fails when the page crashed.
 
 Under way: Wander, Admin, Settings, Garden, Recipes, Bible and the dashboard's
-widgets. Still open: Jarvis Lab, the Curator page and smaller parts.
+widgets. Still open: smaller parts.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
