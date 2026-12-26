@@ -273,6 +273,12 @@ async def mailcow_overview(request: Request):
     return await _call("GET", "/mailcow/overview", user=await _verified_user(request))
 
 
+@router.get("/mailcow/logs")
+async def mailcow_logs(request: Request, kind: str = "postfix", limit: int = 200):
+    """MailCow log lines for admins; the mail service checks who may manage and redacts content."""
+    return await _call("GET", f"/mailcow/logs?{urllib.parse.urlencode({'kind': kind, 'limit': limit})}", user=await _verified_user(request))
+
+
 @router.post("/mailcow/link")
 async def mailcow_link(request: Request):
     """Link a mailbox with its own password; its settings are filled in."""
