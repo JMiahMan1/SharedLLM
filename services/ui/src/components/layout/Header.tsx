@@ -7,7 +7,6 @@ import type { TelemetryNotification } from '../../types/api';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
 import { useSystemHealth } from '../../hooks/useSystemHealth';
-import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { relativeTime } from '../../lib/wanderTrips';
 import { useClearedAt, useDismissed, newerThan } from '../../lib/clearedAt';
 import SwipeToDismiss from '../ui/SwipeToDismiss';
@@ -127,7 +126,7 @@ const Header = () => {
   // The full prompt overflows the phone header (the bar shares its row with the
   // mic), so the narrow screen gets a short one. The aria-label stays the full
   // sentence, so the control is still described the same way everywhere.
-  const isPhone = useMediaQuery(PHONE_QUERY);
+
 
   // The bell shows this user's own notices from the telemetry outbox: family
   // arrivals/departures, leave-by reminders, finished reports: the same
@@ -212,7 +211,7 @@ const Header = () => {
               setNavOpen(false); setNavQuery(''); setNavActiveIndex(0);
             }
           }}
-          placeholder={isPhone ? 'Search...' : 'Search everything...'}
+          placeholder='Search...'
           data-global-search
           className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-sm md:h-12 md:text-lg"
           aria-label="Search pages, tabs and settings"

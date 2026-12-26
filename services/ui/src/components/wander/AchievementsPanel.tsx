@@ -69,7 +69,7 @@ export default function AchievementsPanel({ userId }: AchievementsPanelProps) {
           <Trophy size={16} className="text-amber-300" />
           <h2 className="text-sm font-semibold text-slate-200">Achievements</h2>
           {data && (
-            <span className="text-[11px] text-slate-400" data-testid="achievement-points">
+            <span className="text-xs text-slate-400" data-testid="achievement-points">
               {earned.length} unlocked | <strong className="text-amber-300">{data.points}</strong> pts
             </span>
           )}

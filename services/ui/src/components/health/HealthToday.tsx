@@ -187,7 +187,7 @@ export default function HealthToday({ onNavigate }: Props) {
   const kid = isKidMode(summary.profile);
 
   return (
-    <div className="space-y-3 sm:space-y-4 my-6" data-testid="health-today">
+    <div className="space-y-3 sm:space-y-4" data-testid="health-today">
       <div className="flex items-center justify-between gap-2 px-1">
         <p className="text-xs text-slate-500">{formatDayLabel(day)}</p>
         <button

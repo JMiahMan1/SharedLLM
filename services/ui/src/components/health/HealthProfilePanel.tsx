@@ -300,7 +300,7 @@ export default function HealthProfilePanel() {
               type="text"
               value={form.display_name}
               onChange={(event) => setEdits((prev) => ({ ...prev, display_name: event.target.value }))}
-              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+              className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </Field>
           <Field label="Birth year">
@@ -310,7 +310,7 @@ export default function HealthProfilePanel() {
               max={new Date().getFullYear()}
               value={form.birth_year}
               onChange={(event) => setEdits((prev) => ({ ...prev, birth_year: event.target.value }))}
-              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+              className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </Field>
           <Field label="Height (cm)">
@@ -320,7 +320,7 @@ export default function HealthProfilePanel() {
               max={250}
               value={form.height_cm}
               onChange={(event) => setEdits((prev) => ({ ...prev, height_cm: event.target.value }))}
-              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+              className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </Field>
           <Field label="Sex">
@@ -329,7 +329,7 @@ export default function HealthProfilePanel() {
               onChange={(event) =>
                 setEdits((prev) => ({ ...prev, sex: event.target.value as HealthProfile['sex'] }))
               }
-              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+              className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
             >
               <option value="unspecified">Not set</option>
               <option value="female">Female</option>
@@ -342,7 +342,7 @@ export default function HealthProfilePanel() {
               onChange={(event) =>
                 setEdits((prev) => ({ ...prev, activity_level: event.target.value as HealthProfile['activity_level'] }))
               }
-              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+              className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
             >
               {ACTIVITY_OPTIONS.map(([value, label]) => (
                 <option key={value} value={value}>
@@ -355,7 +355,7 @@ export default function HealthProfilePanel() {
             <select
               value={form.goal}
               onChange={(event) => setEdits((prev) => ({ ...prev, goal: event.target.value as HealthProfile['goal'] }))}
-              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+              className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
             >
               {GOAL_OPTIONS.filter(([value]) => !(form.kid_mode && value === 'lose')).map(([value, label]) => (
                 <option key={value} value={value}>
@@ -372,7 +372,7 @@ export default function HealthProfilePanel() {
               step={0.25}
               value={form.sleep_hours}
               onChange={(event) => setEdits((prev) => ({ ...prev, sleep_hours: event.target.value }))}
-              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+              className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </Field>
           <Field label="Water goal (ml)">
@@ -383,7 +383,7 @@ export default function HealthProfilePanel() {
               step={250}
               value={form.water_goal_ml}
               onChange={(event) => setEdits((prev) => ({ ...prev, water_goal_ml: event.target.value }))}
-              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+              className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </Field>
           <Field label="Weekly active minutes">
@@ -394,14 +394,14 @@ export default function HealthProfilePanel() {
               step={10}
               value={form.weekly_active_minutes}
               onChange={(event) => setEdits((prev) => ({ ...prev, weekly_active_minutes: event.target.value }))}
-              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+              className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </Field>
           <Field label="Units">
             <select
               value={form.units}
               onChange={(event) => setEdits((prev) => ({ ...prev, units: event.target.value as HealthProfile['units'] }))}
-              className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
+              className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
             >
               <option value="imperial">Imperial</option>
               <option value="metric">Metric</option>
@@ -592,13 +592,13 @@ export default function HealthProfilePanel() {
                     step={0.1}
                     value={weight}
                     onChange={(event) => setWeight(event.target.value)}
-                    className="glass-input h-10 w-24 px-2 text-base pointer-coarse:min-h-11"
+                    className="glass-input min-h-11 w-24 px-2 text-base pointer-coarse:min-h-11"
                   />
                   <select
                     value={weightUnit}
                     onChange={(event) => setWeightUnit(event.target.value as 'kg' | 'lb')}
                     aria-label="Weight unit"
-                    className="glass-input h-10 px-1 text-base pointer-coarse:min-h-11"
+                    className="glass-input min-h-11 px-1 text-base pointer-coarse:min-h-11"
                   >
                     <option value="lb">lb</option>
                     <option value="kg">kg</option>
@@ -616,7 +616,7 @@ export default function HealthProfilePanel() {
                   logMetric.mutate({ metric: 'weight', value, unit: weightUnit });
                 }}
                 disabled={logMetric.isPending}
-                className="glass-button min-h-10 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+                className="glass-button min-min-h-11 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
               >
                 Save
               </button>
@@ -631,9 +631,9 @@ export default function HealthProfilePanel() {
                 max={250}
                 value={restingHr}
                 onChange={(event) => setRestingHr(event.target.value)}
-                className="glass-input h-10 w-20 px-2 text-base pointer-coarse:min-h-11"
+                className="glass-input min-h-11 w-20 px-2 text-base pointer-coarse:min-h-11"
               />
-              <span className="flex h-10 items-center text-xs text-slate-500">bpm</span>
+              <span className="flex min-h-11 items-center text-xs text-slate-500">bpm</span>
             </div>
           </label>
           <button
@@ -647,7 +647,7 @@ export default function HealthProfilePanel() {
               logMetric.mutate({ metric: 'resting_hr', value, unit: 'bpm' });
             }}
             disabled={logMetric.isPending}
-            className="glass-button min-h-10 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+            className="glass-button min-min-h-11 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
           >
             Save
           </button>
@@ -697,7 +697,7 @@ export default function HealthProfilePanel() {
             <select
               value={shareViewer}
               onChange={(event) => setShareViewer(event.target.value)}
-              className="glass-input mt-1 block h-10 w-full px-2 text-base capitalize pointer-coarse:min-h-11"
+              className="glass-input mt-1 block min-h-11 w-full px-2 text-base capitalize pointer-coarse:min-h-11"
             >
               <option value="">Choose...</option>
               {family.map((member) => (
@@ -712,7 +712,7 @@ export default function HealthProfilePanel() {
             <select
               value={shareScope}
               onChange={(event) => setShareScope(event.target.value as HealthShare['scope'])}
-              className="glass-input mt-1 block h-10 px-2 text-base pointer-coarse:min-h-11"
+              className="glass-input mt-1 block min-h-11 px-2 text-base pointer-coarse:min-h-11"
             >
               <option value="sleep">Sleep</option>
               <option value="nutrition">Nutrition</option>
@@ -732,7 +732,7 @@ export default function HealthProfilePanel() {
               share.mutate({ viewer: shareViewer, scope: shareScope, enabled: true });
             }}
             disabled={share.isPending || !shareViewer}
-            className="glass-button min-h-10 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+            className="glass-button min-min-h-11 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
           >
             Share
           </button>
@@ -754,7 +754,7 @@ export default function HealthProfilePanel() {
         <button
           type="button"
           onClick={() => void exportData()}
-          className="glass-button mt-2 flex min-h-10 items-center gap-2 px-3 text-xs font-semibold pointer-coarse:min-h-11"
+          className="glass-button mt-2 flex min-min-h-11 items-center gap-2 px-3 text-xs font-semibold pointer-coarse:min-h-11"
         >
           <Download size={13} />
           Download my health data
