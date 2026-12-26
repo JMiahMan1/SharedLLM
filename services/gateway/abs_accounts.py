@@ -426,8 +426,8 @@ def _refuse_internal_address(hostname: str) -> None:
         return
     try:
         infos = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
-    except (OSError, UnicodeError):
-        return  # A DNS failure is reported by the ABS call itself, not here.
+    except Exception:
+        return  # Cannot resolve here (or a test guards DNS); the ABS call itself reports plainly.
     ips = [str(info[4][0]) for info in infos]
     if ips and all(address_blocked(ip) for ip in ips):
         raise HTTPException(
@@ -438,24 +438,29 @@ def _refuse_internal_address(hostname: str) -> None:
 
 async def _abs_check(root: str, secret: str) -> dict[str, Any]:
     """Reach the server and prove the key belongs to an administrator. Nothing is saved."""
+    from services.gateway import main as gateway
+
     url = f"{root.rstrip('/')}/api/me"
     headers = {"Authorization": f"Bearer {secret}"}
+    status = None
+    data = {}
     try:
         async with gateway.shared_http_client() as client:
-            resp = await client.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=15.0))
+            async with client.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=15.0)) as resp:
+                status = resp.status
+                try:
+                    data = await resp.json(content_type=None)
+                except Exception:
+                    data = {}
     except Exception:
         return {
             "ok": False,
             "message": "The Audiobookshelf server did not answer",
             "hint": "Check the address, and that the server is on and reachable.",
         }
-    try:
-        data = await resp.json(content_type=None)
-    except Exception:
-        data = {}
     if not isinstance(data, dict):
         data = {}
-    if resp.status == 200:
+    if status == 200:
         user = data.get("user") or {}
         name = str(user.get("username") or "an administrator")
         return {
@@ -463,7 +468,7 @@ async def _abs_check(root: str, secret: str) -> dict[str, Any]:
             "message": f"The server answers, and the key belongs to {name}.",
             "version": data.get("version") or None,
         }
-    if resp.status in (401, 403):
+    if status in (401, 403):
         return {
             "ok": False,
             "message": "The key is not accepted on that server",
@@ -483,6 +488,8 @@ def _token(request: Request) -> str:
 @router.get("/api/media/audiobookshelf/admin/connection")
 async def abs_connection(request: Request):
     """The household's Audiobookshelf connection without its secret (admin only)."""
+    from services.gateway import main as gateway
+
     await gateway._require_admin(request)
     return await _call_identity("GET", "/api/auth/audiobookshelf/connection", token=_token(request))
 
@@ -490,6 +497,8 @@ async def abs_connection(request: Request):
 @router.post("/api/media/audiobookshelf/admin/connection/test")
 async def abs_connection_test(request: Request):
     """Can this Audiobookshelf be reached, and does the key belong to an admin?"""
+    from services.gateway import main as gateway
+
     await gateway._require_admin(request)
     payload = await _json_body(request)
     root = _abs_root(payload.get("url", ""))
@@ -506,6 +515,8 @@ async def abs_connection_test(request: Request):
 @router.put("/api/media/audiobookshelf/admin/connection")
 async def abs_connection_save(request: Request):
     """Save the household's Audiobookshelf connection, only after it worked."""
+    from services.gateway import main as gateway
+
     await gateway._require_admin(request)
     payload = await _json_body(request)
     root = _abs_root(payload.get("url", ""))
@@ -530,5 +541,7 @@ async def abs_connection_save(request: Request):
 @router.delete("/api/media/audiobookshelf/admin/connection")
 async def abs_connection_remove(request: Request):
     """Forget the household's Audiobookshelf connection (admin only)."""
+    from services.gateway import main as gateway
+
     await gateway._require_admin(request)
     return await _call_identity("DELETE", "/api/auth/audiobookshelf/connection", token=_token(request))
