@@ -8986,6 +8986,7 @@ def put_screen_rules(username: str, body: dict, session: Session = Depends(get_s
     for key in ("paused", "paused_until", "paused_at", "app_allow_until", "notify_levels", "app_policy"):
         if key in current and key not in rules:
             rules[key] = current[key]
+    _apply_app_changes(current, rules)
     _save_screen_rules(session, subject.username, rules, caller.username)
     session.commit()
     return {"username": subject.username, "rules": rules}
@@ -9080,11 +9081,42 @@ def _allow_app(rules: dict, package: str) -> None:
 
 
 def _refuse_app(rules: dict, package: str) -> None:
-    """A parent said no to an app: an earlier "always allow" no longer stands."""
+    """A parent said no to an app: no earlier yes stands, whether it was "always
+    allow", a place on the always-allowed list or an unblock for a while."""
     policy = app_vetting.clean_policy(rules.get("app_policy"))
     if policy["apps"].get(package) == "allow":
         policy["apps"].pop(package)
         rules["app_policy"] = policy
+    if package in (rules.get("always_allowed") or []):
+        rules["always_allowed"] = [p for p in rules["always_allowed"] if p != package]
+    if package in (rules.get("app_allow_until") or {}):
+        rules["app_allow_until"] = {p: until for p, until in rules["app_allow_until"].items() if p != package}
+
+
+def _answer_open_requests(session: Session, subject: User, caller: User, package: str) -> None:
+    """A parent allowed the app somewhere else: a request that still waits has its answer."""
+    for asked in session.exec(select(GuardRequest).where(
+            GuardRequest.username == subject.username, GuardRequest.kind.in_(("app", "app_unblock")),
+            GuardRequest.target == package, GuardRequest.status == "pending")).all():
+        asked.status = "approved"
+        asked.decided_by = caller.username
+        asked.decided_at = datetime.now(UTC).isoformat()
+        session.add(asked)
+
+
+def _closed_apps(rules: dict) -> set[str]:
+    return {*(rules.get("blocked_apps") or []), *(rules.get("uninstall_apps") or [])}
+
+
+def _apply_app_changes(before: dict, rules: dict) -> None:
+    """A parent edited the lists of blocked and allowed apps: what they changed
+    is their latest word on those apps and replaces every earlier answer."""
+    closed, was_closed = _closed_apps(rules), _closed_apps(before)
+    opened = set(rules.get("always_allowed") or []) - set(before.get("always_allowed") or [])
+    for package in closed - was_closed - opened:
+        _refuse_app(rules, package)
+    for package in was_closed - closed:
+        _allow_app(rules, package)
 
 
 def _save_app_policy(session: Session, subject: User, policy: dict, by: str) -> None:
@@ -9155,14 +9187,7 @@ def put_app_override(username: str, package: str, body: dict, session: Session =
     rules["app_policy"] = policy
     if mode == "allow":
         _allow_app(rules, package)
-        # A request for it that is still open has its answer now.
-        for asked in session.exec(select(GuardRequest).where(
-                GuardRequest.username == subject.username, GuardRequest.kind == "app",
-                GuardRequest.target == package, GuardRequest.status == "pending")).all():
-            asked.status = "approved"
-            asked.decided_by = caller.username
-            asked.decided_at = datetime.now(UTC).isoformat()
-            session.add(asked)
+        _answer_open_requests(session, subject, caller, package)
     _save_screen_rules(session, subject.username, rules, caller.username)
     session.commit()
     return _app_policy_read(session, subject, caller)
@@ -9232,6 +9257,12 @@ def app_action(username: str, body: dict, session: Session = Depends(get_session
     rules = _screen_rules(session, subject.username)
     listed = [p for p in rules.get(key) or [] if p != package]
     rules[key] = [*listed, package] if add else listed
+    # The parent's latest word: a block ends an earlier yes, an unblock an earlier no.
+    if add:
+        _refuse_app(rules, package)
+    elif action == "unblock":
+        _allow_app(rules, package)
+        _answer_open_requests(session, subject, caller, package)
     _save_screen_rules(session, subject.username, rules, caller.username)
     session.commit()
     return _app_policy_read(session, subject, caller)
@@ -9721,7 +9752,7 @@ def decide_guard_request(request_id: int, body: dict, session: Session = Depends
         rules = _screen_rules(session, subject.username)
         until = dict(rules.get("app_allow_until") or {})
         if always:
-            rules["blocked_apps"] = [p for p in rules.get("blocked_apps") or [] if p != request.target]
+            _allow_app(rules, request.target)
             limits = dict(rules.get("app_limits") or {})
             limits.pop(request.target, None)
             if limits:
