@@ -320,16 +320,7 @@ async def confirm_abs_setup(request: Request):
     from services.gateway import main as gateway
 
     admin = await gateway._require_admin(request)
-    async with gateway.shared_http_client() as client:
-        async with client.get(
-            f"{gateway.IDENTITY_SVC}/api/auth/audiobookshelf/connection/credentials",
-            params={"username": admin},
-            headers={"X-Internal-Secret": gateway.INTERNAL_SECRET},
-            timeout=aiohttp.ClientTimeout(total=8.0),
-        ) as resp:
-            creds = await resp.json(content_type=None) if resp.status == 200 else {}
-    if not isinstance(creds, dict) or not creds.get("configured"):
-        raise HTTPException(status_code=400, detail="Connect Audiobookshelf first in the connection card above.")
+    creds = await _management_creds(request)
     try:
         body = await request.json()
     except Exception:
@@ -511,11 +502,10 @@ def _token(request: Request) -> str:
     return request.headers.get("Authorization", "")
 
 
-async def _management_creds(request: Request) -> dict[str, Any]:
-    """Stored household ABS admin connection, for account management only."""
+async def _stored_connection(admin: str) -> dict[str, Any]:
+    """The household's saved connection with its key, only ever for an administrator; empty when there is none."""
     from services.gateway import main as gateway
 
-    admin = await gateway._require_admin(request)
     async with gateway.shared_http_client() as client:
         async with client.get(
             f"{gateway.IDENTITY_SVC}/api/auth/audiobookshelf/connection/credentials",
@@ -524,9 +514,24 @@ async def _management_creds(request: Request) -> dict[str, Any]:
             timeout=aiohttp.ClientTimeout(total=8.0),
         ) as resp:
             data = await resp.json(content_type=None) if resp.status == 200 else {}
-    if not isinstance(data, dict) or not data.get("configured"):
-        raise HTTPException(status_code=400, detail="Connect Audiobookshelf first in the connection card above.")
-    return data
+    return data if isinstance(data, dict) and data.get("configured") else {}
+
+
+async def _management_creds(request: Request) -> dict[str, Any]:
+    """The login for managing accounts: the saved connection, else the administrator's own login as before."""
+    from services.gateway import main as gateway
+
+    admin = await gateway._require_admin(request)
+    return await _stored_connection(admin) or await gateway._resolve_identity_from_request(request)
+
+
+async def _secret_or_stored(payload: dict[str, Any], admin: str, root: str) -> str:
+    """The key that was typed in; left empty, the saved one, but only for the same server."""
+    secret = str(payload.get("secret") or "").strip()
+    if secret:
+        return secret
+    stored = await _stored_connection(admin)
+    return str(stored.get("audiobookshelf_api_key") or "") if _abs_root(stored.get("audiobookshelf_url", "")) == root else ""
 
 
 @router.get("/api/media/audiobookshelf/admin/connection")
@@ -562,21 +567,9 @@ async def abs_connection_test(request: Request):
             content={"detail": "The Audiobookshelf address must start with https://"},
         )
     _refuse_internal_address(parts.hostname)
-    secret = str(payload.get("secret") or "")
-    if not secret.strip():
-        async with gateway.shared_http_client() as client:
-            async with client.get(
-                f"{gateway.IDENTITY_SVC}/api/auth/audiobookshelf/connection/credentials",
-                params={"username": admin},
-                headers={"X-Internal-Secret": gateway.INTERNAL_SECRET},
-                timeout=aiohttp.ClientTimeout(total=8.0),
-            ) as resp:
-                stored = await resp.json(content_type=None) if resp.status == 200 else {}
-        stored_url = _abs_root((stored or {}).get("audiobookshelf_url", "")) if isinstance(stored, dict) else ""
-        if isinstance(stored, dict) and stored.get("configured") and stored_url == root and stored.get("audiobookshelf_api_key"):
-            secret = str(stored["audiobookshelf_api_key"])
-        else:
-            return JSONResponse(status_code=422, content={"detail": "Enter the administrator's API key."})
+    secret = await _secret_or_stored(payload, admin, root)
+    if not secret:
+        return JSONResponse(status_code=422, content={"detail": "Enter the administrator's API key."})
     return await _abs_check(root, secret)
 
 
@@ -595,21 +588,9 @@ async def abs_connection_save(request: Request):
             content={"detail": "The Audiobookshelf address must start with https://"},
         )
     _refuse_internal_address(parts.hostname)
-    secret = str(payload.get("secret") or "")
-    if not secret.strip():
-        async with gateway.shared_http_client() as client:
-            async with client.get(
-                f"{gateway.IDENTITY_SVC}/api/auth/audiobookshelf/connection/credentials",
-                params={"username": admin},
-                headers={"X-Internal-Secret": gateway.INTERNAL_SECRET},
-                timeout=aiohttp.ClientTimeout(total=8.0),
-            ) as resp:
-                stored = await resp.json(content_type=None) if resp.status == 200 else {}
-        stored_url = _abs_root((stored or {}).get("audiobookshelf_url", "")) if isinstance(stored, dict) else ""
-        if isinstance(stored, dict) and stored.get("configured") and stored_url == root and stored.get("audiobookshelf_api_key"):
-            secret = str(stored["audiobookshelf_api_key"])
-        else:
-            return JSONResponse(status_code=422, content={"detail": "Enter the administrator's API key."})
+    secret = await _secret_or_stored(payload, admin, root)
+    if not secret:
+        return JSONResponse(status_code=422, content={"detail": "Enter the administrator's API key."})
     tested = await _abs_check(root, secret)
     if not tested.get("ok"):
         return JSONResponse(
