@@ -6,16 +6,21 @@ service, which enforces room/membership/role rules.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import hashlib
 import json as _json
 import logging
+import time
 from typing import Any
 from urllib.parse import quote, unquote
 
 import aiohttp
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from services.common.chat_files import FILE_HEADERS, TOO_LARGE, declared_size, max_bytes, max_mb
+from services.common.link_preview import MAX_URL_CHARS, FetchFailed, Refused, build_preview
 from services.gateway.config import CHAT_SVC, IDENTITY_SVC, INTERNAL_SECRET, LLM_URL
 
 log = logging.getLogger("gateway.chat_routes")
@@ -182,6 +187,108 @@ async def create_room(request: Request):
 async def get_room(room_id: str, request: Request):
     ident = await _identity(request)
     return await _call("GET", f"/rooms/{_q(room_id)}", ident=ident)
+
+
+# --- Link previews -----------------------------------------------------------------
+#
+# The general part of a preview (address checks, fetch, parse, thumbnail) is shared
+# with the private chat in services/common/link_preview.py. This is the family
+# chat's own route, its own rate limit and its own kept previews; nothing here is
+# shared with the private chat's storage, keys or routes.
+
+#: Previews per person per window (the family chat's own limit).
+RATE_LIMIT = 30
+RATE_WINDOW_S = 60
+#: A kept preview is forgotten after this long, so ten readers cause one fetch.
+PREVIEW_KEEP_S = 24 * 60 * 60
+#: A page that gave none is asked again sooner: it may have been away.
+NO_PREVIEW_KEEP_S = 60 * 60
+
+
+def _preview_now() -> float:
+    """The clock the window is counted on. A seam, so a test cannot straddle a boundary."""
+    return time.time()
+
+
+def _claim_preview(user: str, now: float | None = None) -> bool:
+    """Count one preview for ``user``; False once ``RATE_LIMIT`` are used in this window."""
+    from services.gateway.cache import get_redis
+
+    window = int((now if now is not None else _preview_now()) // RATE_WINDOW_S)
+    key = f"family-chat:link-preview:{user}:{window}"
+    r = get_redis()
+    count = r.incr(key)
+    if count == 1:
+        r.expire(key, RATE_WINDOW_S * 2)
+    return int(count) <= RATE_LIMIT
+
+
+def _preview_cache_key(url: str) -> str:
+    """The key a kept preview is stored under; the address itself is never a key."""
+    return "family-chat:link-preview:cache:" + hashlib.sha256(url.encode("utf-8")).hexdigest()
+
+
+def _kept_preview(key: str) -> dict[str, Any] | None:
+    """What is kept for this address: ``{"preview": ...}``, or None when nobody has asked lately."""
+    from services.gateway.cache import get_redis
+
+    try:
+        kept = _json.loads(get_redis().get(key) or "null")
+    except Exception:
+        return None
+    return kept if isinstance(kept, dict) and "preview" in kept else None
+
+
+def _keep_preview(key: str, answer: dict[str, Any]) -> None:
+    from services.gateway.cache import get_redis
+
+    with contextlib.suppress(Exception):  # not kept: the page is asked again next time
+        get_redis().set(key, _json.dumps(answer), ex=PREVIEW_KEEP_S if answer["preview"] else NO_PREVIEW_KEEP_S)
+
+
+@router.post("/rooms/{room}/link-preview")
+async def room_link_preview(room: str, request: Request):
+    """``{"preview": ...}`` for a link in a message of a room, or ``{"preview": null}`` when it has none.
+
+    ``room`` is what the chat page calls the conversation: a room copied from Talk goes by its old
+    token there. Only a member may ask. A page is fetched once for everybody who reads the message,
+    and only fetching counts towards ``RATE_LIMIT``, so scrolling through a long chat never runs out.
+    A link without a preview is an ordinary answer, not an error: the thread just shows the link.
+    """
+    ident = await _identity(request)
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="A JSON body is required.") from exc
+    url = body.get("url") if isinstance(body, dict) else None
+    if not isinstance(url, str) or not url.strip() or len(url) > MAX_URL_CHARS:
+        raise HTTPException(status_code=422, detail="url is required.")
+    url = url.strip()
+    found = await _call("GET", f"/internal/talk/rooms/{_q(room)}", ident=ident)
+    # The chat service answers a room only to its members; anyone else gets 403.
+    await _call("GET", f"/rooms/{_q(found['room_id'])}", ident=ident)
+    key = _preview_cache_key(url)
+    kept = await asyncio.to_thread(_kept_preview, key)
+    if kept is not None:
+        return kept
+    try:
+        allowed = await asyncio.to_thread(_claim_preview, ident["user"])
+    except Exception as exc:
+        log.warning("[family-chat] link preview limit unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Link previews are unavailable right now.") from exc
+    if not allowed:
+        return JSONResponse(status_code=429, content={"detail": "Too many link previews; try again in a minute."},
+                            headers={"Retry-After": str(RATE_WINDOW_S)})
+    preview = None
+    try:
+        preview = await build_preview(url)
+    except (Refused, FetchFailed) as exc:
+        log.debug("[family-chat] no link preview: %s", type(exc).__name__)  # never the address
+    except Exception as exc:
+        log.warning("[family-chat] link preview failed: %s", type(exc).__name__)
+    answer = {"preview": preview}
+    await asyncio.to_thread(_keep_preview, key, answer)
+    return answer
 
 
 @router.post("/rooms/{room_id}/members")

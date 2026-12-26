@@ -165,6 +165,7 @@ import type {
   ArcadeGamesResponse,
   ArcadeScoreboardResponse,
   ArcadeSort,
+  ArcadeFamilyScoresResponse,
   ArcadeHighscoresResponse,
   ArcadeCollection,
   FamilyGamesResponse,
@@ -5973,6 +5974,12 @@ export const api = {
     return resp.data;
   },
 
+  /** The card of a link in the family chat, or null when the page gives none. */
+  async getChatLinkPreview(room: string, url: string): Promise<unknown> {
+    const resp = await apiClient.post(`/api/chat/rooms/${encodeURIComponent(room)}/link-preview`, { url }, { timeout: 20_000 });
+    return resp.data?.preview ?? null;
+  },
+
   async nudgePrivateChat(token: string): Promise<{ nudged: string[]; next_in: number }> {
     const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/nudge`);
     return resp.data;
@@ -6263,6 +6270,21 @@ export const api = {
     const resp = await apiClient.get('/api/arcade/highscores', {
       params: collection === 'family' ? { collection } : undefined,
     });
+    return resp.data;
+  },
+
+  /** Finished matches of the family games and the people their scores sit under. */
+  async getArcadeFamilyScores(): Promise<ArcadeFamilyScoresResponse> {
+    const resp = await apiClient.get('/api/arcade/scores');
+    return resp.data;
+  },
+
+  /** Admin: name a person, mark them guest or family, or join two records. */
+  async updateArcadePerson(
+    personId: number,
+    body: { name?: string; kind?: 'family' | 'guest'; same_as?: number },
+  ): Promise<{ success?: boolean; error?: string }> {
+    const resp = await apiClient.post(`/api/arcade/people/${personId}`, body);
     return resp.data;
   },
 

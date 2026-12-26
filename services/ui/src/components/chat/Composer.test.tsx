@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render as draw, screen, waitFor } from '@testing-library/react';
 import Composer from './Composer';
 import { isImeKey } from '../../lib/keyboard';
 
-vi.mock('../../services/api', () => ({ api: { getTalkMentions: vi.fn().mockResolvedValue({ detail: { mentions: [] } }) } }));
+const getChatLinkPreview = vi.hoisted(() => vi.fn());
+vi.mock('../../services/api', () => ({ api: { getTalkMentions: vi.fn().mockResolvedValue({ detail: { mentions: [] } }), getChatLinkPreview } }));
+
+const render = (ui: React.ReactElement) => draw(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 
 function Chat({ onSend = () => undefined }: { onSend?: (text: string) => void }) {
   const [token, setToken] = useState('room-a');
@@ -78,5 +82,19 @@ describe('isImeKey', () => {
     expect(isImeKey({ keyCode: 13, nativeEvent: { isComposing: true } })).toBe(true);
     expect(isImeKey({ keyCode: 229, nativeEvent: { isComposing: false } })).toBe(true);
     expect(isImeKey({ keyCode: 13, nativeEvent: { isComposing: false } })).toBe(false);
+  });
+
+  it('shows the card of a link before it is sent, and can leave it out', async () => {
+    getChatLinkPreview.mockImplementation(async (_room: string, url: string) => ({ url, title: 'How to build a kite', kind: 'link' }));
+    const onSend = vi.fn();
+    render(<Chat onSend={onSend} />);
+    fireEvent.change(box(), { target: { value: 'Look: https://kites.example/build' } });
+    await waitFor(() => expect(screen.getByTestId('chat-link-draft').textContent).toContain('How to build a kite'), { timeout: 3000 });
+    expect(getChatLinkPreview).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByLabelText('Send without a preview'));
+    expect(screen.queryByTestId('chat-link-draft')).toBeNull();
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(onSend).toHaveBeenCalledWith('Look: <https://kites.example/build>');
   });
 });
