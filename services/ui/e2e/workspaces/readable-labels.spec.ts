@@ -166,6 +166,8 @@ async function runReadableCheck(page: Page, info: import('@playwright/test').Tes
     // --- Workspace IDE (long file names, panels) ---
     await page.goto('/workspaces?select=alpha-long');
     await expect(page.locator('[data-testid="workspace-ide"]')).toBeVisible({ timeout: 15_000 });
+    // Title/status chrome stays visible so assertReadable measures it too.
+    await expect(page.locator('[data-testid="workspace-ide"]').getByText(LONG_NAME).first()).toBeVisible({ timeout: 15_000 });
     if (zoom !== 1) await enlargeText(page, zoom);
 
     // Explorer / files panel with long file names.
