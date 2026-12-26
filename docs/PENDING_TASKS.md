@@ -565,8 +565,8 @@ existing Nextcloud private calendars need migration.
   storage, redirecting legacy `/family?private=1` and `/family?beloved=...`
   links directly to `/beloved`.
 - Voice-accessible private briefings: **Shipped (2026-12-22):** "our briefing"/"the beloved briefing" on the voice fast path reads a daily
-- Beloved is readable and whole on every phone (asked 2026-12-23): it follows the Jarvis theme inside Jarvis OS, has its own readable day and night theme as a separate app, and no text is cut off on small phones or with enlarged text. Shipped for the Beloved page and the private chat. Open: the same check for the private gallery, slideshow, calls, and family chat. Owner: ui.
   briefing aloud for one of the couple only (`services/gateway/beloved_briefing.py`):
+- Beloved is readable and whole on every phone (asked 2026-12-23): it follows the Jarvis theme inside Jarvis OS, has its own readable day and night theme as a separate app, and no text is cut off on small phones or with enlarged text. Shipped for the Beloved page and the private chat. Open: the same check for the private gallery, slideshow, calls, and family chat. Owner: ui.
   today's devotion or the couple's own study, the next queued encouragement
   for the listener and how many more are waiting (never a sealed record;
   anyone not one of the couple gets the ordinary chat path, naming nothing;

@@ -65,13 +65,8 @@ function done(run: Run) {
   // Brief: check visible text >= 12px, no cut words, no sideways scroll.
   // "covered by <a>/<div>" is an interactive element overlapping text --
   // not a cut/short-size issue, so filter those out.
-  // Explicitly filter out the harmless "covered by ..." finding rather than
-  // silently discarding any finding with other wording.
-  const cutOrTiny = run.found.filter((f) =>
-    /^tiny |^off the screen|^cut at the side|^cut at the bottom/.test(f) &&
-    !/^covered by /.test(f)
-  );
-  expect(cutOrTiny, cutOrTiny.join('\n')).toEqual([]);
+  const findings = run.found.filter((f) => !/^covered by /.test(f));
+  expect(findings, findings.join('\n')).toEqual([]);
   expect(run.errors, `page errors: ${run.errors.join(' | ')}`).toEqual([]);
   expect(run.mocks.unmocked, `unmocked: ${run.mocks.unmocked.join(', ')}`).toEqual([]);
 }
