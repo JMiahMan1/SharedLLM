@@ -79,21 +79,21 @@ provider defaults).
   5. Managing never opens somebody's mail. Every change is in the audit log.
 - Audiobookshelf admin integration, improved (requested 2026-12-23): the same
   way of working as the MailCow integration, each with its own connection.
-  Done (first piece): admin answer shows server accounts beside household
+  Done (first pieces): admin answer shows server accounts beside household
   people (linked / not linked / linked but access refused / account without a
   person); plan-then-confirm set-up (plan changes nothing) creates/links
   accounts one person or all with a random password per new account and reports
   per person what worked or failed, with Try again (Music Assistant included);
-  admin page at /admin/audiobookshelf. Still open:
-  1. A page for the household's connection: address and admin key, tested before
-     it is saved, server version and state; the key is never shown again.
-  2. Turn accounts on and off, reset a password, choose libraries (per person
+  admin page at /admin/audiobookshelf; household connection (address + admin
+  key, tested before save, server version and state, encrypted, admin-only,
+  audited). Still open:
+  1. Turn accounts on and off, reset a password, choose libraries (per person
      or all); richer link/create flows beyond the same-name link and set-up.
-  3. Each person links their own account with its password, or creates one when
+  2. Each person links their own account with its password, or creates one when
      an admin allows it, by role or person.
-  4. Usage: listening per library and person as far as that person allows,
+  3. Usage: listening per library and person as far as that person allows,
      sessions now, disk, server log with a filter; changes in the audit log.
-  5. One shared base for admin integrations (connection, test, linking people,
+  4. One shared base for admin integrations (connection, test, linking people,
      permissions, audit), used by both, so the next one is little work.
 - Faults found in the logs on 2026-12-23, being fixed: the control plane's own
   backup and key-rotation checks can never work inside its container; chat
@@ -103,16 +103,8 @@ provider defaults).
 
 ### Workspaces: modes and audio (ui + gateway + workspace + Alpaca) - in progress
 
-- **Modes** in the same workspace (music, writing, code, pictures, slides, games):
-  changing the mode only changes which tools are in front. Open tabs, the
-  terminal and unsaved text stay as they are.
-- **Chords and sheet music for any song**: a button in the music tools and a
-  Jarvis tool that write a chord sheet, sheet music, MusicXML and MIDI from a
-  song file, with a report of how well they match the recording.
-- **Podcasts and conversations** with natural voices, made from a script in the
-  workspace, with songs or clips between the lines.
-- The steps and settings behind a finished song, sheet or podcast are kept in
-  the workspace next to it.
+Shipped (see the feature map): modes, chords and sheet music, podcasts, and the
+steps behind every finished work.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 

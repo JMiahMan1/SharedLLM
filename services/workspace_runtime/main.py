@@ -2389,6 +2389,32 @@ def create_workspace(ws: Workspace, x_internal_secret: str | None = Header(defau
         return {"status": "SUCCESS", "workspace": _workspace_to_dict(ws)}
 
 
+WORKSPACE_MODES = ("everything", "music", "writing", "code", "pictures", "slides", "games")
+
+
+class WorkspaceModeRequest(WorkspaceRef):
+    mode: str
+
+
+@app.put("/workspaces/{workspace_id}/mode")
+def set_workspace_mode(workspace_id: str, req: WorkspaceModeRequest, x_internal_secret: str | None = Header(default=None)):
+    """Choose what a workspace is used for: anyone who may write in it may choose."""
+    _require_internal_secret(x_internal_secret)
+    if req.mode not in WORKSPACE_MODES:
+        raise HTTPException(status_code=422, detail=f"Unknown mode. Use one of: {', '.join(WORKSPACE_MODES)}.")
+    req.workspace_id, req.local_path = workspace_id, None
+    workspace = _resolve_workspace(req)
+    _require_workspace_capability(workspace, "write")
+    with Session(engine) as session:
+        ws = session.get(Workspace, workspace["id"])
+        if not ws:
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        ws.mode = req.mode
+        session.add(ws)
+        session.commit()
+    return {"status": "SUCCESS", "mode": req.mode}
+
+
 @app.patch("/workspaces/{workspace_id}")
 def update_workspace(workspace_id: str, updates: dict, x_internal_secret: str | None = Header(default=None)):
     _require_internal_secret(x_internal_secret)
@@ -2432,7 +2458,7 @@ def update_workspace(workspace_id: str, updates: dict, x_internal_secret: str | 
             if "curator_worktree" in updates:
                 updates["curator_worktree"] = valid_wt
         for key, value in updates.items():
-            if key in {"id", "created_at", "sync_owner", "last_sync_at", "last_sync_status", "last_sync_error", "user_context"}:
+            if key in {"id", "mode", "created_at", "sync_owner", "last_sync_at", "last_sync_status", "last_sync_error", "user_context"}:
                 continue
             if hasattr(ws, key):
                 setattr(ws, key, value)
