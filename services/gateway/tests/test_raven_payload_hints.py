@@ -54,6 +54,7 @@ NON_EXECUTION_TOOLS = {
     "StudioSongMixRequest",
     "StudioSongsRequest",
     "StudioSongStepsRequest",
+    "StudioSheetsEditRequest",
     "StudioSongForgetRequest",
     "StudioAnimationRequest",
     "StudioDeckRequest",

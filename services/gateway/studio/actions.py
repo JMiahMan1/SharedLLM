@@ -8,6 +8,7 @@ chat cannot get different answers to the same request.
 """
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
@@ -66,6 +67,9 @@ class NarrationBody(WorkspaceBody):
     voice: str | None = None
     voices: dict[str, str] | None = Field(
         default=None, max_length=12, description="A conversation: who speaks and how each one sounds; text is then lines 'Name: words'")
+    takes: int = Field(default=3, ge=1, le=5, description="For a conversation: how often each line is spoken; the best one is used")
+    path: str | None = Field(default=None, description="A conversation to change: only new or different lines are spoken")
+    again: list[int] = Field(default_factory=list, max_length=200, description="With path: line numbers, from 1, to speak once more")
     wait: bool = Field(default=False, description="For a conversation: answer when it is saved instead of at once")
 
 
@@ -91,6 +95,7 @@ class SongBody(WorkspaceBody):
     key: str | None = Field(default=None, max_length=20, description="C major")
     bpm: int | None = Field(default=None, ge=40, le=220)
     seed: Seed
+    versions: int = Field(default=1, ge=1, le=4, description="So many different takes to choose from")
     wait: bool = Field(default=False, description="Answer when the song is saved instead of at once")
 
 
@@ -135,6 +140,25 @@ class SongMixBody(WorkspaceBody):
 
 class SongStepsBody(WorkspaceBody):
     path: str = Field(..., max_length=500, description="Workspace-relative sound, or folder of sheets")
+
+
+class SheetNote(BaseModel):
+    start: int = Field(..., ge=0, description="Sixteenths from the beginning")
+    stop: int = Field(..., ge=1)
+    pitch: int = Field(..., ge=0, le=127, description="Middle C is 60")
+    text: str | None = Field(default=None, max_length=60, description="The syllable sung on it")
+    word: int | None = Field(default=None, description="As song.json has it; none for a new word")
+
+
+class SheetsEditBody(WorkspaceBody):
+    path: str = Field(..., max_length=500, description="Workspace-relative folder of the sheets")
+    title: str | None = Field(default=None, max_length=120)
+    bpm: int | None = Field(default=None, ge=30, le=260)
+    transpose: int = Field(default=0, ge=-12, le=12, description="Half steps")
+    bars: dict[str, str] | None = Field(default=None, max_length=1000, description="Bar number: its chords, like Am G; empty keeps the chord before")
+    sections: dict[str, str] | None = Field(default=None, max_length=200, description="Bar number: the name of the part that begins there")
+    notes: list[SheetNote] | None = Field(default=None, max_length=4000, description="All notes of the tune, as song.json has them")
+    undo: bool = Field(default=False, description="Back to how it was heard")
 
 
 class SongForgetBody(WorkspaceBody):
@@ -231,9 +255,13 @@ async def narration(body: NarrationBody, user: str) -> dict[str, Any]:
     if body.voices:
         try:
             talk = music_mod.script(body.text, body.voices)
+            parts = await music_mod.change_talk(body.workspace_id, body.path, talk, body.again, user) if body.path else ""
         except ValueError as exc:
             raise StudioActionError(400, str(exc)) from exc
-        return await music_mod.order(body.workspace_id, {"talk": talk}, name=body.name, user=user, wait=body.wait)
+        return await music_mod.order(body.workspace_id, {"talk": {**talk, "takes": body.takes}}, name=body.name, user=user,
+                                     source=body.path or "", material=parts, wait=body.wait)
+    if body.path:
+        raise StudioActionError(400, "Name the voices of the conversation too")
     asset = await media.narrate(body.workspace_id, body.text, name=body.name, voice=body.voice, user=user)
     return asset.to_dict()
 
@@ -250,9 +278,13 @@ async def song(body: SongBody, user: str) -> dict[str, Any]:
                "key": body.key or None, "bpm": body.bpm, "seed": body.seed}
     if not request["prompt"]:
         raise StudioActionError(400, "Describe how the song should sound")
-    return await music_mod.order(
-        body.workspace_id, {k: v for k, v in request.items() if v is not None}, name=body.name, user=user, wait=body.wait
-    )
+    request = {k: v for k, v in request.items() if v is not None}
+    if body.versions == 1:
+        return await music_mod.order(body.workspace_id, request, name=body.name, user=user, wait=body.wait)
+    made = await asyncio.gather(*(
+        music_mod.order(body.workspace_id, {**request, **({"seed": body.seed + number} if body.seed is not None else {})}, name=body.name, user=user, wait=body.wait)
+        for number in range(body.versions)))
+    return {"ok": True, "versions": made} if body.wait else {**made[0], "message": f"{body.versions} versions of the song are being made."}
 
 
 async def song_change(body: SongChangeBody, user: str) -> dict[str, Any]:
@@ -290,6 +322,18 @@ async def songs(body: WorkspaceBody, user: str) -> dict[str, Any]:
 
 async def song_steps(body: SongStepsBody, user: str) -> dict[str, Any]:
     return {"text": await music_mod.how_it_was_made(body.workspace_id, body.path, user)}
+
+
+async def sheets_edit(body: SheetsEditBody, user: str) -> dict[str, Any]:
+    changes = body.model_dump(include={"title", "bpm", "bars", "sections", "notes"}, exclude_none=True)
+    if body.transpose:
+        changes["transpose"] = body.transpose
+    if not changes and not body.undo:
+        raise StudioActionError(400, "Say what to change: title, bpm, transpose, bars, sections or notes")
+    try:
+        return await music_mod.edit_sheets(body.workspace_id, body.path, changes, undo=body.undo, user=user)
+    except ValueError as exc:
+        raise StudioActionError(400, str(exc)) from exc
 
 
 async def song_forget(body: SongForgetBody, user: str) -> dict[str, Any]:
@@ -383,14 +427,15 @@ ACTIONS: dict[str, Action] = {
                "payload fields: prompt, name, size, model."),
         Action("narration", NarrationBody, narration,
                "Speak text, or a podcast of several people, into assets/<name>.wav.",
-               "payload fields: text, name, voice; voices ({Name: sound}) with 'Name: words' lines."),
+               "payload fields: text, name, voice; voices ({Name: sound}) with 'Name: words' lines and [Music: path 0:05-0:20];"
+               " takes; path, again (change a podcast)."),
         Action("music", MusicBody, music,
                "Compose music from a description into assets/<name>.wav and record it in the manifest.",
                "payload fields: prompt (style, instruments, mood), name, seconds."),
         Action("song", SongBody, song,
                "Write and sing a whole song (up to 4 minutes) into assets/<name>.wav; takes a few minutes.",
                "payload fields: prompt (style, voice, instruments, harmonies), lyrics ([Verse]/[Chorus] lines), seconds,"
-               " name, key, bpm, seed."),
+               " name, key, bpm, seed, versions."),
         Action("song_change", SongChangeBody, song_change,
                "Change a song of the workspace into a new file: style, one section, longer, add or separate an"
                " instrument or the voices, a band around one voice, or sheets (chords, notes).",
@@ -406,6 +451,9 @@ ACTIONS: dict[str, Action] = {
         Action("song_steps", SongStepsBody, song_steps,
                "Tell how a sound or sheet music of the workspace was made, step by step.",
                "payload fields: path."),
+        Action("sheets_edit", SheetsEditBody, sheets_edit,
+               "Correct sheet music by hand: title, tempo, key, chords of a bar, parts, notes and words.",
+               "payload fields: path, title, bpm, transpose, bars ({bar: chords}), sections, notes, undo."),
         Action("song_forget", SongForgetBody, song_forget,
                "Take back a song that still waits in the queue, or put away one that failed.",
                "payload fields: job_id."),
