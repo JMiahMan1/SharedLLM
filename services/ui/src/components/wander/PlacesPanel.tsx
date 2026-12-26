@@ -299,8 +299,8 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
         <ul className="divide-y divide-white/5">
           {places.map((place) => (
             <li key={place.id} className="py-2" data-testid={`place-${place.id}`}>
-              <div className="flex min-h-11 items-center justify-between gap-3">
-                <span className="flex min-w-0 items-center gap-2 text-sm text-slate-200">
+              <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <span className="flex min-w-0 grow basis-[11em] items-center gap-2 text-sm text-slate-200">
                   {place.important && <ShieldAlert size={14} className="shrink-0 text-amber-300" />}
                   <span className="min-w-0 break-words [overflow-wrap:anywhere]">{place.name}</span>
                 </span>
