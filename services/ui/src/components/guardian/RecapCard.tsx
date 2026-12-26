@@ -69,7 +69,7 @@ export default function RecapCard({ username, name }: { username: string; name: 
             >
               <ChevronLeft size={16} />
             </button>
-            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300" data-testid="guardian-recap-range">
+            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-slate-300" data-testid="guardian-recap-range">
               {formatDayLabel(recap.week.start)} - {formatDayLabel(recap.week.end)}{current ? ' (so far)' : ''}
             </span>
             <button
@@ -101,14 +101,14 @@ export default function RecapCard({ username, name }: { username: string; name: 
                 <li key={c.category} className={`rounded-xl border p-3 text-xs ${LEVEL_STYLE[c.level]}`}>
                   <span className="flex items-center gap-1.5 font-semibold">
                     <AlertTriangle size={14} className="shrink-0" />
-                    <span className="truncate">{c.label}</span>
-                    <span className="ml-auto shrink-0 rounded-full bg-black/25 px-2 py-0.5 text-[10px] uppercase tracking-wider opacity-90">
+                    <span className="break-words [overflow-wrap:anywhere]">{c.label}</span>
+                    <span className="ml-auto shrink-0 rounded-full bg-black/25 px-2 py-0.5 text-xs uppercase tracking-wider opacity-90">
                       {c.level}{c.count > 1 ? ` | ${c.count}×` : ''}
                     </span>
                   </span>
                   {c.latest?.excerpt && <span className="mt-1.5 block rounded-lg bg-black/20 px-2.5 py-1.5 text-slate-200">"{c.latest.excerpt}"</span>}
                   {c.latest?.review?.by === 'model' && c.latest.review.reason && (
-                    <span className="mt-1.5 block text-[11px] text-slate-300/90" data-testid="guardian-concern-review">
+                    <span className="mt-1.5 block text-xs text-slate-300/90" data-testid="guardian-concern-review">
                       {c.latest.review.verdict === 'doubted' ? 'Local model unsure' : 'Checked by the local model'}: {c.latest.review.reason}
                     </span>
                   )}
@@ -119,7 +119,7 @@ export default function RecapCard({ username, name }: { username: string; name: 
 
           {recap.highlights.length > 0 && (
             <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/[0.06] p-3">
-              <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+              <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300">
                 <Sparkles size={13} /> Highlights
               </p>
               <ul className="list-disc space-y-1 pl-5 text-xs text-slate-200" data-testid="guardian-highlights">
@@ -131,14 +131,14 @@ export default function RecapCard({ username, name }: { username: string; name: 
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 text-xs">
             {recap.screen && (
               <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3 space-y-1">
-                <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-slate-400">
                   <Clock size={12} className="text-sky-300" /> Screen time a day
                 </p>
                 <p className="text-base font-bold text-white sm:text-lg" data-testid="guardian-screen">
                   {duration(recap.screen.daily_avg_min * 60000)}
                 </p>
                 {recap.screen.change_pct !== null && (
-                  <p className={`text-[11px] font-medium ${recap.screen.change_pct > 15 ? 'text-amber-300' : recap.screen.change_pct < 0 ? 'text-emerald-300' : 'text-slate-400'}`}>
+                  <p className={`text-xs font-medium ${recap.screen.change_pct > 15 ? 'text-amber-300' : recap.screen.change_pct < 0 ? 'text-emerald-300' : 'text-slate-400'}`}>
                     {recap.screen.change_pct >= 0 ? '+' : ''}{recap.screen.change_pct}% vs last week
                   </p>
                 )}
@@ -146,28 +146,28 @@ export default function RecapCard({ username, name }: { username: string; name: 
             )}
             {recap.screen && (
               <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3 space-y-1">
-                <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-slate-400">
                   <Moon size={12} className="text-indigo-300" /> Late nights
                 </p>
                 <p className="text-base font-bold text-white sm:text-lg">{recap.screen.late_nights}</p>
-                <p className="text-[11px] text-slate-400">{device} after 10 pm</p>
+                <p className="text-xs text-slate-400">{device} after 10 pm</p>
               </div>
             )}
             <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3 space-y-1">
-              <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
+              <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-slate-400">
                 <MessageSquare size={12} className="text-emerald-300" /> Calls &amp; texts
               </p>
               <p className="text-base font-bold text-white sm:text-lg">{recap.comms.calls} | {recap.comms.messages}</p>
-              <p className="text-[11px] text-slate-400">with {Math.max(recap.comms.call_contacts, recap.comms.message_contacts)} people</p>
+              <p className="text-xs text-slate-400">with {Math.max(recap.comms.call_contacts, recap.comms.message_contacts)} people</p>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3 space-y-1">
-              <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
+              <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-slate-400">
                 <BookOpen size={12} className="text-amber-300" /> Bible
               </p>
               <p className="text-base font-bold text-white sm:text-lg">
                 {recap.faith.bible_days} day{recap.faith.bible_days === 1 ? '' : 's'}
               </p>
-              <p className="text-[11px] text-slate-400">this week</p>
+              <p className="text-xs text-slate-400">this week</p>
             </div>
           </div>
 
@@ -175,14 +175,14 @@ export default function RecapCard({ username, name }: { username: string; name: 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3 text-xs">
               {recap.top_apps.length > 0 && (
                 <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
-                  <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
                     <Smartphone size={12} className="text-sky-300" /> Top apps
                   </p>
                   <ul className="space-y-1.5 text-slate-200">
                     {recap.top_apps.map((a) => (
                       <li key={a.package} className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5">
-                        <span className="truncate font-medium">{appName(a.package)}</span>
-                        <span className="shrink-0 font-mono text-[11px] text-slate-400">{duration(a.minutes * 60000)}</span>
+                        <span className="break-words [overflow-wrap:anywhere] font-medium">{appName(a.package)}</span>
+                        <span className="shrink-0 font-mono text-xs text-slate-400">{duration(a.minutes * 60000)}</span>
                       </li>
                     ))}
                   </ul>
@@ -190,12 +190,12 @@ export default function RecapCard({ username, name }: { username: string; name: 
               )}
               {recap.media.length > 0 && (
                 <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
-                  <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
                     <PlayCircle size={12} className="text-purple-300" /> Played and watched
                   </p>
                   <ul className="space-y-1.5 text-slate-200">
                     {recap.media.map((m) => (
-                      <li key={m.title} className="truncate rounded-lg bg-white/[0.03] px-2.5 py-1.5">
+                      <li key={m.title} className="break-words [overflow-wrap:anywhere] rounded-lg bg-white/[0.03] px-2.5 py-1.5">
                         {m.title}{m.count > 1 ? ` (${m.count}×)` : ''}
                       </li>
                     ))}
@@ -204,15 +204,15 @@ export default function RecapCard({ username, name }: { username: string; name: 
               )}
               {(recap.web.top.length > 0 || recap.web.blocked.length > 0) && (
                 <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
-                  <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
                     <Globe size={12} className="text-emerald-300" /> Websites
                   </p>
                   <ul className="space-y-1.5 text-slate-200">
                     {recap.web.top.map((w) => (
-                      <li key={w.domain} className="truncate rounded-lg bg-white/[0.03] px-2.5 py-1.5">{w.domain}</li>
+                      <li key={w.domain} className="break-words [overflow-wrap:anywhere] rounded-lg bg-white/[0.03] px-2.5 py-1.5">{w.domain}</li>
                     ))}
                     {recap.web.blocked.map((w) => (
-                      <li key={`b-${w.domain}`} className="truncate rounded-lg border border-amber-400/20 bg-amber-400/10 px-2.5 py-1.5 text-amber-200">
+                      <li key={`b-${w.domain}`} className="break-words [overflow-wrap:anywhere] rounded-lg border border-amber-400/20 bg-amber-400/10 px-2.5 py-1.5 text-amber-200">
                         {w.domain} (blocked {w.count}×)
                       </li>
                     ))}

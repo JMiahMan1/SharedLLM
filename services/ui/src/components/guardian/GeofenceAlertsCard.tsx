@@ -83,7 +83,7 @@ export default function GeofenceAlertsCard({ username, name }: GeofenceAlertsCar
               </span>
               <div className="min-w-0 space-y-1">
                 <p className="font-semibold text-white">Photo and video safety scan</p>
-                <p className="text-[11px] leading-relaxed text-slate-400">
+                <p className="text-xs leading-relaxed text-slate-400">
                   Checks new photos and videos on your child's phone - a small downscaled
                   copy, never the original - for safety concerns with your household AI.
                   Covers the gallery, picture texts and chat images the phone can see.
@@ -125,7 +125,7 @@ export default function GeofenceAlertsCard({ username, name }: GeofenceAlertsCar
                     data-testid={`geofence-row-${place.id}`}
                   >
                     <div className="min-w-0 flex-1 pr-2">
-                      <p className="truncate font-semibold text-white">{place.name}</p>
+                      <p className="break-words [overflow-wrap:anywhere] font-semibold text-white">{place.name}</p>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
