@@ -41,6 +41,11 @@ async function mockApi(page: Page) {
 
     if (p === '/api/users/me') return route.fulfill({ json: ADMIN });
     if (p === '/api/media/audiobookshelf/admin/accounts') return route.fulfill({ json: { people, accounts } });
+    if (p === '/api/media/audiobookshelf/admin/connection/status') return route.fulfill({ json: { configured: true, ok: true, version: '2.20.0', message: 'The server answers.' } });
+    if (p === '/api/media/audiobookshelf/admin/connection' && method === 'GET') return route.fulfill({ json: { configured: true, url: 'https://abs.example.com', auth: 'api_key', admin_user: '', has_secret: true } });
+    if (p === '/api/media/audiobookshelf/admin/connection/test' && method === 'POST') return route.fulfill({ json: { ok: true, version: '2.20.0', message: 'The server answers, and the key belongs to admin.' } });
+    if (p === '/api/media/audiobookshelf/admin/connection' && method === 'PUT') return route.fulfill({ json: { configured: true, url: 'https://abs.example.com', auth: 'api_key', admin_user: '', has_secret: true } });
+    if (p === '/api/media/audiobookshelf/admin/connection' && method === 'DELETE') return route.fulfill({ json: { configured: false, url: '', auth: 'api_key', admin_user: '', has_secret: false } });
     if (p === '/api/media/audiobookshelf/admin/setup/plan' && method === 'POST') {
       const body = route.request().postDataJSON() as { usernames?: string[] } | null;
       const names = body?.usernames?.length ? body.usernames : people.map((x) => x.username);
@@ -161,9 +166,21 @@ for (const viewport of [
     await expect(page.getByTestId('person-row-wren')).toBeVisible();
     await expect(page.getByTestId('account-row-old-account')).toBeVisible();
 
+    await expect(page.getByTestId('abs-card')).toBeVisible();
+    await expect(page.getByText('Answering now.')).toBeVisible();
+    await expect(page.getByText(/Version 2\.20\.0/)).toBeVisible();
+
     await expectNoSidewaysScroll(page);
     await expectNoCutOffText(page);
     await expectTapTargetsAtLeast44(page);
+
+    await page.getByRole('button', { name: 'Change' }).click();
+    await expect(page.getByLabel('Audiobookshelf connection')).toBeVisible();
+    await expect(page.getByLabel('Administrator API key (leave blank to keep the saved one)')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await expectNoCutOffText(page);
+    await expectTapTargetsAtLeast44(page);
+    await page.getByRole('button', { name: 'Close' }).click();
 
     await page.screenshot({ path: `test-results/abs-admin-${viewport.name.replace('px', '')}-130pct.png`, fullPage: true });
 

@@ -4,6 +4,7 @@ import { BookOpen, Loader2 } from 'lucide-react';
 import {
   absErrorText,
   getAbsConnection,
+  getAbsConnectionStatus,
   removeAbsConnection,
   saveAbsConnection,
   testAbsConnection,
@@ -86,6 +87,12 @@ function Editor({ stored, onSaved }: { stored: AbsConnection; onSaved: (message:
 export default function AbsConnectionCard() {
   const qc = useQueryClient();
   const stored = useQuery({ queryKey: KEY, queryFn: getAbsConnection, retry: false });
+  const status = useQuery({
+    queryKey: [...KEY, 'status'],
+    queryFn: getAbsConnectionStatus,
+    retry: false,
+    enabled: Boolean(stored.data?.configured),
+  });
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -118,6 +125,17 @@ export default function AbsConnectionCard() {
               ? `Connected to ${stored.data.url}`
               : 'Connect your audiobookshelf server once. The administrator\'s key links the household.'}
           </p>
+          {stored.data?.configured ? (
+            <div className="mt-2 text-sm" aria-live="polite">
+              {status.isLoading ? (
+                <p className="flex items-center gap-2 text-slate-300"><Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden /> Checking the server now...</p>
+              ) : status.data?.ok ? (
+                <p className="text-emerald-300">Answering now.{status.data.version ? ` Version ${status.data.version}.` : ''}</p>
+              ) : status.data ? (
+                <p className="text-amber-200">Not answering right now. {status.data.message || 'The server did not answer.'}</p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         {stored.data && (
           <div className="flex flex-wrap gap-2">
