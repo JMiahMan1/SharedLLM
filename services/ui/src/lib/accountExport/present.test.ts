@@ -13,6 +13,7 @@ const sample: Record<string, Record<string, Record<string, unknown>[]>> = {
     calendar_settings: [{ username: 'sam', data: '{"default_integration":"nextcloud"}' }],
     notification_preferences: [{ username: 'sam', data: '{"media":false,"weather":true}' }],
     nearby_settings: [{ username: 'sam', data: '{"car":true,"chat":false,"nearby":true,"offline":false}', updated_by: 'sam', updated_at: '2026-01-06T09:00:00+00:00' }],
+    writing_voice: [{ username: 'sam', enabled: true, description: 'Short and warm, never stiff.' }],
     alarm_settings: [{ username: 'sam', data: '{"default_snooze_minutes":9,"music":{"query":"soft piano"}}', updated_by: 'sam', updated_at: '2026-01-06T09:00:00+00:00' }],
     activity_sharing: [{ username: 'sam', data: '{"steps":true,"location":false}' }],
     profile_sharing: [{ username: 'sam', data: '{"areas":["garden","jarvis_use"]}' }],

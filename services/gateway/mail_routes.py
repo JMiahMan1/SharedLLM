@@ -447,6 +447,12 @@ async def mail_improve(request: Request):
         raise HTTPException(status_code=422, detail="No text to improve")
 
     # Find out who is asking before looking at the text.
-    await _verified_user(request)
+    from services.gateway import main as gateway
+    from services.gateway.writing_help import get_active_writing_voice
 
-    return await improve_text(text, source="shared-llm/mail")
+    ident = await gateway._acting_identity(request)
+    if not ident:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    style_voice = await get_active_writing_voice(str(ident.get("user") or ""))
+
+    return await improve_text(text, source="shared-llm/mail", style_voice=style_voice)

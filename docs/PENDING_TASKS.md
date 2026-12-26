@@ -127,8 +127,12 @@ Workspaces (shared library `lib/writingHelp/`, gateway route
 Grammar while typing is done too: on the device, with the reason, and without
 correcting anybody's tone.
 
-Still open: the writer's own voice (the private style profile learned from sent
-mail and documents), and "correct while I type".
+The writer's own voice has its first piece: "My way of writing" in the mail
+composer, in the person's own words or learned from their sent mail; "Improve my
+text" keeps to it in mail and in documents.
+
+Still open: learning from documents too, the same button in the document
+editors, and "correct while I type".
 
 What "done" means:
 
