@@ -361,3 +361,70 @@ def test_earlier_approvals_are_carried_over_once(family):
     with Session(main.engine) as s:
         main._migrate_approved_apps(s)
     assert apps() == {"com.example.watch": "flag"}
+
+
+# --- the parent's latest decision wins, wherever it is made ---------------------
+
+GAME = "com.example.game"
+
+
+def _opens(family):
+    from services.common import screen_time
+
+    with Session(main.engine) as s:
+        rules = main._screen_rules(s, "kid")
+        allowed = family("dad").get("/api/apps/kid/policy").json()["apps"].get(GAME) == "allow"
+        return GAME not in screen_time.apps_state(rules, {}, datetime.now(UTC))[0], allowed
+
+
+def _rules(family, **change):
+    now = family("dad").get("/api/screen-time/kid/rules").json()["rules"]
+    assert family("dad").put("/api/screen-time/kid/rules", json={**now, **change}).status_code == 200
+
+
+def _answer(family, kind="app", **answer):
+    asked = family("kid").post("/api/guard/requests", json={"kind": kind, "target": GAME}).json()["request"]["id"]
+    assert family("dad").post(f"/api/guard/requests/{asked}", json=answer).status_code == 200
+
+
+YES = {
+    "the request": lambda f: _answer(f, approve=True),
+    "always allow": lambda f: f("mom").put(f"/api/apps/kid/policy/apps/{GAME}", json={"mode": "allow"}),
+    "unblock": lambda f: f("mom").post("/api/apps/kid/policy/action", json={"package": GAME, "action": "unblock"}),
+    "an unblock request": lambda f: _answer(f, "app_unblock", approve=True, always=True),
+    "the list in the rules": lambda f: _rules(f, blocked_apps=[]),
+}
+NO = {
+    "block": lambda f: f("dad").post("/api/apps/kid/policy/action", json={"package": GAME, "action": "block"}),
+    "the list in the rules": lambda f: _rules(f, blocked_apps=[GAME]),
+}
+
+
+@pytest.mark.parametrize("no", NO)
+@pytest.mark.parametrize("yes", YES)
+def test_the_latest_decision_wins_wherever_it_was_made(family, yes, no):
+    NO[no](family)
+    assert _opens(family) == (False, False)
+    YES[yes](family)
+    assert _opens(family) == (True, True)
+    NO[no](family)
+    assert _opens(family) == (False, False)
+
+
+@pytest.mark.parametrize("no", NO)
+def test_a_block_ends_a_place_on_the_allowed_list_and_an_unblock_for_a_while(family, no):
+    _rules(family, always_allowed=[GAME, "com.example.maps"])
+    NO[no](family)
+    assert _opens(family)[0] is False
+    assert family("dad").get("/api/screen-time/kid/rules").json()["rules"]["always_allowed"] == ["com.example.maps"]
+    _answer(family, "app_unblock", approve=True, minutes=30)
+    assert _opens(family)[0] is True
+    family("dad").post("/api/apps/kid/policy/action", json={"package": GAME, "action": "block"})
+    assert _opens(family)[0] is False
+
+
+def test_other_changes_to_the_rules_leave_the_answers_alone(family):
+    _answer(family, approve=True)
+    _rules(family, bedtime_start="21:00")
+    assert _opens(family) == (True, True)
+    assert family("dad").get("/api/apps/kid/policy").json()["apps"] == {GAME: "allow"}
