@@ -996,12 +996,42 @@ async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -
     eid = screen.get("entity_id") or ""
     status = await _router_status()
     remembered = str((_webos_store().get(eid) or {}).get("host") or "")
+    # Ask the hub for the TV's current address (internal authenticated endpoint,
+    # never sends a stored pairing key to a mismatched id).
+    new_host = await _hub_entry_address(ha_url, ha_token, eid) or ""
+    if new_host and new_host != remembered:
+        # Store the new address so future lookups don't need to re-query.
+        _webos_remember(eid, host=new_host)
+        return new_host
     ha_ip = await _entity_ip(ha_url, ha_token, eid, None) if eid else ""
     for ip in webos_host_candidates(screen, status.get("devices") or {}, remembered, ha_ip):
         for port in WEBOS_PORTS:
             if await _port_open(ip, port):
                 return ip
     return ""
+
+
+async def _hub_entry_address(ha_url: str, ha_token: str, entity_id: str) -> str | None:
+    """Query the hub's internal GET /hub/entry_address/{entity_id} for the TV's current IP.
+    Sends the internal secret (X-Internal-Secret) so execution can ask without keys/secrets in the answer.
+    """
+    import aiohttp
+
+    if not (ha_url and ha_token and entity_id):
+        return None
+    INTERNAL_SECRET = os.environ.get("INTERNAL_SECRET", "")
+    headers = {"X-Internal-Secret": INTERNAL_SECRET}
+    url = f"{ha_url.rstrip('/')}/hub/entry_address/{entity_id}"
+    timeout = aiohttp.ClientTimeout(total=IP_LOOKUP_TIMEOUT_S)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as client, client.get(url, headers=headers) as resp:
+            if resp.status == 200:
+                data = await resp.json()
+                if data.get("host"):
+                    return str(data["host"])
+    except Exception as exc:
+        log.debug("[tv_stage] hub entry address lookup failed: %s", exc)
+    return None
 
 
 async def _webos_live_state(screens: list[dict[str, Any]]) -> None:
