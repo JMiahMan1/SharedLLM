@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { TEST_HOOKS } from '../lib/testHooks';
 
 /**
  * "Show message text in notifications" for the private chat (Android only,
@@ -19,13 +20,13 @@ const registered = registerPlugin<PrivatePreviewPluginInterface>('JarvisPrivateP
 
 declare global {
   interface Window {
-    /** Hermetic browser tests only (the dev server): stands in for the Android plugin. */
+    /** Hermetic browser tests only (see lib/testHooks.ts): stands in for the Android plugin. */
     __jarvisPrivatePreviewMock?: PrivatePreviewPluginInterface;
   }
 }
 
 export function privatePreviewPlugin(): PrivatePreviewPluginInterface | null {
-  if (import.meta.env.DEV && typeof window !== 'undefined' && window.__jarvisPrivatePreviewMock) {
+  if (TEST_HOOKS && typeof window !== 'undefined' && window.__jarvisPrivatePreviewMock) {
     return window.__jarvisPrivatePreviewMock;
   }
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? registered : null;
