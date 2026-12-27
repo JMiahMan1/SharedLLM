@@ -870,20 +870,24 @@ def test_webos_find_host_falls_back_when_hub_address_is_silent(monkeypatch, tmp_
     async def no_router():
         return {}
 
-    async def hub_silent(_entity_id):
-        return None
+    async def hub_answers_elsewhere(_entity_id):
+        # The hub answers with a DIFFERENT address than the remembered one.
+        return "192.0.2.50"
 
     async def remembered_answers(ip, port=8009):
         return ip == "192.0.2.10"
 
     monkeypatch.setattr(tv_stage, "_router_status", no_router)
-    monkeypatch.setattr(tv_stage, "_hub_entry_address", hub_silent)
+    monkeypatch.setattr(tv_stage, "_hub_entry_address", hub_answers_elsewhere)
     monkeypatch.setattr(tv_stage, "_entity_ip", lambda *_a, **_k: asyncio.sleep(0, result=""))
     monkeypatch.setattr(tv_stage, "_port_open", remembered_answers)
     tv_stage._webos_remember("media_player.living_room_tv", host="192.0.2.10")
     screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
     result = asyncio.run(tv_stage._webos_find_host(screen, "u", "t"))
     assert result == "192.0.2.10"
+    # The hub's address did not answer, so the remembered one stays as it was.
+    stored = tv_stage._webos_store()["media_player.living_room_tv"]
+    assert stored["host"] == "192.0.2.10"
 
 
 def test_webos_find_host_asks_nothing_when_hub_is_unreachable(monkeypatch, tmp_path):
