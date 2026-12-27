@@ -78,7 +78,7 @@ export default function VerseContextPanel({ verse, onClose, onOpenRef }: VerseCo
               <Sparkles size={14} />
               <span className="truncate">Context for {verse.reference}</span>
             </p>
-            <p className="text-[11px] text-slate-500 mt-1 uppercase tracking-wide">
+            <p className="text-xs text-slate-500 mt-1 uppercase tracking-wide">
               The verse in its chapter and book
             </p>
           </div>
@@ -109,7 +109,7 @@ export default function VerseContextPanel({ verse, onClose, onOpenRef }: VerseCo
         </div>
 
         <blockquote className="mb-3 rounded-xl border border-[var(--page-rule)] bg-black/20 px-3 py-2">
-          <p className="text-[11px] font-semibold text-[var(--page-number)]">{verse.reference}</p>
+          <p className="text-xs font-semibold text-[var(--page-number)]">{verse.reference}</p>
           <p className="mt-1 font-serif text-sm leading-relaxed text-slate-200">{verse.text}</p>
         </blockquote>
 
@@ -136,7 +136,7 @@ export default function VerseContextPanel({ verse, onClose, onOpenRef }: VerseCo
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-100" data-testid="bible-context-body">
               {context.body}
             </p>
-            <div className="mt-4 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+            <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-slate-500">
               <span data-testid="bible-context-provenance">
                 Based on {context.verses_used} verse{context.verses_used === 1 ? '' : 's'} and{' '}
                 {context.notes_used} study note{context.notes_used === 1 ? '' : 's'}.

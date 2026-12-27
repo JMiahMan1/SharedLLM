@@ -44,7 +44,7 @@ function tagColour(tag: string): string {
 function Macro({ label, value }: { label: string; value: number | null }) {
   return (
     <div className="flex flex-1 flex-col items-center gap-0.5">
-      <span className="text-[10px] uppercase tracking-wide text-slate-500">{label}</span>
+      <span className="text-xs uppercase tracking-wide text-slate-500">{label}</span>
       <span className="text-xs font-medium tabular-nums text-slate-400">{value == null ? '-' : `${Math.round(value)} g`}</span>
     </div>
   );
@@ -113,7 +113,7 @@ function DayList({
             className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-xs text-slate-200 hover:bg-white/10 focus-visible:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-400"
           >
             <span className="w-8 shrink-0 font-semibold text-slate-100">{day}</span>
-            <span className={`min-w-0 flex-1 truncate text-right ${planned ? 'text-slate-400' : 'text-slate-600'}`}>
+            <span className={`min-w-0 flex-1 [overflow-wrap:anywhere] text-right ${planned ? 'text-slate-400' : 'text-slate-600'}`}>
               {planned ?? 'No dinner yet'}
             </span>
           </button>
@@ -181,7 +181,7 @@ function DayMenuPortal({
 function Tags({ suggestion, className }: { suggestion: WeekSuggestion; className?: string }) {
   const tag = shortTag(suggestion.meal_type);
   return (
-    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${tagColour(tag)} ${className ?? ''}`}>{tag}</span>
+    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${tagColour(tag)} ${className ?? ''}`}>{tag}</span>
   );
 }
 
@@ -438,12 +438,12 @@ export default function WeeklyDinners({
         </div>
         <div className="flex items-center gap-2">
           {updating && (
-            <span className="flex items-center gap-1 text-[11px] text-slate-400" data-testid="recipe-weekly-updating">
+            <span className="flex items-center gap-1 text-xs text-slate-400" data-testid="recipe-weekly-updating">
               <Loader2 size={11} className="animate-spin" aria-hidden />
               Updating
             </span>
           )}
-          <button type="button" onClick={onClose} className="glass-button min-h-11 px-3 text-[11px]">
+          <button type="button" onClick={onClose} className="glass-button min-h-11 px-3 text-xs">
             Close
           </button>
         </div>
@@ -460,7 +460,7 @@ export default function WeeklyDinners({
           <div
             key={day}
             role="img"
-            className={`relative flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[10px] transition ${
+            className={`relative flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-xs transition ${
               isEmpty
                 ? 'bg-white/5 text-slate-500 border border-white/10'
                 : cooked
@@ -471,7 +471,7 @@ export default function WeeklyDinners({
             aria-label={`${day}: ${title ?? 'No dinner'}${cooked ? ' (cooked)' : ''}`}
           >
             <span className="font-semibold text-slate-100">{day}</span>
-            <span className={`truncate w-full text-center ${isEmpty ? 'text-slate-500' : 'text-slate-300'}`}>
+            <span className={`w-full text-center [overflow-wrap:anywhere] ${isEmpty ? 'text-slate-500' : 'text-slate-300'}`}>
               {title ?? '-'}
             </span>
             {justFilledDay === day && !prefersReducedMotion && (
@@ -486,8 +486,8 @@ export default function WeeklyDinners({
         {/* Targets row - expanded when has targets or user opened it */}
         {(hasTarget || targetsExpanded) && (
           <div className="flex items-end gap-2">
-            <label className="flex min-w-0 gap-2 items-center text-[11px] text-slate-400">
-              <span className="truncate">Calories</span>
+            <label className="flex min-w-0 gap-2 items-center text-xs text-slate-400">
+              <span className="[overflow-wrap:anywhere]">Calories</span>
               <span className="relative block">
                 <input
                   type="text"
@@ -502,13 +502,13 @@ export default function WeeklyDinners({
                   data-testid="recipe-weekly-calorie-target"
                   className="min-h-11 rounded-xl border border-white/10 bg-black/30 pl-3 pr-12 text-sm text-slate-100 placeholder:text-slate-600"
                 />
-                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-slate-500">
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-500">
                   kcal
                 </span>
               </span>
             </label>
-            <label className="flex min-w-0 gap-2 items-center text-[11px] text-slate-400">
-              <span className="truncate">Protein</span>
+            <label className="flex min-w-0 gap-2 items-center text-xs text-slate-400">
+              <span className="[overflow-wrap:anywhere]">Protein</span>
               <span className="relative block">
                 <input
                   type="text"
@@ -523,7 +523,7 @@ export default function WeeklyDinners({
                   data-testid="recipe-weekly-protein-target"
                   className="min-h-11 rounded-xl border border-white/10 bg-black/30 pl-3 pr-12 text-sm text-slate-100 placeholder:text-slate-600"
                 />
-                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-slate-500">
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-500">
                   g
                 </span>
               </span>
@@ -531,7 +531,7 @@ export default function WeeklyDinners({
             <button
               type="button"
               onClick={clearTargets}
-              className="glass-button min-h-11 px-3 text-[11px]"
+              className="glass-button min-h-11 px-3 text-xs"
               data-testid="recipe-weekly-clear-targets"
             >
               <Eraser size={12} />
@@ -541,12 +541,12 @@ export default function WeeklyDinners({
         )}
 
         {caloriesReading.hint && (
-          <p id="recipe-weekly-calorie-hint" className="-mt-2 text-[11px] text-amber-300" data-testid="recipe-weekly-calorie-hint">
+          <p id="recipe-weekly-calorie-hint" className="-mt-2 text-xs text-amber-300" data-testid="recipe-weekly-calorie-hint">
             {caloriesReading.hint}
           </p>
         )}
         {proteinReading.hint && (
-          <p id="recipe-weekly-protein-hint" className="-mt-2 text-[11px] text-amber-300" data-testid="recipe-weekly-protein-hint">
+          <p id="recipe-weekly-protein-hint" className="-mt-2 text-xs text-amber-300" data-testid="recipe-weekly-protein-hint">
             {proteinReading.hint}
           </p>
         )}
@@ -589,7 +589,7 @@ export default function WeeklyDinners({
       ) : weekQuery.isError ? (
         <div className="rounded-2xl border border-rose-400/25 bg-rose-500/10 p-4 text-center" data-testid="recipe-weekly-error">
           <p className="text-xs text-rose-200">Could not load the week's dishes.</p>
-          <p className="mt-1 text-[11px] text-rose-300/80">Check the connection, then try again.</p>
+          <p className="mt-1 text-xs text-rose-300/80">Check the connection, then try again.</p>
           <button type="button" onClick={() => void weekQuery.refetch()} className="glass-button mt-3 min-h-11 px-3 text-xs">
             Try again
           </button>
@@ -599,14 +599,14 @@ export default function WeeklyDinners({
           {allPlanned ? (
             <>
               <p className="text-xs text-slate-300">Every dish that suits these targets is already on this week's plan.</p>
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 Clear a day on the This week tab, or clear the targets to see lighter and heartier dishes.
               </p>
             </>
           ) : (
             <>
               <p className="text-xs text-slate-300">No recipe states its nutrition yet.</p>
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 Add calories and protein to a recipe, or clear the targets above to browse everything.
               </p>
             </>
@@ -661,7 +661,7 @@ export default function WeeklyDinners({
 
                 <div className="mt-2 flex items-baseline gap-1">
                   <span className="text-2xl font-semibold tabular-nums text-slate-50">{suggestion.calories}</span>
-                  <span className="text-[11px] text-slate-500"> kcal</span>
+                  <span className="text-xs text-slate-500"> kcal</span>
                 </div>
                 <div className="flex items-center divide-x divide-white/5 rounded-lg bg-white/[0.03] py-1.5">
                   <Macro label="Protein" value={suggestion.protein_g} />
