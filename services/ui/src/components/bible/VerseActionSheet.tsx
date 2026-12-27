@@ -68,7 +68,7 @@ const COLORS: Array<{ id: string; label: string; className: string }> = [
 // Actions are tiles in a grid, like the Bible App's row of verse actions: an
 // icon over a short label, every one a thumb-sized target.
 const ACTION_CLASS =
-  'flex min-h-[4.5rem] w-full flex-col items-center justify-center gap-1.5 rounded-2xl px-1.5 py-2 text-center text-[11px] leading-tight text-slate-200 hover:bg-white/[0.07] transition-colors [&>span]:flex-none [&>span]:line-clamp-2';
+  'flex min-h-[4.5rem] w-full flex-col items-center justify-center gap-1.5 rounded-2xl px-1.5 py-2 text-center text-xs leading-tight text-slate-200 hover:bg-white/[0.07] transition-colors [&>span]:flex-none [&>span]:line-clamp-2';
 
 /**
  * What you can do to a verse, as a bottom sheet on a phone and a centred dialog
@@ -295,12 +295,12 @@ export default function VerseActionSheet({
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20 sm:hidden" aria-hidden />
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-wider text-slate-500">Currently selected</p>
+            <p className="text-xs uppercase tracking-wider text-slate-500">Currently selected</p>
             <p className="text-sm font-semibold text-slate-100" data-testid="bible-sheet-ref">
               {verse.reference}
               {version ? <span className="ml-1.5 text-xs font-normal text-slate-400">{version.toUpperCase()}</span> : null}
             </p>
-            {tokens.length === 0 && <p className="text-xs text-slate-400 mt-1 line-clamp-2">{verse.text}</p>}
+            {tokens.length === 0 && <p className="text-xs text-slate-400 mt-1 [overflow-wrap:anywhere]">{verse.text}</p>}
           </div>
           <button
             type="button"
@@ -560,7 +560,7 @@ export default function VerseActionSheet({
 
         {noteBody !== null && (
           <div className="mt-3 rounded-xl border border-white/10 bg-black/30 p-3" data-testid="bible-note-body">
-            <p className="mb-1 text-[11px] uppercase tracking-wide text-slate-500">Your note</p>
+            <p className="mb-1 text-xs uppercase tracking-wide text-slate-500">Your note</p>
             <p className="whitespace-pre-wrap text-xs text-slate-200">{noteBody}</p>
             {noteMark && noteBody.trim() && (
               <button

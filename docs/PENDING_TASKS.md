@@ -111,14 +111,15 @@ steps behind every finished work.
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 
 Done: Workspaces, the Family pages, the frame around every page, Devices,
-Knowledge, Guardian and a child's own page, Health, Calendar, Notes, Wander,
-Admin, Identity, Settings and the dashboard's widgets.
-Each has a browser test at 100% and 130% text, which also looks for words broken in the
-middle, text on text and overlapping buttons (`findCollisions` in
-`e2e/fixtures/cutText.ts`) and fails when the page crashed.
+Knowledge, Guardian and a child's own page, Health, Calendar, Notes, Garden,
+Recipes and Bible, Wander, Admin, Identity, Settings and the dashboard's
+widgets. Each has a browser test at 100% and 130% text, which also looks for
+words broken in the middle, text on text and overlapping buttons
+(`findCollisions` in `e2e/fixtures/cutText.ts`) and fails when the page
+crashed.
 
-Under way: Garden, Recipes, Bible, the Curator page, Jarvis Lab, Automations,
-Weather, media, cameras and calls. Still open: smaller parts.
+Under way: the Curator page, Jarvis Lab, Automations, Weather,
+media, cameras and calls. Still open: smaller parts.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 

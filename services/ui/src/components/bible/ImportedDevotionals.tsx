@@ -101,7 +101,7 @@ export default function ImportedDevotionals({
 
   return (
     <section className="space-y-2" data-testid="bible-imported-devotionals">
-      <h2 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+      <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">
         <BookOpen size={16} className="text-amber-300" />
         Devotional books
       </h2>
@@ -121,8 +121,8 @@ export default function ImportedDevotionals({
                 <BookOpen size={17} />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs text-slate-200">{item.title}</span>
-                <span className="block truncate text-[10px] text-slate-500">
+                <span className="block text-xs text-slate-200 [overflow-wrap:anywhere]">{item.title}</span>
+                <span className="block text-xs text-slate-500 [overflow-wrap:anywhere]">
                   {item.author.trim() ? `${item.author.trim()} | ` : ''}
                   {item.chapter_count} readings | {cadenceOf(item) === 'week' ? 'weekly' : 'daily'}
                 </span>
@@ -139,7 +139,7 @@ export default function ImportedDevotionals({
                   type="button"
                   aria-pressed={cadenceOf(item) === option}
                   onClick={() => void chooseCadence(item, option)}
-                  className={`min-h-11 flex-1 rounded-md px-2 text-[11px] font-medium transition-colors ${
+                  className={`min-h-11 flex-1 rounded-md px-2 text-xs font-medium transition-colors ${
                     cadenceOf(item) === option
                       ? 'bg-amber-500/20 text-amber-200'
                       : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'

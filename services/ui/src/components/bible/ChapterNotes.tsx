@@ -38,7 +38,7 @@ function NoteBody({ body }: { body: string }) {
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="mt-1 min-h-11 text-[11px] font-semibold text-amber-300"
+          className="mt-1 min-h-11 text-xs font-semibold text-amber-300"
         >
           {open ? 'Show less' : 'Read more'}
         </button>
@@ -104,11 +104,11 @@ export default function ChapterNotes({
   return (
     <div className="space-y-2" data-testid="bible-notes-alongside">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-[11px] uppercase tracking-wider text-slate-500">
+        <h3 className="text-xs uppercase tracking-wider text-slate-500">
           {editionName ? `${editionName} on this chapter` : 'Study notes'}
         </h3>
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-slate-500 tabular-nums">{notes.length}</span>
+          <span className="text-xs text-slate-500 tabular-nums">{notes.length}</span>
           {onClose && (
             <button
               type="button"
@@ -122,7 +122,7 @@ export default function ChapterNotes({
         </div>
       </div>
       {counts.length > 0 && (
-        <p className="text-[11px] text-slate-500">
+        <p className="text-xs text-slate-500">
           {counts.map(([kind, n]) => `${n} ${KIND_LABELS[kind as BibleStudyNoteKind] ?? kind}`).join(' | ')}
         </p>
       )}
@@ -137,7 +137,7 @@ export default function ChapterNotes({
               type="button"
               onClick={() => onOpenVerse?.(note.reference)}
               disabled={!onOpenVerse}
-              className="mb-1 flex min-h-11 items-center gap-1.5 text-left text-[11px] font-semibold text-amber-300 disabled:text-slate-500"
+              className="mb-1 flex min-h-11 items-center gap-1.5 text-left text-xs font-semibold text-amber-300 disabled:text-slate-500"
             >
               {note.reference}
               <span className="font-normal text-slate-500">

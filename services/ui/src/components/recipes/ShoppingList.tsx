@@ -142,7 +142,7 @@ export default function ShoppingList({
                       e.stopPropagation();
                       toggle(index);
                     }}
-                    className="ml-2 flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20"
+                    className="ml-2 flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20"
                     title="Skip buying: you have this in your garden"
                   >
                     <Scissors size={10} />
@@ -154,7 +154,7 @@ export default function ShoppingList({
           })}
         </ul>
         <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); add(); }}>
-          <input value={adding} onChange={(event) => setAdding(event.target.value)} placeholder="Add something..." aria-label="Add to the shopping list" className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base sm:text-sm" />
+          <input value={adding} onChange={(event) => setAdding(event.target.value)} placeholder="Add something..." aria-label="Add to the shopping list" className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base" />
           <button type="submit" className="glass-button min-h-11 px-3 text-xs"><Plus size={14} /> Add</button>
         </form>
         {items.some((item) => item.checked) && (

@@ -209,9 +209,9 @@ export default function BibleStudySessions({ reference, version, edition, onOpen
         </div>
         {memoryQuery.trim().length >= 2 ? (
           memory.isLoading ? (
-            <p className="mt-2 text-[11px] text-slate-500">Searching...</p>
+            <p className="mt-2 text-xs text-slate-500">Searching...</p>
           ) : (memory.data?.results ?? []).length === 0 ? (
-            <p className="mt-2 text-[11px] text-slate-500">No saved study matches that yet.</p>
+            <p className="mt-2 text-xs text-slate-500">No saved study matches that yet.</p>
           ) : (
             <ul className="mt-2 space-y-1.5">
               {(memory.data?.results ?? []).map((result) => (
@@ -221,11 +221,11 @@ export default function BibleStudySessions({ reference, version, edition, onOpen
                     onClick={() => setOpenId(result.session_id)}
                     className="w-full rounded-lg border border-white/5 bg-black/20 p-2 text-left hover:border-sky-400/30"
                   >
-                    <span className="block text-[10px] uppercase tracking-wider text-sky-300/80">
+                    <span className="block text-xs uppercase tracking-wider text-sky-300/80">
                       {result.title || result.reference}
                     </span>
-                    <span className="mt-0.5 block text-xs text-slate-200 line-clamp-2">{result.question}</span>
-                    <span className="mt-0.5 block text-[11px] text-slate-500 line-clamp-2">{result.answer}</span>
+                    <span className="mt-0.5 block text-xs text-slate-200 [overflow-wrap:anywhere]">{result.question}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500 [overflow-wrap:anywhere]">{result.answer}</span>
                   </button>
                 </li>
               ))}
@@ -246,8 +246,8 @@ export default function BibleStudySessions({ reference, version, edition, onOpen
               data-testid={`bible-study-session-${session.id}`}
             >
               <button type="button" onClick={() => setOpenId(session.id)} className="min-w-0 flex-1 text-left">
-                <span className="block truncate text-xs font-medium text-slate-200">{session.title || session.reference}</span>
-                <span className="block truncate text-[10px] text-slate-500">
+                <span className="block text-xs font-medium text-slate-200 [overflow-wrap:anywhere]">{session.title || session.reference}</span>
+                <span className="block text-xs text-slate-500 [overflow-wrap:anywhere]">
                   {session.reference} | {session.version || 'default translation'}
                 </span>
               </button>

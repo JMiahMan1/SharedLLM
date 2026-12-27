@@ -38,16 +38,90 @@ permissions:
   contents: read
 
 jobs:
+  # Curator tries approved work on land/<job>: a merge whose first parent is the
+  # newest base. GitHub compares a new branch with the default branch, so the
+  # paths above always match there. Work that leaves the UI alone cannot change
+  # these results, so the suite is skipped for it. Anything unclear runs.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ui: ${{ steps.look.outputs.ui }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Does this change the UI?
+        id: look
+        run: |
+          ui=true
+          if [[ "$GITHUB_REF" == refs/heads/land/* ]] && git rev-parse -q --verify 'HEAD^2' >/dev/null \
+            && git diff --quiet 'HEAD^1' HEAD -- services/ui .github/workflows/ui-e2e.yml; then
+            ui=false
+          fi
+          echo "ui=$ui" | tee -a "$GITHUB_OUTPUT"
+
+  # One build for all groups: each hermetic group downloads dist/ and runs
+  # with UI_SERVE=preview (playwright.config.ts serves it with `vite preview`).
+  # The layout checks the family runs on the web and in the Android app's
+  # OTA bundle are part of the groups, so no spec is lost by the old
+  # production-build jobs.
+  build:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # node_modules itself, keyed on the lockfile: `npm ci` from the npm cache
+      # still took ~40 s in each of the jobs.
+      - name: Restore node_modules
+        id: node-modules
+        uses: actions/cache@v4
+        with:
+          path: services/ui/node_modules
+          key: ui-node-modules-${{ runner.os }}-2404-node22-${{ hashFiles('services/ui/package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        working-directory: services/ui
+        run: npm ci
+
+      # `vite build` alone: the OTA zip that `npm run build` adds is not needed
+      # to serve dist/.
+      - name: Production build
+        working-directory: services/ui
+        env:
+          # The Android stand-ins the tests use; the shipped build never has them.
+          VITE_TEST_HOOKS: '1'
+        run: npx vite build
+
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: services/ui/dist
+          retention-days: 1
+
   hermetic:
+    # The built app is this job's input: a runner that starts sooner finds none.
+    needs: build
     # `ubuntu-latest` moved to 26.04, which Playwright 1.59.1 refuses to install
     # Chromium on ("not officially supported"); 24.04 is a supported image.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # Five screen sizes x three thirds: fifteen runners. Halves still took
-      # 9 to 16 minutes each (about a minute of it setup), so the slowest half
-      # was the whole workflow; a failure names the third it came from.
+      # Five screen sizes x four quarters: twenty runners. Thirds still took
+      # 12 to 23 minutes each (about a minute of it setup), so the slowest third
+      # was the whole workflow; a failure names the quarter it came from.
       matrix:
         project:
           - hermetic-desktop
@@ -55,7 +129,7 @@ jobs:
           - hermetic-small-phone
           - hermetic-tablet-portrait
           - hermetic-tablet-landscape
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v4
@@ -103,11 +177,20 @@ jobs:
             npx playwright install --with-deps chromium
           fi
 
+      - name: Download the built app
+        uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: services/ui/dist
+
       - name: Run the hermetic suite (${{ matrix.project }})
         working-directory: services/ui
         env:
           SKIP_VISUAL: '1'
-        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/3 --reporter=line,html --workers=2
+          UI_SERVE: 'preview'
+        # 'github' names each failing test on the check itself, where Curator reads
+        # it without signing in. --reporter replaces the list in the config.
+        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/4 --reporter=line,html,github --workers=4
 
       # Every run, not only a failed one: the per-page, per-format screenshots
       # are attached to the report.
@@ -116,83 +199,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-${{ matrix.project }}-shard-${{ matrix.shard }}
-          path: |
-            services/ui/playwright-report
-            services/ui/test-results
-          retention-days: 7
-
-  # The layout checks again, against the production build the family runs
-  # (web, and the Android app's OTA bundle), at the two phone sizes. The dev
-  # server skips the build's CSS optimizer, so a stylesheet it rewrites breaks
-  # only the built app: lightningcss once dropped every unprefixed
-  # backdrop-filter, and pages measured as ending under the bottom bar.
-  # Runs every spec that checks the bottom bar, plus e2e/layout.
-  production-build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        project:
-          - hermetic-mobile
-          - hermetic-small-phone
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'npm'
-          cache-dependency-path: services/ui/package-lock.json
-
-      - name: Install dependencies
-        working-directory: services/ui
-        run: npm ci
-
-      # `vite build` alone: the OTA zip that `npm run build` adds is not needed
-      # to serve dist/.
-      - name: Production build
-        working-directory: services/ui
-        run: npx vite build
-
-      - name: Playwright version
-        id: playwright
-        working-directory: services/ui
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('services/ui/package-lock.json') }}
-
-      - name: Install Chromium and its system libraries
-        working-directory: services/ui
-        run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
-            npx playwright install-deps chromium
-          else
-            npx playwright install --with-deps chromium
-          fi
-
-      - name: Layout specs against the build (${{ matrix.project }})
-        working-directory: services/ui
-        env:
-          SKIP_VISUAL: '1'
-          UI_SERVE: preview
-        run: |
-          specs=$(grep -rlE 'expectClearOfBottomBar|expectLayoutSound' e2e --include='*.spec.ts' | sort)
-          test -n "$specs"
-          npx playwright test --project=${{ matrix.project }} --reporter=line,html --workers=2 e2e/layout $specs
-
-      - name: Upload the report and screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report-production-build-${{ matrix.project }}
           path: |
             services/ui/playwright-report
             services/ui/test-results
