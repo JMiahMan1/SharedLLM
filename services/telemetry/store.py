@@ -1354,9 +1354,10 @@ async def save_mailcow_snapshot(rc, snapshot: dict[str, Any]) -> None:
     ``snapshot`` holds numbers only (mailboxes used, queue, quarantine, disk),
     never mail content, addresses or secrets. Kept for 90 days.
     """
-    now = time.time()
+    now = _time.time()
+    score = snapshot.get("at", now)
     cutoff = now - MAILCOW_TTL_SECONDS
-    await rc.zadd(MAILCOW_PREFIX, {json.dumps(snapshot, sort_keys=True): now})
+    await rc.zadd(MAILCOW_PREFIX, {json.dumps(snapshot, sort_keys=True): score})
     await rc.zremrangebyscore(MAILCOW_PREFIX, 0, cutoff)
     await rc.expire(MAILCOW_PREFIX, MAILCOW_TTL_SECONDS)
 
@@ -1366,7 +1367,7 @@ async def get_mailcow_history(rc, period_days: int) -> list[dict[str, Any]]:
 
     Thinned to at most ``MAILCOW_MAX_POINTS`` points so the chart stays fast.
     """
-    since = time.time() - period_days * 86400
+    since = _time.time() - period_days * 86400
     raw = await rc.zrangebyscore(MAILCOW_PREFIX, since, "+inf")
     out: list[dict[str, Any]] = []
     for value in raw:
