@@ -161,6 +161,16 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
     term.loadAddon(fit);
     term.open(ref.current);
 
+    // Writing help must never touch terminal input (owner prose-only rule).
+    ref.current.setAttribute('data-no-writing-help', 'true');
+    const xtermTextarea = ref.current.querySelector('textarea');
+    if (xtermTextarea) {
+      xtermTextarea.setAttribute('data-no-writing-help', 'true');
+      xtermTextarea.setAttribute('autocorrect', 'off');
+      xtermTextarea.setAttribute('autocapitalize', 'off');
+      xtermTextarea.setAttribute('spellcheck', 'false');
+    }
+
     // Grab keyboard focus so keystrokes reach the terminal immediately.
     // Without this, freshly-mounted/opened terminals swallow keys until
     // the user clicks inside them.
@@ -316,7 +326,7 @@ export function TerminalPane({ workspace }: TerminalPaneProps) {
 
   return (
     <div className="flex h-full w-full flex-col bg-[#0b0f1a]">
-      <div className="min-h-0 flex-1 p-1" ref={ref} onMouseDown={focusOnMouseDown} />
+      <div className="min-h-0 flex-1 p-1" ref={ref} onMouseDown={focusOnMouseDown} data-no-writing-help="true" autoCorrect="off" autoCapitalize="off" spellCheck={false} />
       {ended && (
         <button
           type="button"

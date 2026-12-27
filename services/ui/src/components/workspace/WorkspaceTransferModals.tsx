@@ -391,6 +391,10 @@ function PullNotesContent({
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search notes"
           aria-label="Search notes"
+          data-no-writing-help="true"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
           className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 pl-9 pr-3 text-sm text-slate-100 outline-none focus:border-indigo-400"
           data-testid="pull-notes-search"
         />
