@@ -48,7 +48,7 @@ export default function WordForWord({
                 <span className="text-slate-400">{w.trailing}</span>
               </span>
               <span
-                className={`block text-[10px] leading-tight tabular-nums ${
+                className={`block text-xs leading-tight tabular-nums ${
                   w.token.strongs
                     ? w.token.inferred
                       ? 'text-sky-300/60 underline decoration-dotted underline-offset-2'
@@ -80,7 +80,7 @@ export default function WordForWord({
           );
         })}
       </div>
-      <p className="mt-1.5 text-[11px] text-slate-500">KJV word for word | tap a word for its Strong&apos;s entry</p>
+      <p className="mt-1.5 text-xs text-slate-500">KJV word for word | tap a word for its Strong&apos;s entry</p>
     </div>
   );
 }
@@ -88,7 +88,7 @@ export default function WordForWord({
 /** The key to the numbers, set at the foot of the verse sheet. */
 export function WordForWordKey({ inferred }: { inferred: boolean }) {
   return (
-    <div className="mt-3 space-y-1.5 border-t border-white/10 pt-3 text-[11px] leading-relaxed text-slate-400" data-testid="bible-word-for-word-key">
+    <div className="mt-3 space-y-1.5 border-t border-white/10 pt-3 text-xs leading-relaxed text-slate-400" data-testid="bible-word-for-word-key">
       <p className="font-semibold uppercase tracking-wider text-slate-500">About the Strong&apos;s numbers</p>
       <p>
         <span className="tabular-nums text-sky-300">G2889</span> - the number Strong&apos;s concordance prints for this word in this verse.

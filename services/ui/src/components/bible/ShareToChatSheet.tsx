@@ -91,7 +91,7 @@ export default function ShareToChatSheet({
           </button>
         </div>
 
-        <p className="text-xs text-slate-300 rounded-xl bg-white/5 border border-white/10 p-3 mb-3 line-clamp-4">
+        <p className="text-xs text-slate-300 rounded-xl bg-white/5 border border-white/10 p-3 mb-3 [overflow-wrap:anywhere]">
           {previewIcon} <span className="font-semibold text-amber-200">{reference}</span>: "{text}"
         </p>
         <input
@@ -123,7 +123,7 @@ export default function ShareToChatSheet({
               data-testid="bible-share-chat-target"
             >
               <ConversationAvatar conversation={c} people={people} size={40} />
-              <span className="flex-1 min-w-0 truncate text-sm text-white">{c.display_name}</span>
+              <span className="flex-1 min-w-0 [overflow-wrap:anywhere] text-sm text-white">{c.display_name}</span>
               {send.isPending && chosen === c.token ? (
                 <span className="text-xs text-slate-400">Sending...</span>
               ) : (

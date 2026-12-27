@@ -450,7 +450,7 @@ export default function StudyReadAloud({
           {message}
         </p>
       ) : listening && progress.total > 1 ? (
-        <p className="mx-auto mt-0.5 max-w-4xl px-1 text-[11px] text-[var(--page-muted)]" data-testid="study-read-aloud-progress">
+        <p className="mx-auto mt-0.5 max-w-4xl px-1 text-xs text-[var(--page-muted)]" data-testid="study-read-aloud-progress">
           Part {progress.part} of {progress.total}
         </p>
       ) : null}

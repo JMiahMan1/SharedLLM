@@ -132,7 +132,7 @@ READ_ONLY_VERB_GATED_ACTIONS: dict[str, frozenset[str]] = {
     }),
     "chorerequest": frozenset({"list", "read", "get", "status", "today"}),
     "timerrequest": frozenset({"list", "read", "get", "status"}),
-    "delegatecuratorrequest": frozenset({"list", "status"}),
+    "delegatecuratorrequest": frozenset({"list", "status", "events", "health", "review"}),
     "todolistrequest": frozenset({"list", "lists", "read", "get"}),
     "noterequest": frozenset({"list", "read", "get", "search"}),
     "mealplanrequest": frozenset({"list", "read", "get", "today", "week"}),
@@ -865,7 +865,10 @@ async def delegate_notify(
 
 CURATOR_WORKTREE_PREFIX = "/app/data/curator/worktrees"
 _CURATOR_KINDS = frozenset({"backend_agentic", "frontend_ui", "review", "research"})
-_CURATOR_OPERATIONS = frozenset({"submit", "status", "list"})
+_CURATOR_OPERATIONS = frozenset({
+    "submit", "status", "list", "events", "health", "review", "message", "continue", "cancel",
+})
+_CURATOR_HARNESSES = frozenset({"opencode", "pi"})
 
 #: Deterministic privacy/secret patterns that MUST stay 100% local and may NEVER
 #: be sent to hosted models via Curator (privacy="dev").
@@ -1031,13 +1034,22 @@ async def delegate_to_curator(
     source_harness: str,
     worktree: str = "",
     brief: str = "",
+    title: str = "",
     kind: str = "backend_agentic",
     priority: int = 2,
     job_id: str = "",
+    text: str = "",
+    reason: str = "",
+    delivery: str = "queue",
+    session_id: str = "",
+    harness: str = "",
+    state: str = "",
+    limit: int | None = None,
+    after: int = 0,
     is_non_private_confirmed: bool = False,
     workspace_id: str | None = None,
 ) -> str:
-    """Submit or inspect a strictly non-private job on Alpaca Curator (privacy='dev')."""
+    """Submit, inspect, steer, or manage strictly non-private jobs on Alpaca Curator (privacy='dev')."""
     source = normalize_source_harness(source_harness, creds)
     refusal = delegation_refusal(source, "curator")
     if refusal:
@@ -1053,7 +1065,34 @@ async def delegate_to_curator(
             delegated_from=source,
         )
 
+    def _valid_job_id() -> str | None:
+        jid = str(job_id or "").strip()
+        if not jid or not re.fullmatch(r"[A-Za-z0-9_-]{3,80}", jid):
+            return None
+        return jid
+
+    if op == "health":
+        try:
+            h_status, h_body = await _curator_http("GET", "/health")
+            o_status, o_body = await _curator_http("GET", "/api/jobs/overview")
+            p_status, p_body = await _curator_http("GET", "/api/provider-status")
+        except Exception as exc:
+            return _failed(f"Curator health request failed: {exc}", delegated_from=source)
+        if h_status >= 400:
+            return _failed(f"Curator /health returned HTTP {h_status}: {h_body}", delegated_from=source)
+        overview = o_body if (o_status < 400 and isinstance(o_body, dict)) else {}
+        providers = p_body if (p_status < 400 and isinstance(p_body, (dict, list))) else {}
+        return _ok(
+            summary="Curator is healthy.",
+            health=h_body if isinstance(h_body, dict) else {"raw": h_body},
+            overview=overview,
+            providers=providers,
+            delegated_from=source,
+        )
+
     if op == "list":
+        capped_limit = max(1, min(int(limit or 15), 50))
+        state_filter = str(state or "").strip().lower()
         try:
             status, body = await _curator_http("GET", "/api/jobs")
         except Exception as exc:
@@ -1061,33 +1100,42 @@ async def delegate_to_curator(
         if status >= 400:
             return _failed(f"Curator returned HTTP {status}: {body}", delegated_from=source)
         jobs = body.get("jobs", []) if isinstance(body, dict) else []
+        filtered = [
+            j for j in jobs
+            if isinstance(j, dict) and (not state_filter or str(j.get("state") or "").lower() == state_filter)
+        ]
         compact = [
             {
                 "id": j.get("id"),
+                "title": j.get("title"),
                 "state": j.get("state"),
                 "kind": j.get("kind"),
                 "model": j.get("model"),
                 "worktree": j.get("worktree"),
+                "queued_reason": j.get("queued_reason"),
+                "landing": j.get("landing"),
+                "updated_at": j.get("updated_at"),
             }
-            for j in jobs[:10]
-            if isinstance(j, dict)
+            for j in filtered[:capped_limit]
         ]
         return _ok(
-            summary=f"Curator lists {len(jobs)} jobs (showing {len(compact)} most recent).",
+            summary=f"Curator lists {len(filtered)} jobs (showing {len(compact)} most recent).",
             jobs=compact,
-            count=len(jobs),
+            count=len(filtered),
             delegated_from=source,
         )
 
     if op == "status":
-        jid = str(job_id or "").strip()
-        if not jid or not re.fullmatch(r"[A-Za-z0-9_-]{3,80}", jid):
+        jid = _valid_job_id()
+        if not jid:
             return _failed("DelegateCuratorRequest status needs a valid 'job_id'.", delegated_from=source)
         try:
             status, job = await _curator_http("GET", f"/api/jobs/{quote(jid, safe='')}")
             if status >= 400:
                 return _failed(f"Curator returned HTTP {status}: {job}", delegated_from=source)
-            ev_status, ev_body = await _curator_http("GET", f"/api/jobs/{quote(jid, safe='')}/events?after=0")
+            ev_status, ev_body = await _curator_http(
+                "GET", f"/api/jobs/{quote(jid, safe='')}/events?after=0&hide_heartbeats=true"
+            )
         except Exception as exc:
             return _failed(f"Curator request failed: {exc}", delegated_from=source)
         events = []
@@ -1100,18 +1148,199 @@ async def delegate_to_curator(
                         "type": e.get("event_type") or e.get("type"),
                         "summary": _cap(str(e.get("payload") or e.get("data") or ""), 240),
                     }
-                    for e in raw_events[-6:]
+                    for e in raw_events[-8:]
                     if isinstance(e, dict)
                 ]
-        state = job.get("state") if isinstance(job, dict) else "unknown"
-        model = job.get("model") if isinstance(job, dict) else None
+        job_dict = job if isinstance(job, dict) else {}
+        job_state = job_dict.get("state") or "unknown"
+        model = job_dict.get("model")
         return _ok(
-            summary=f"Curator job {jid} is {state} (model={model}).",
+            summary=f"Curator job {jid} is {job_state} (model={model}).",
             job_id=jid,
-            state=state,
+            title=job_dict.get("title"),
+            state=job_state,
             model=model,
-            worktree=job.get("worktree") if isinstance(job, dict) else None,
+            worktree=job_dict.get("worktree"),
+            session_id=job_dict.get("session_id"),
+            attempts=job_dict.get("attempts"),
+            queued_reason=job_dict.get("queued_reason"),
+            wait_reason=job_dict.get("wait_reason"),
+            rejection_reason=job_dict.get("rejection_reason"),
+            landing=job_dict.get("landing"),
+            review=job_dict.get("review"),
+            ai_issues=job_dict.get("ai_issues"),
             recent_events=events,
+            delegated_from=source,
+        )
+
+    if op == "events":
+        jid = _valid_job_id()
+        if not jid:
+            return _failed("DelegateCuratorRequest events needs a valid 'job_id'.", delegated_from=source)
+        capped_limit = max(1, min(int(limit or 25), 100))
+        seq_after = max(0, int(after or 0))
+        try:
+            ev_status, ev_body = await _curator_http(
+                "GET", f"/api/jobs/{quote(jid, safe='')}/events?after={seq_after}&hide_heartbeats=true"
+            )
+        except Exception as exc:
+            return _failed(f"Curator events request failed: {exc}", delegated_from=source)
+        if ev_status >= 400:
+            return _failed(f"Curator returned HTTP {ev_status}: {ev_body}", delegated_from=source)
+        raw_events = ev_body.get("events", []) if isinstance(ev_body, dict) else []
+        compact_events = [
+            {
+                "sequence": e.get("sequence"),
+                "type": e.get("event_type") or e.get("type"),
+                "created_at": e.get("created_at"),
+                "summary": _cap(str(e.get("payload") or e.get("data") or ""), 320),
+            }
+            for e in raw_events[-capped_limit:]
+            if isinstance(e, dict)
+        ]
+        return _ok(
+            summary=f"Fetched {len(compact_events)} non-heartbeat events for Curator job {jid}.",
+            job_id=jid,
+            events=compact_events,
+            count=len(compact_events),
+            delegated_from=source,
+        )
+
+    if op == "review":
+        jid = _valid_job_id()
+        if not jid:
+            return _failed("DelegateCuratorRequest review needs a valid 'job_id'.", delegated_from=source)
+        try:
+            j_status, job = await _curator_http("GET", f"/api/jobs/{quote(jid, safe='')}")
+            if j_status >= 400:
+                return _failed(f"Curator returned HTTP {j_status}: {job}", delegated_from=source)
+            c_status, c_body = await _curator_http("GET", f"/api/jobs/{quote(jid, safe='')}/comments")
+            d_status, d_body = await _curator_http("GET", f"/api/jobs/{quote(jid, safe='')}/diff")
+        except Exception as exc:
+            return _failed(f"Curator review request failed: {exc}", delegated_from=source)
+        job_dict = job if isinstance(job, dict) else {}
+        comments = c_body.get("comments", []) if (c_status < 400 and isinstance(c_body, dict)) else []
+        diff_files = d_body.get("files", []) if (d_status < 400 and isinstance(d_body, dict)) else []
+        return _ok(
+            summary=f"Review snapshot for Curator job {jid} (state={job_dict.get('state')}, {len(diff_files)} files, {len(comments)} comments).",
+            job_id=jid,
+            title=job_dict.get("title"),
+            state=job_dict.get("state"),
+            review=job_dict.get("review"),
+            ai_issues=job_dict.get("ai_issues"),
+            landing=job_dict.get("landing"),
+            rejection_reason=job_dict.get("rejection_reason"),
+            comments=comments[:20],
+            diff_files=diff_files[:40],
+            delegated_from=source,
+        )
+
+    if op == "message":
+        if not _is_admin(creds):
+            return _refused("Only an admin may send steering messages to a Curator job.", delegated_from=source)
+        jid = _valid_job_id()
+        if not jid:
+            return _failed("DelegateCuratorRequest message needs a valid 'job_id'.", delegated_from=source)
+        msg_text = str(text or brief or "").strip()
+        if not msg_text:
+            return _failed("DelegateCuratorRequest message needs 'text'.", delegated_from=source)
+        privacy_block = curator_privacy_refusal(msg_text)
+        if privacy_block:
+            return _refused(privacy_block, delegated_from=source)
+        mode_delivery = str(delivery or "queue").strip().lower()
+        if mode_delivery not in ("queue", "steer"):
+            mode_delivery = "queue"
+        target_session = str(session_id or "").strip()
+        target_cwd = _normalize_curator_worktree(worktree) if worktree else None
+        if not target_session or not target_cwd:
+            try:
+                j_status, job = await _curator_http("GET", f"/api/jobs/{quote(jid, safe='')}")
+                if j_status < 400 and isinstance(job, dict):
+                    target_session = target_session or str(job.get("session_id") or "")
+                    target_cwd = target_cwd or str(job.get("worktree") or "")
+            except Exception as exc:
+                return _failed(f"Could not inspect Curator job {jid}: {exc}", delegated_from=source)
+        reminder_payload: dict[str, Any] = {
+            "text": msg_text,
+            "delivery": mode_delivery,
+            "description": f"Jarvis {source} guidance from {caller}"[:120],
+        }
+        if target_session:
+            reminder_payload["session_id"] = target_session
+        if target_cwd:
+            reminder_payload["cwd"] = target_cwd
+        try:
+            r_status, r_body = await _curator_http(
+                "POST", f"/api/jobs/{quote(jid, safe='')}/reminders", payload=reminder_payload
+            )
+        except Exception as exc:
+            return _failed(f"Could not send message to Curator job {jid}: {exc}", delegated_from=source)
+        if r_status >= 400:
+            return _failed(f"Curator rejected message (HTTP {r_status}): {r_body}", delegated_from=source)
+        return _ok(
+            summary=f"Sent {mode_delivery} message to Curator job {jid}.",
+            job_id=jid,
+            delivery=mode_delivery,
+            reminder=r_body if isinstance(r_body, dict) else {},
+            delegated_from=source,
+        )
+
+    if op == "cancel":
+        if not _is_admin(creds):
+            return _refused("Only an admin may cancel a Curator job.", delegated_from=source)
+        jid = _valid_job_id()
+        if not jid:
+            return _failed("DelegateCuratorRequest cancel needs a valid 'job_id'.", delegated_from=source)
+        cancel_reason = str(reason or text or f"Cancelled via Jarvis {source} by {caller}").strip()[:300]
+        try:
+            c_status, c_body = await _curator_http(
+                "POST", f"/api/jobs/{quote(jid, safe='')}/cancel", payload={"reason": cancel_reason}
+            )
+        except Exception as exc:
+            return _failed(f"Could not cancel Curator job {jid}: {exc}", delegated_from=source)
+        if c_status >= 400:
+            return _failed(f"Curator rejected cancel (HTTP {c_status}): {c_body}", delegated_from=source)
+        return _ok(
+            summary=f"Cancelled Curator job {jid}.",
+            job_id=jid,
+            result=c_body if isinstance(c_body, dict) else {},
+            delegated_from=source,
+        )
+
+    if op == "continue":
+        if not _is_admin(creds):
+            return _refused("Only an admin may continue a Curator job.", delegated_from=source)
+        if not is_non_private_confirmed:
+            return _refused(
+                "Curator refused: set is_non_private_confirmed=true only after confirming "
+                "the follow-up brief contains zero private, personal, household, or secret data.",
+                delegated_from=source,
+            )
+        jid = _valid_job_id()
+        if not jid:
+            return _failed("DelegateCuratorRequest continue needs a valid 'job_id'.", delegated_from=source)
+        follow_brief = str(brief or text or "").strip()
+        if not follow_brief:
+            return _failed("DelegateCuratorRequest continue needs a 'brief'.", delegated_from=source)
+        privacy_block = curator_privacy_refusal(follow_brief)
+        if privacy_block:
+            return _refused(privacy_block, delegated_from=source)
+        try:
+            c_status, c_body = await _curator_http(
+                "POST",
+                f"/api/jobs/{quote(jid, safe='')}/continue",
+                payload={"brief": follow_brief, "requested_by": f"jarvis:{caller}"[:64]},
+            )
+        except Exception as exc:
+            return _failed(f"Could not continue Curator job {jid}: {exc}", delegated_from=source)
+        if c_status >= 400:
+            return _failed(f"Curator rejected continue (HTTP {c_status}): {c_body}", delegated_from=source)
+        new_id = c_body.get("job_id") or c_body.get("id") if isinstance(c_body, dict) else None
+        return _ok(
+            summary=f"Continued Curator job {jid} as {new_id or jid}.",
+            job_id=new_id or jid,
+            continues_job_id=jid,
+            state=c_body.get("state") if isinstance(c_body, dict) else "queued",
             delegated_from=source,
         )
 
@@ -1180,7 +1409,7 @@ async def delegate_to_curator(
     except (TypeError, ValueError):
         prio = 2
 
-    req_body = {
+    req_body: dict[str, Any] = {
         "worktree": norm_wt,
         "brief": final_brief,
         "kind": job_kind,
@@ -1189,6 +1418,12 @@ async def delegate_to_curator(
         "privacy": "dev",
         "requested_by": f"jarvis:{caller}"[:64],
     }
+    clean_title = str(title or "").strip()[:120]
+    if clean_title:
+        req_body["title"] = clean_title
+    clean_harness = str(harness or "").strip().lower()
+    if clean_harness in _CURATOR_HARNESSES:
+        req_body["harness"] = clean_harness
     try:
         with delegation_context(source):
             status, body = await _curator_http("POST", "/api/jobs", payload=req_body)

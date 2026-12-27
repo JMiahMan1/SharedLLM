@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { TEST_HOOKS } from '../lib/testHooks';
 
 /** A plain-text share handed in by another app (ACTION_SEND). */
 export interface ShareTargetPayload {
@@ -30,14 +31,14 @@ const registered = registerPlugin<ShareTargetPluginInterface>('ShareTarget');
 
 declare global {
   interface Window {
-    /** Hermetic browser tests only (the dev server): stands in for the Android plugin. */
+    /** Hermetic browser tests only (see lib/testHooks.ts): stands in for the Android plugin. */
     __jarvisShareTargetMock?: ShareTargetPluginInterface;
   }
 }
 
 /** The plugin, or null where there is none (the web build, iOS). */
 export function shareTargetPlugin(): ShareTargetPluginInterface | null {
-  if (import.meta.env.DEV && typeof window !== 'undefined' && window.__jarvisShareTargetMock) {
+  if (TEST_HOOKS && typeof window !== 'undefined' && window.__jarvisShareTargetMock) {
     return window.__jarvisShareTargetMock;
   }
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? registered : null;

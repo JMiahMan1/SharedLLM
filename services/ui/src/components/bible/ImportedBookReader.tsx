@@ -416,7 +416,7 @@ export default function ImportedBookReader({
 
   const answer = ask.data ? (
     <div className="rounded-xl border border-amber-400/20 bg-amber-500/5 p-3" data-testid="bible-study-answer">
-      {askedQuestion ? <p className="mb-1 text-[11px] text-[var(--page-muted)]">{askedQuestion}</p> : null}
+      {askedQuestion ? <p className="mb-1 text-xs text-[var(--page-muted)]">{askedQuestion}</p> : null}
       <p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--page-ink)]">{ask.data.answer}</p>
     </div>
   ) : null;
@@ -442,8 +442,8 @@ export default function ImportedBookReader({
             <ArrowLeft size={19} />
           </button>
           <div className="min-w-0 flex-1 px-1 text-center">
-            <p className="truncate text-[13px] font-semibold text-[var(--page-ink)]">{book.title}</p>
-            <p className="truncate text-[11px] text-[var(--page-muted)]">{pageLabel}</p>
+            <p className="text-[13px] font-semibold text-[var(--page-ink)] [overflow-wrap:anywhere]">{book.title}</p>
+            <p className="text-xs text-[var(--page-muted)] [overflow-wrap:anywhere]">{pageLabel}</p>
           </div>
           <button
             type="button"
@@ -526,7 +526,7 @@ export default function ImportedBookReader({
             </div>
           ) : (
             <>
-              <p className="mb-3 text-[11px] uppercase tracking-[0.16em] text-[var(--page-muted)]">
+              <p className="mb-3 text-xs uppercase tracking-[0.16em] text-[var(--page-muted)]">
                 {pageLabel}
               </p>
               {structured ? (
@@ -581,7 +581,7 @@ export default function ImportedBookReader({
 
               {!structured && chapter.data && chapter.data.questions.length > 0 ? (
                 <section className="mt-10 border-t border-[var(--page-rule)] pt-5" data-testid="bible-study-questions">
-                  <p className="text-[11px] uppercase tracking-[0.16em] text-[var(--page-muted)]">
+                  <p className="text-xs uppercase tracking-[0.16em] text-[var(--page-muted)]">
                     Questions for reflection
                   </p>
                   <ul className="mt-3 space-y-3">
@@ -592,7 +592,7 @@ export default function ImportedBookReader({
                           type="button"
                           onClick={() => askQuestion(item)}
                           disabled={ask.isPending}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--page-rule)] px-2 text-[11px] text-[var(--page-muted)] disabled:opacity-50"
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--page-rule)] px-2 text-xs text-[var(--page-muted)] disabled:opacity-50"
                         >
                           {ask.isPending && askedQuestion === item ? (
                             <Loader2 size={12} className="animate-spin" />
@@ -690,7 +690,7 @@ export default function ImportedBookReader({
           <button
             type="button"
             onClick={() => setContentsOpen(true)}
-            className="min-h-11 rounded-xl px-2 text-[11px] tabular-nums text-[var(--page-muted)] hover:bg-[var(--page-hover)]"
+            className="min-h-11 rounded-xl px-2 text-xs tabular-nums text-[var(--page-muted)] hover:bg-[var(--page-hover)]"
             aria-label="Open contents"
           >
             {unit} {index + 1} of {total}
@@ -725,7 +725,7 @@ export default function ImportedBookReader({
             <div className="mb-3 flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-white">Contents</p>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   {total} {unit.toLowerCase()}s | {book.author.trim() || 'Imported book'}
                 </p>
               </div>
@@ -752,8 +752,8 @@ export default function ImportedBookReader({
                         : 'text-slate-300 hover:bg-white/5'
                     }`}
                   >
-                    <span className="truncate">{entry.label || `${unit} ${entryIndex + 1}`}</span>
-                    <span className="shrink-0 text-[10px] tabular-nums text-slate-500">
+                    <span className="[overflow-wrap:anywhere]">{entry.label || `${unit} ${entryIndex + 1}`}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-slate-500">
                       {entry.characters.toLocaleString()}
                     </span>
                   </button>
@@ -870,7 +870,7 @@ export default function ImportedBookReader({
                 </button>
               </div>
             </div>
-            <p className="text-[11px] leading-relaxed text-slate-500">
+            <p className="text-xs leading-relaxed text-slate-500">
               These are the same reading settings as the Bible reader, so the page looks the same in both.
             </p>
           </div>
@@ -990,7 +990,7 @@ export default function ImportedBookReader({
                     askQuestion(prompt);
                   }}
                   disabled={ask.isPending}
-                  className="min-h-9 rounded-lg border border-white/10 px-2 text-[11px] text-slate-300 disabled:opacity-50"
+                  className="min-h-9 rounded-lg border border-white/10 px-2 text-xs text-slate-300 disabled:opacity-50"
                 >
                   {prompt}
                 </button>

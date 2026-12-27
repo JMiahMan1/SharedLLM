@@ -36,13 +36,17 @@ const devProxy = proxyTarget
 // The grammar checker's file (writing help). It is not part of the build, or every update of the phone
 // app would carry 8 MB more: the web image puts it beside the pages (Dockerfile), here it comes as it is.
 const harper = path.resolve(__dirname, 'node_modules/harper.js')
+const serveGrammarWasm = (_request: unknown, response: import('node:http').ServerResponse) => {
+  response.setHeader('Content-Type', 'application/wasm')
+  fs.createReadStream(path.join(harper, 'dist/harper_wasm_slim_bg.wasm')).pipe(response)
+}
 const grammarFile: Plugin = {
   name: 'grammar-file',
   configureServer(server) {
-    server.middlewares.use('/grammar/harper.wasm', (_request, response) => {
-      response.setHeader('Content-Type', 'application/wasm')
-      fs.createReadStream(path.join(harper, 'dist/harper_wasm_slim_bg.wasm')).pipe(response)
-    })
+    server.middlewares.use('/grammar/harper.wasm', serveGrammarWasm)
+  },
+  configurePreviewServer(server) {
+    server.middlewares.use('/grammar/harper.wasm', serveGrammarWasm)
   },
 }
 
