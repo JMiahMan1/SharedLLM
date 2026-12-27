@@ -100,9 +100,10 @@ export default function PhotoBackupPanel() {
     // different container than the visible scroll region.
     // The panels above this one load their data asynchronously and grow
     // after this effect has run, which pushes the panel below the fold; the
-    // deep link would then point at something nobody can see. So while the
-    // hash still aims here, watch the page's content height and scroll back
-    // into view whenever the layout has moved the panel out of sight.
+    // deep link would then point at something nobody can see. So keep the
+    // panel in view while the page is still settling, but stop for good once
+    // the layout has been stable for a moment: a later refetch must never
+    // yank a reader who has scrolled on back to this panel.
     const scrollInto = () => {
       const { top, bottom } = el.getBoundingClientRect();
       if (top < window.innerHeight && bottom > 0) return; // already in view
@@ -118,9 +119,18 @@ export default function PhotoBackupPanel() {
     scrollInto();
     if (typeof ResizeObserver === 'undefined') return;
     const content = document.querySelector('main')?.firstElementChild;
-    const observer = new ResizeObserver(() => scrollInto());
-    if (content) observer.observe(content);
-    return () => observer.disconnect();
+    if (!content) return;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(() => {
+      clearTimeout(settle);
+      scrollInto();
+      settle = setTimeout(() => observer.disconnect(), 300);
+    });
+    observer.observe(content);
+    return () => {
+      clearTimeout(settle);
+      observer.disconnect();
+    };
   }, [shown, hash]);
 
   if (!available || !state) return null;
