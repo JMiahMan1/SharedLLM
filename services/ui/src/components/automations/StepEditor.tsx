@@ -131,7 +131,7 @@ function StepCard({ group, step, catalog, disabled, depth, onChange, onRemove, o
           onClick={() => setOpen((v) => !v)}
         >
           <span className="text-xs uppercase tracking-wider text-slate-500">{spec?.label || (type === RAW ? 'Custom step' : type)}</span>
-          <span className="w-full truncate text-sm text-white">{title}</span>
+          <span className="w-full text-sm text-white [overflow-wrap:anywhere] break-words">{title}</span>
         </button>
         {!disabled && (
           <>
