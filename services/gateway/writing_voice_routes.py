@@ -110,6 +110,7 @@ async def _mail_call(method: str, path: str, *, user: str, params: dict | None =
 
 async def _workspace_call(method: str, path: str, *, user: str, json: dict | None = None) -> Any:
     """Call the workspace runtime service for one person's files."""
+    from services.gateway.main import shared_http_client
     headers = {"X-Internal-Secret": INTERNAL_SECRET, "X-User-Id": user}
     try:
         async with shared_http_client() as client, client.request(
@@ -146,6 +147,7 @@ def _safe_document_path(path: str) -> str:
 async def _require_workspace_access(user: str, workspace_id: str) -> None:
     """Same access check as gateway file-read routes: workspace must be in caller's list."""
     from urllib.parse import quote
+
     from services.gateway import workspace_api
     try:
         status, body = await workspace_api.request(
@@ -412,7 +414,6 @@ async def learn_writing_voice(request: Request):
     samples = await _gather_sent_samples(username)
     total_words = sum(len(re.findall(r"\w+", re.sub(r"\[\w+\]", "", s))) for s in samples)
     if total_words < _MIN_USABLE_WORDS:
-        missing = _MIN_USABLE_WORDS - total_words
         raise HTTPException(
             status_code=422,
             detail=f"Not enough sent messages to learn from yet ({total_words} of {_MIN_USABLE_WORDS} words). Write a few more messages first.",

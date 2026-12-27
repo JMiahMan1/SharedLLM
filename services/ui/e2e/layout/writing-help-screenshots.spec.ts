@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, type Page } from '@playwright/test';
 
 async function seedAuth(page: Page) {
   await page.addInitScript(() => {
