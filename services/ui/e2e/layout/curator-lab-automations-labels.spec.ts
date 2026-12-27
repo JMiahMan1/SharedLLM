@@ -453,7 +453,10 @@ function pageTests(desc: string, visit: (page: Page, zoom: number, info: TestInf
 
     for (const zoom of [1, 1.3]) {
       test(`${desc} at 360px with ${zoom * 100}% text`, async ({ page }, info) => {
-        test.skip(info.project.name !== 'hermetic-mobile', 'sets its own phone size');
+        test.skip(
+          !['hermetic-mobile', 'hermetic-small-phone'].includes(info.project.name),
+          'sets its own phone size',
+        );
         await page.setViewportSize({ width: 360, height: 740 });
         await page.goto('/');
         const run = await visit(page, zoom, info);
@@ -461,7 +464,10 @@ function pageTests(desc: string, visit: (page: Page, zoom: number, info: TestInf
         expect(run.errors).toEqual([]);
       });
       test(`${desc} at 320px with ${zoom * 100}% text`, async ({ page }, info) => {
-        test.skip(info.project.name !== 'hermetic-mobile', 'sets its own phone size');
+        test.skip(
+          !['hermetic-mobile', 'hermetic-small-phone'].includes(info.project.name),
+          'sets its own phone size',
+        );
         await page.setViewportSize({ width: 320, height: 740 });
         await page.goto('/');
         const run = await visit(page, zoom, info);
