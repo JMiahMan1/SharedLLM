@@ -15329,6 +15329,32 @@ def _requested_workspace_mode(body: dict) -> str:
     return mode
 
 
+def _parse_workspace_curator_turn(query: str) -> tuple[str, dict[str, Any]]:
+    """Classify a Workspaces Curator-mode turn into a read-only inspection or a job submission.
+
+    Questions like 'list curator jobs', 'curator health', or 'status of job_6308f7' must
+    inspect Curator rather than submitting the question itself as a new coding brief.
+    """
+    text = (query or "").strip()
+    low = text.lower()
+    job_match = re.search(r"\b(job_[a-z0-9]{4,32})\b", low)
+    if job_match and len(text) < 220:
+        jid = job_match.group(1)
+        if re.search(r"\b(events?|logs?|progress|tail)\b", low):
+            return "events", {"job_id": jid}
+        if re.search(r"\b(review|diff|comments?|findings?|issues?)\b", low):
+            return "review", {"job_id": jid}
+        if re.search(r"\b(status|check|inspect|how is|state|what(?:'s| is))\b", low) or low == jid:
+            return "status", {"job_id": jid}
+    if len(text) < 120:
+        if re.search(r"^(?:check |show |get )?(?:curator )?(?:health|overview|providers?|routes?)\??$", low):
+            return "health", {}
+        if re.search(r"^(?:list|show|get|check)\s+(?:all\s+|running\s+|queued\s+|active\s+|recent\s+)?(?:curator\s+)?jobs\??$", low):
+            state_m = re.search(r"\b(running|queued|awaiting_review|done|failed)\b", low)
+            return "list", ({"state": state_m.group(1)} if state_m else {})
+    return "submit", {"brief": text}
+
+
 async def _run_workspace_turn(
     workspace_id: str,
     creds: dict,
@@ -15371,21 +15397,25 @@ async def _run_workspace_turn(
     if mode == "curator":
         from services.gateway import harness_bridge
 
+        curator_op, op_args = _parse_workspace_curator_turn(query)
         tool_id = f"curator-{int(time.time() * 1000)}"
+        tool_input: dict[str, Any] = {"operation": curator_op, "workspace_id": workspace_id, **op_args}
+        if "brief" in tool_input:
+            tool_input["brief"] = str(tool_input["brief"])[:300]
         if event_callback:
             await event_callback({
                 "type": "tool_call",
                 "id": tool_id,
                 "name": "DelegateCuratorRequest",
-                "input": {"operation": "submit", "workspace_id": workspace_id, "brief": query[:300]},
+                "input": tool_input,
             })
         raw_out = await harness_bridge.delegate_to_curator(
-            "submit",
+            curator_op,
             ResolvedCredentials(**creds),
             source_harness="workspace",
-            brief=query,
             workspace_id=workspace_id,
-            is_non_private_confirmed=True,
+            is_non_private_confirmed=(curator_op == "submit"),
+            **op_args,
         )
         try:
             parsed = json.loads(raw_out)
@@ -15399,8 +15429,10 @@ async def _run_workspace_turn(
             "resolved_mode": mode,
             "reason": reason,
             "answer": parsed.get("summary") or raw_out,
+            "curator_operation": curator_op,
             "curator_job_id": parsed.get("job_id"),
             "broker_lease_id": parsed.get("broker_lease_id"),
+            "curator_data": parsed,
         }
 
     if mode == "raven":

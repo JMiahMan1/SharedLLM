@@ -797,9 +797,107 @@ async def test_agent_loop_delegation_refusal_is_an_error_not_a_success(monkeypat
 
 
 def test_curator_read_only_firewall_allows_list_status_and_blocks_submit():
-    assert bridge.is_read_only_action("DelegateCuratorRequest", {"operation": "list"}) is True
-    assert bridge.is_read_only_action("DelegateCuratorRequest", {"operation": "status"}) is True
-    assert bridge.is_read_only_action("DelegateCuratorRequest", {"operation": "submit"}) is False
+    for ro_op in ("list", "status", "events", "health", "review"):
+        assert bridge.is_read_only_action("DelegateCuratorRequest", {"operation": ro_op}) is True
+    for mut_op in ("submit", "message", "continue", "cancel"):
+        assert bridge.is_read_only_action("DelegateCuratorRequest", {"operation": mut_op}) is False
+
+
+def test_raven_allowed_tools_includes_delegate_curator_request():
+    """DelegateCuratorRequest must be in ALLOWED_TOOLS so AgentLoop does not fuzzy-match it to another tool."""
+    assert "delegatecuratorrequest" in agent_loop.ALLOWED_TOOLS
+    assert "delegatecuratorrequest" in agent_loop.DELEGATION_ACTIONS
+
+
+async def test_delegate_to_curator_extended_operations(monkeypatch):
+    calls: list[tuple[str, str, dict | None]] = []
+
+    async def fake_http(method, path, *, payload=None, timeout=15.0):
+        calls.append((method, path, payload))
+        if method == "GET" and path == "/health":
+            return 200, {"status": "ok"}
+        if method == "GET" and path == "/api/jobs/overview":
+            return 200, {"running": 3, "queued": 2}
+        if method == "GET" and path == "/api/provider-status":
+            return 200, {"providers": [{"id": "nvidia", "state": "ok"}]}
+        if method == "GET" and path == "/api/jobs/job_abc123":
+            return 200, {
+                "id": "job_abc123",
+                "title": "Fix labels",
+                "state": "running",
+                "model": "nvidia/poolside/laguna-xs-2.1",
+                "worktree": "/app/data/curator/worktrees/SharedLLM-labels",
+                "session_id": "ses_123",
+                "attempts": 2,
+                "landing": None,
+                "review": {"verdict": "pending"},
+                "ai_issues": [],
+            }
+        if method == "GET" and path.startswith("/api/jobs/job_abc123/events"):
+            return 200, {"events": [{"sequence": 7, "type": "COMMIT", "created_at": "2026-12-27T06:00:00Z", "payload": {"sha": "deadbeef"}}]}
+        if method == "GET" and path == "/api/jobs/job_abc123/comments":
+            return 200, {"comments": [{"id": "c1", "body": "Check mobile width"}]}
+        if method == "GET" and path == "/api/jobs/job_abc123/diff":
+            return 200, {"files": [{"path": "services/ui/src/App.tsx"}]}
+        if method == "POST" and path == "/api/jobs/job_abc123/reminders":
+            return 201, {"id": "rem_1", "delivery": payload.get("delivery")}
+        if method == "POST" and path == "/api/jobs/job_abc123/continue":
+            return 202, {"job_id": "job_abc124", "state": "queued"}
+        if method == "POST" and path == "/api/jobs/job_abc123/cancel":
+            return 200, {"job_id": "job_abc123", "state": "cancelled"}
+        return 404, {"detail": "not found"}
+
+    monkeypatch.setattr(bridge, "_curator_http", fake_http)
+
+    health = json.loads(await bridge.delegate_to_curator("health", _creds(is_admin=False), source_harness="raven"))
+    assert health["status"] == "SUCCESS"
+    assert health["overview"]["running"] == 3
+
+    events = json.loads(await bridge.delegate_to_curator("events", _creds(is_admin=False), source_harness="raven", job_id="job_abc123"))
+    assert events["status"] == "SUCCESS"
+    assert events["count"] == 1
+    assert events["events"][0]["type"] == "COMMIT"
+
+    review = json.loads(await bridge.delegate_to_curator("review", _creds(is_admin=False), source_harness="workspace", job_id="job_abc123"))
+    assert review["status"] == "SUCCESS"
+    assert len(review["diff_files"]) == 1
+    assert len(review["comments"]) == 1
+
+    # Non-admin refused for mutating operations.
+    non_admin_msg = json.loads(await bridge.delegate_to_curator("message", _creds(is_admin=False), source_harness="raven", job_id="job_abc123", text="Check test port"))
+    assert non_admin_msg["status"] == "REFUSED"
+
+    # Admin message resolves session_id/cwd and posts to /reminders.
+    msg = json.loads(await bridge.delegate_to_curator("message", _creds(is_admin=True), source_harness="raven", job_id="job_abc123", text="Run vitest once and commit.", delivery="steer"))
+    assert msg["status"] == "SUCCESS"
+    assert msg["delivery"] == "steer"
+
+    # Admin continue enforces non-private confirmation + privacy firewall.
+    cont_refused = json.loads(await bridge.delegate_to_curator("continue", _creds(is_admin=True), source_harness="raven", job_id="job_abc123", brief="Fix review finding.", is_non_private_confirmed=False))
+    assert cont_refused["status"] == "REFUSED"
+    cont_ok = json.loads(await bridge.delegate_to_curator("continue", _creds(is_admin=True), source_harness="raven", job_id="job_abc123", brief="Fix the mobile label width.", is_non_private_confirmed=True))
+    assert cont_ok["status"] == "SUCCESS"
+    assert cont_ok["job_id"] == "job_abc124"
+
+    # Admin cancel works and non-admin is refused.
+    cancel_refused = json.loads(await bridge.delegate_to_curator("cancel", _creds(is_admin=False), source_harness="raven", job_id="job_abc123"))
+    assert cancel_refused["status"] == "REFUSED"
+    cancel_ok = json.loads(await bridge.delegate_to_curator("cancel", _creds(is_admin=True), source_harness="raven", job_id="job_abc123", reason="Duplicate job"))
+    assert cancel_ok["status"] == "SUCCESS"
+
+
+def test_parse_workspace_curator_turn_distinguishes_reads_from_submissions():
+    from services.gateway import main as gw_main
+
+    assert gw_main._parse_workspace_curator_turn("list curator jobs") == ("list", {})
+    assert gw_main._parse_workspace_curator_turn("show running curator jobs") == ("list", {"state": "running"})
+    assert gw_main._parse_workspace_curator_turn("curator health") == ("health", {})
+    assert gw_main._parse_workspace_curator_turn("status of job_6308f7") == ("status", {"job_id": "job_6308f7"})
+    assert gw_main._parse_workspace_curator_turn("show events for job_6308f7") == ("events", {"job_id": "job_6308f7"})
+    assert gw_main._parse_workspace_curator_turn("review job_6308f7") == ("review", {"job_id": "job_6308f7"})
+    op, args = gw_main._parse_workspace_curator_turn("Add unit tests for the weather cache formatter and verify pytest passes.")
+    assert op == "submit"
+    assert "weather cache formatter" in args["brief"]
 
 
 async def test_delegate_to_curator_submit_requires_admin():
