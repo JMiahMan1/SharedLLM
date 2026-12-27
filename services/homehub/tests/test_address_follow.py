@@ -223,3 +223,19 @@ def test_discovery_moves_ignore_cross_domain_id_match():
     finding = {"id": "matter:020000000030", "integration": "matter", "host": "192.0.2.31",
                "mac": "020000000030", "ids": ["020000000030"]}
     assert af.discovery_moves(hub, [finding], KnownIndex(hub)) == []
+
+
+def test_an_entry_that_keeps_its_mac_on_the_entry_is_followed():
+    # webOS keeps options["mac"] for Wake-on-LAN; the device registry has no connection at all.
+    mac = "02:00:00:00:00:7a"
+    hub = Hub(time_zone="UTC")
+    entry = ConfigEntry("tv1", "webostv", "Family Room", {"host": "192.0.2.50"}, options={"mac": mac})
+    entry.state = "loaded"
+    hub.config_entries["tv1"] = entry
+    hub.devices["d1"] = DeviceEntry(id="d1", name="Family Room", config_entries=["tv1"], connections=[])
+    hub.entities["media_player.family_room"] = EntityEntry("media_player.family_room", "webostv", "p", "tv1", "d1")
+    hub.publish("media_player.family_room", "unavailable", {})
+    learn, moves = af.plan(hub, {"192.0.2.51": mac}, set())
+    assert learn == [] and [(m.old_ip, m.new_ip, m.mac) for m in moves] == [("192.0.2.50", "192.0.2.51", mac)]
+    af.apply_move(hub, moves[0])
+    assert entry.data["host"] == "192.0.2.51"
