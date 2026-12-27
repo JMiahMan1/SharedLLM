@@ -18,13 +18,14 @@ import contextlib
 import json
 import logging
 import time
+import urllib.parse
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import aiohttp
 import redis.asyncio as redis
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from services.common import jarvis_use, notice_links
@@ -33,8 +34,10 @@ from services.telemetry import app_catalog, collector_health, guardian, llm, not
 from services.telemetry.alpaca import is_busy
 from services.telemetry.config import (
     BUSY_DEFER_SECONDS,
+    IDENTITY_SVC,
     INTERNAL_SECRET,
     JOB_LOCK_TTL_SECONDS,
+    MAIL_SVC,
     MAX_ATTEMPTS,
     REDIS_URL,
     RETRY_BASE_SECONDS,
@@ -45,7 +48,7 @@ from services.telemetry.config import (
 from services.telemetry.device_tracker import run_device_tracker
 from services.telemetry.reports import generate_report
 from services.telemetry.schedule import PERIODS, REPORT_TYPES, next_run_at
-from services.telemetry.store import utcnow_iso
+from services.telemetry.store import get_mailcow_history, save_mailcow_snapshot, utcnow_iso
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s"
@@ -68,6 +71,8 @@ AUDIO_SEEN_SECONDS = 30 * 24 * 3600
 
 #: Most calls and messages the Calls & messages tab gets in one read.
 COMMS_MAX = 3000
+#: The MailCow overview numbers are collected once an hour.
+MAILCOW_HISTORY_INTERVAL_SECONDS = 60 * 60
 #: Most events one windowed activity read returns (a day of a busy texter is ~400).
 ACTIVITY_WINDOW_MAX = 2000
 
@@ -350,6 +355,109 @@ async def worker_loop() -> None:
         await asyncio.sleep(WORKER_TICK_SECONDS)
 
 
+# MailCow overview history: collect once an hour, keep 90 days.
+
+async def _mailcow_numbers(client: aiohttp.ClientSession) -> dict[str, Any] | None:
+    """Ask the mail service for the current MailCow overview numbers.
+
+    Uses an admin user's id so the mail service's may_manage check passes.
+    Returns None when MailCow is not connected or no admin exists.
+    """
+    try:
+        admins = await notices.admins(client)
+    except Exception:
+        admins = []
+    if not admins:
+        return None
+    user = admins[0]
+    headers = {"X-Internal-Secret": INTERNAL_SECRET, "X-User-Id": user}
+    try:
+        async with client.get(
+            f"{MAIL_SVC.rstrip('/')}/mailcow/overview", headers=headers
+        ) as resp:
+            if resp.status != 200:
+                return None
+            body = await resp.json(content_type=None)
+    except Exception as exc:
+        log.warning("MailCow overview unreachable: %s", type(exc).__name__)
+        return None
+    if not isinstance(body, dict) or not body.get("configured"):
+        return None
+    parts = body.get("parts") or {}
+    mailboxes_part = parts.get("mailboxes", {}) or {}
+    mailboxes_data = mailboxes_part.get("data") or {}
+    disk_data = (parts.get("disk", {}) or {}).get("data") or {}
+    queue_data = (parts.get("queue", {}) or {}).get("data") or {}
+    quarantine_data = (parts.get("quarantine", {}) or {}).get("data") or {}
+
+    def _num(value: Any) -> int | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+        s = str(value).strip().replace(",", "")
+        # Accept a leading number (handles "11G", "40G", "28%").
+        sign = ""
+        if s and s[0] in "+-":
+            sign, s = s[0], s[1:]
+        digits = ""
+        dot = False
+        for ch in s:
+            if ch.isdigit():
+                digits += ch
+            elif ch == "." and not dot:
+                dot = True
+                digits += ch
+            elif digits:
+                break
+        if not digits:
+            return None
+        try:
+            return int(float(sign + digits))
+        except (TypeError, ValueError):
+            return None
+
+    def _pct(value: Any) -> float | None:
+        if value is None or value == "":
+            return None
+        try:
+            v = float(str(value).replace("%", ""))
+            return v
+        except (TypeError, ValueError):
+            return None
+
+    return {
+        "at": utcnow_iso(),
+        "mailboxes_used": _num(mailboxes_data.get("used_bytes")),
+        "mailboxes_total": _num(mailboxes_data.get("total")),
+        "mailboxes_active": _num(mailboxes_data.get("active")),
+        "queue_waiting": _num(queue_data.get("waiting")),
+        "quarantine_held": _num(quarantine_data.get("held")),
+        "disk_used_percent": _pct(disk_data.get("used_percent")),
+        "disk_used": _num(disk_data.get("used")),
+        "disk_total": _num(disk_data.get("total")),
+    }
+
+
+async def mailcow_history_loop() -> None:
+    """Once an hour, record the MailCow overview numbers in Redis."""
+    client = _client()
+    while True:
+        try:
+            snapshot = await _mailcow_numbers(client)
+            if snapshot:
+                rc = _redis()
+                await save_mailcow_snapshot(rc, snapshot)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("MailCow history collection failed: %s", exc)
+        await asyncio.sleep(MAILCOW_HISTORY_INTERVAL_SECONDS)
+
+
 # HTTP API
 
 def _internal_ok(value: str | None) -> bool:
@@ -372,6 +480,7 @@ async def lifespan(app):
     tasks = [
         asyncio.create_task(scheduler_loop()),
         asyncio.create_task(worker_loop()),
+        asyncio.create_task(mailcow_history_loop()),
         asyncio.create_task(guardian.recap_loop(_redis, _client, deliver_notice)),
         asyncio.create_task(spotify_sync.sync_loop(_redis, _client, deliver_notice)),
         asyncio.create_task(app_catalog.catalog_loop(_redis, _client, deliver_notice)),
@@ -1251,6 +1360,65 @@ def create_app():
                         await _purge_user(r, name)
                         cleaned += 1
         return {"service": "telemetry", "orphans": orphans, "cleaned": cleaned}
+
+    @application.get("/api/telemetry/mailcow/history")
+    async def mailcow_history(
+        request: Request,
+        period: str = Query(default="day"), _: bool = Depends(require_internal)
+    ):
+        """MailCow overview numbers for one day, week or 90 days.
+
+        Thinned to at most 200 points. Numbers only: mailboxes used, queue,
+        quarantine, disk. Never mail content, addresses or secrets.
+        Admin-only: only users with may_manage may view.
+        """
+        period_days = {"day": 1, "week": 7, "90day": 90}.get(period)
+        if period_days is None:
+            raise HTTPException(
+                status_code=422, detail="period must be one of: day, week, 90day"
+            )
+
+        # Admin-only: only users with may_manage may view MailCow history.
+        user = request.headers.get("X-User-Id", "")
+        if not user:
+            raise HTTPException(status_code=401, detail="Authentication required")
+
+        client = _client()
+        headers = {"X-Internal-Secret": INTERNAL_SECRET}
+        try:
+            async with client.get(
+                f"{IDENTITY_SVC.rstrip('/')}/internal/mail/mailcow/{urllib.parse.quote(user, safe='')}",
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                if resp.status != 200:
+                    raise HTTPException(
+                        status_code=503, detail="Could not verify admin status"
+                    )
+                try:
+                    household = await resp.json(content_type=None)
+                except Exception:
+                    raise HTTPException(
+                        status_code=503, detail="Could not verify admin status"
+                    ) from None
+                if not isinstance(household, dict) or not household.get("may_manage"):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Only an admin or a parent can view MailCow history",
+                    )
+        except HTTPException:
+            raise
+        except Exception:
+            log.warning(
+                "could not verify MailCow admin status for %s", user
+            )
+            raise HTTPException(
+                status_code=503, detail="Could not verify admin status"
+            ) from None
+
+        rc = _redis()
+        history = await get_mailcow_history(rc, period_days)
+        return {"status": "SUCCESS", "period": period, "points": history}
 
     return application
 

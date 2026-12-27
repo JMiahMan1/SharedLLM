@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
 import logging
@@ -171,6 +172,11 @@ CONCERN_IMAGE_MAX_BYTES = 2 * 1024 * 1024
 # itself so a parent's later verdict still knows it; and the looks a parent called a false alarm.
 CONCERN_LOOK_PREFIX = "tel:concern-look:"
 CONCERN_LOOK_TTL_SECONDS = 365 * 24 * 60 * 60
+#: MailCow overview numbers, kept for 90 days.
+#: ``tel:mailcow:`` is a sorted set: score = epoch seconds, value = JSON snapshot.
+MAILCOW_PREFIX = "tel:mailcow:"
+MAILCOW_TTL_SECONDS = 90 * 24 * 60 * 60
+MAILCOW_MAX_POINTS = 200
 FALSE_ALARMS_KEY = "tel:false-alarms"
 RECAP_PREFIX = "tel:recap:"
 RECAP_MAX_WEEKS = 12
@@ -493,10 +499,8 @@ def journal_event(
         "audience": resolved_audience,
     }
     if priority is not None:
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             event["priority"] = max(1, min(5, int(priority)))
-        except (TypeError, ValueError):
-            pass
     if tag:
         event["tag"] = str(tag)[:200]
     if once:
@@ -1341,6 +1345,44 @@ def internal_headers() -> dict[str, str]:
     return {"X-Internal-Secret": INTERNAL_SECRET}
 
 
+# --- MailCow overview history ----------------------------------------------
+
+async def save_mailcow_snapshot(rc, snapshot: dict[str, Any]) -> None:
+    """Record one hourly snapshot of MailCow overview numbers.
+
+    ``snapshot`` holds numbers only (mailboxes used, queue, quarantine, disk),
+    never mail content, addresses or secrets. Kept for 90 days.
+    """
+    now = _time.time()
+    score = now
+    cutoff = now - MAILCOW_TTL_SECONDS
+    await rc.zadd(MAILCOW_PREFIX, {json.dumps(snapshot, sort_keys=True): score})
+    await rc.zremrangebyscore(MAILCOW_PREFIX, 0, cutoff)
+    await rc.expire(MAILCOW_PREFIX, MAILCOW_TTL_SECONDS)
+
+
+async def get_mailcow_history(rc, period_days: int) -> list[dict[str, Any]]:
+    """MailCow snapshots from the last ``period_days`` days, oldest first.
+
+    Thinned to at most ``MAILCOW_MAX_POINTS`` points so the chart stays fast.
+    """
+    since = _time.time() - period_days * 86400
+    raw = await rc.zrangebyscore(MAILCOW_PREFIX, since, "+inf")
+    out: list[dict[str, Any]] = []
+    for value in raw:
+        try:
+            out.append(json.loads(value))
+        except (TypeError, ValueError):
+            continue
+    out.sort(key=lambda item: item.get("at", ""))
+    if len(out) > MAILCOW_MAX_POINTS:
+        step = len(out) / MAILCOW_MAX_POINTS
+        thinned = [out[int(i * step)] for i in range(MAILCOW_MAX_POINTS - 1)]
+        thinned.append(out[-1])
+        out = thinned
+    return out
+
+
 __all__ = [
     "GEO_SVC",
     "IDENTITY_SVC",
@@ -1352,6 +1394,7 @@ __all__ = [
     "dequeue_due",
     "enqueue",
     "get_job",
+    "get_mailcow_history",
     "get_report",
     "internal_headers",
     "is_excluded",
@@ -1366,6 +1409,7 @@ __all__ = [
     "push_notification",
     "release_lock",
     "save_job",
+    "save_mailcow_snapshot",
     "save_report",
     "utcnow_iso",
 ]
