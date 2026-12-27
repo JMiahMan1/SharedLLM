@@ -1,19 +1,18 @@
 # Teacher traces: teaching the local model from strong cloud models
 
-> Strong cloud models (the *teachers*: opencode on OpenRouter models, Cline on
-> DeepSeek) do real agentic work on this repository. The household's local model
-> (on Alpaca) should learn from that work. This pipeline collects those sessions
-> on the Mac, scrubs them before anything leaves it, and feeds them into the
-> Jarvis Trainer three ways: retrieved lessons, evaluation cases, and a
-> fine-tuning dataset. It extends the trainer (`docs/JARVIS_TRAINER.md`); it is
-> not a parallel system.
+> Strong cloud models (the *teachers*: opencode on OpenRouter models) do real
+> agentic work on this repository. The household's local model (on Alpaca)
+> should learn from that work. This pipeline collects those sessions on the Mac,
+> scrubs them before anything leaves it, and feeds them into the Jarvis Trainer
+> three ways: retrieved lessons, evaluation cases, and a fine-tuning dataset. It
+> extends the trainer (`docs/JARVIS_TRAINER.md`); it is not a parallel system.
 
 ## 1. The pieces
 
 | Piece | Where | Runs on |
 |---|---|---|
 | Collector CLI | `scripts/collect_teacher_traces.py` | the Mac |
-| Normaliser (opencode + Cline to one trace shape) | `services/gateway/trainer/teacher_traces.py` | the Mac (and tests) |
+| Normaliser (opencode to one trace shape) | `services/gateway/trainer/teacher_traces.py` | the Mac (and tests) |
 | Scrubber | `services/gateway/trainer/teacher_scrub.py` | the Mac; the gateway re-checks |
 | Store, lessons, eval cases, fine-tune rows | `services/gateway/trainer/teacher.py` | the gateway |
 | Routes | `/api/trainer/teacher*` in `services/gateway/trainer/routes.py` | the gateway |
@@ -41,8 +40,6 @@ Each user turn in a session is one *task*. The collector turns it into:
 opencode is read from `~/.local/share/opencode/opencode.db` (`session_v2`,
 `session_message`): the database is cloned first (an APFS clone, `cp -c`, so a
 many-gigabyte database costs nothing), opened read-only, and the clone deleted.
-Cline is read from `~/.cline/data/sessions/<id>/<id>.json` and
-`<id>.messages.json`.
 
 ## 3. The scrubber
 
