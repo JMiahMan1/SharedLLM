@@ -28,7 +28,7 @@ export function emptyPlan(): WeeklyPlan {
   return Object.fromEntries(PLAN_DAYS.map((day) => [day, { title: null, cooked: false }])) as WeeklyPlan;
 }
 
-const DAY_LINE = /^-\s*\[([ xX])\]\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:\s*[|·]\s*(.+?))?\s*$/i;
+const DAY_LINE = /^-\s*\[([ xX])\]\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:\s*\|\s*(.+?))?\s*$/i;
 
 /** Read the seven day lines out of a stored note; anything else is ignored. */
 export function parseMealPlan(body: string): WeeklyPlan {
