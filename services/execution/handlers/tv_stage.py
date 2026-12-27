@@ -995,12 +995,15 @@ def webos_host_candidates(screen: dict[str, Any], router_devices: Any, remembere
 async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -> tuple[str, str | None]:
     """Return (host, trusted_client_key) for the TV.
 
-    The hub's address is tried first; it is remembered only when the TV answers
-    there and the hub's stable id matches the stored id (or no id is known yet).
-    When the hub reports a different stable id than the one stored for this
-    entity, the stored pairing key is NOT returned/used and the address is not
-    remembered. If no candidate answers, the hub is asked to SSDP-scan now and
-    the result is accepted only when its stable id matches.
+    Every candidate goes through one gate: the stored pairing key is reused
+    only when a non-empty stable id was resolved for the candidate and it does
+    not contradict the stored one (the remembered address itself is trusted,
+    because the stored id belongs to exactly that address). A candidate whose
+    id could not be resolved -- a router name, a Home Assistant address, or a
+    hub that stayed silent about the id -- gets neither the key nor a
+    remembered address while anything at all is on file for this TV. If no
+    candidate answers, the hub is asked to SSDP-scan now and its result goes
+    through the same gate.
     """
     eid = screen.get("entity_id") or ""
     status = await _router_status()
@@ -1013,12 +1016,6 @@ async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -
     hub_host = str((hub_info or {}).get("host") or "").strip()
     hub_id = str((hub_info or {}).get("id") or "").strip()
 
-    def _trusted_key(for_id: str) -> str | None:
-        # Never send a stored pairing key to a TV whose stable id does not match.
-        if for_id and stored_id and for_id != stored_id:
-            return None
-        return stored_key
-
     def _remember_if_safe(ip: str, device_id: str) -> None:
         if device_id and stored_id and device_id != stored_id:
             # Different device than the one the key belongs to: do not remember.
@@ -1028,12 +1025,19 @@ async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -
             fields["device_id"] = device_id
         _webos_remember(eid, **fields)
 
-    def _accept(ip: str, candidate_id: str) -> tuple[str, str | None]:
-        # One gate for every candidate: never send a stored pairing key to a TV
-        # whose stable id does not match, and never remember a mismatched address.
-        key = _trusted_key(candidate_id)
+    def _accept(ip: str, candidate_id: str, paired_address: bool = False) -> tuple[str, str | None]:
+        # One gate for every candidate. A resolved id that contradicts the
+        # stored one means a different TV: no stored pairing key, no
+        # remembered address. An unresolved id proves nothing, so while any
+        # key or id is on file for this entity the candidate gets neither --
+        # except the remembered address itself, which is the address the
+        # stored id and key were paired with.
+        if candidate_id and stored_id and candidate_id != stored_id:
+            return ip, None
+        if not candidate_id and not paired_address and (stored_id or stored_key):
+            return ip, None
         _remember_if_safe(ip, candidate_id)
-        return ip, key
+        return ip, stored_key
 
     ha_ip = await _entity_ip(ha_url, ha_token, eid, None) if eid else ""
     candidates = ([hub_host] if hub_host else []) + webos_host_candidates(
@@ -1042,10 +1046,18 @@ async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -
     for ip in dict.fromkeys(candidates):
         for port in WEBOS_PORTS:
             if await _port_open(ip, port):
-                # Resolved stable id: hub id for the hub candidate, the stored id
-                # for the address we already remembered for this entity, else none.
-                candidate_id = hub_id if ip == hub_host else (stored_id if ip == remembered else "")
-                return _accept(ip, candidate_id)
+                # Resolved stable id: the hub's id for the hub candidate, the
+                # stored id for the address we already remembered for this
+                # entity, else none -- the gate decides what an unresolved id
+                # may get. An empty hub id does not mask the remembered
+                # address's own stored id when both point at the same IP.
+                if ip == hub_host and hub_id:
+                    candidate_id = hub_id
+                elif ip == remembered:
+                    candidate_id = stored_id
+                else:
+                    candidate_id = ""
+                return _accept(ip, candidate_id, paired_address=ip == remembered)
     # No candidate answered. Ask the hub to SSDP-scan now (every network it reaches)
     # and match the TV by its stable id only (never by name).
     rescanned = await _hub_rescan_entry_address(eid)
