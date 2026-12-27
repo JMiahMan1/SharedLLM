@@ -1,4 +1,4 @@
-Provider routing.
+"""Provider routing.
 
 Covers the cloud-slot generalization: OpenRouter and OpenAI both speak /v1/chat/completions
 and share llm_cloud_url + llm_cloud_api_key, so selecting a provider in the UI must
