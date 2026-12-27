@@ -1246,11 +1246,11 @@ async def show_via_webos_app(screen: dict[str, Any], url: str, ha_url: str, ha_t
         # The first pairing question belongs to the browser method: asked there once, not twice in a row.
         return {"ok": False, "detail": "This TV has not allowed Jarvis yet"}
     host, trusted_key = await _webos_find_host(screen, ha_url, ha_token)
+    if not host:
+        return {"ok": False, "detail": f"{screen.get('name') or 'The LG TV'} did not answer on the network. Is it on?"}
     if trusted_key is None:
         # Stable id mismatch: never send the stored pairing key to a different TV.
         return {"ok": False, "detail": "This TV has not allowed Jarvis yet"}
-    if not host:
-        return {"ok": False, "detail": f"{screen.get('name') or 'The LG TV'} did not answer on the network. Is it on?"}
     client = WebOsClient(host, client_key=trusted_key, connect_timeout=5)
     try:
         await asyncio.wait_for(client.connect(), 15)
