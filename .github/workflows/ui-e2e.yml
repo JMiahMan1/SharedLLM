@@ -38,12 +38,38 @@ permissions:
   contents: read
 
 jobs:
+  # Curator tries approved work on land/<job>: a merge whose first parent is the
+  # newest base. GitHub compares a new branch with the default branch, so the
+  # paths above always match there. Work that leaves the UI alone cannot change
+  # these results, so the suite is skipped for it. Anything unclear runs.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ui: ${{ steps.look.outputs.ui }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Does this change the UI?
+        id: look
+        run: |
+          ui=true
+          if [[ "$GITHUB_REF" == refs/heads/land/* ]] && git rev-parse -q --verify 'HEAD^2' >/dev/null \
+            && git diff --quiet 'HEAD^1' HEAD -- services/ui .github/workflows/ui-e2e.yml; then
+            ui=false
+          fi
+          echo "ui=$ui" | tee -a "$GITHUB_OUTPUT"
+
   # One build for all groups: each hermetic group downloads dist/ and runs
   # with UI_SERVE=preview (playwright.config.ts serves it with `vite preview`).
   # The layout checks the family runs on the web and in the Android app's
   # OTA bundle are part of the groups, so no spec is lost by the old
   # production-build jobs.
   build:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -162,7 +188,9 @@ jobs:
         env:
           SKIP_VISUAL: '1'
           UI_SERVE: 'preview'
-        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/4 --reporter=line,html --workers=4
+        # 'github' names each failing test on the check itself, where Curator reads
+        # it without signing in. --reporter replaces the list in the config.
+        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/4 --reporter=line,html,github --workers=4
 
       # Every run, not only a failed one: the per-page, per-format screenshots
       # are attached to the report.
