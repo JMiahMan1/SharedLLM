@@ -291,7 +291,7 @@ export interface MailcowHistoryPoint {
   disk_used_percent: number | undefined;
 }
 
-export async function getMailcowHistory(period: 'day' | 'week' | '90day' = 'day'): Promise<MailcowHistoryPoint[]> {
+export async function getMailcowHistory(period: 'day' | 'week' | '90day' = 'day'): Promise<{status: string, period: string, points: MailcowHistoryPoint[]}> {
   return (await apiClient.get('/api/mail/mailcow/history', { ...SLOW, params: { period } })).data;
 }
 

@@ -357,7 +357,7 @@ export default function MailcowOverviewCard() {
           <p className="break-words text-red-300" role="alert">{mailErrorText(overview.error, 'Could not load the MailCow overview')}</p>
         )}
         {overview.data && !overview.data.configured && (
-          <p className="text-slate-300">Connect MailCow first, then this shows its numbers.</p>
+          <p className="text-slate-300">Connect MailCow first, then this shows its numbers and history.</p>
         )}
         {overview.data?.configured && (
           <>
@@ -373,7 +373,7 @@ export default function MailcowOverviewCard() {
             <div className="mt-3 flex items-start justify-between gap-3 min-w-0">
               <PeriodSelector period={period} onChange={setPeriod} />
             </div>
-            <HistorySection points={history.data ?? []} periodDays={periodInfo.days} />
+            <HistorySection points={history.data?.points ?? []} periodDays={periodInfo.days} />
           </>
         )}
       </div>
