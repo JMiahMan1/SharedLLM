@@ -77,49 +77,49 @@ test('writing voice dialog opens and shows learn-from-documents controls', async
     .toBe(true, { timeout: 15000 });
   await fileEntry.click();
 
-    // Switch to the rich editor view where WritingVoice is shown.
-    const richButton = page.getByRole('button', { name: 'Rich', exact: true });
-    const fileActions = page.getByRole('button', { name: 'File actions', exact: true });
-    await expect(richButton.or(fileActions)).toBeVisible();
-    if (await richButton.isVisible()) {
-      await richButton.click();
-    } else {
-      await fileActions.click();
-      await page.getByRole('button', { name: 'Switch to rich editor', exact: true }).click();
-    }
+// Switch to the rich editor view where WritingVoice is shown.
+const richButton = page.getByRole('button', { name: 'Rich', exact: true });
+const fileActions = page.getByRole('button', { name: 'File actions', exact: true });
+await expect(richButton.or(fileActions)).toBeVisible();
+if (await richButton.isVisible()) {
+  await richButton.click();
+} else {
+  await fileActions.click();
+  await page.getByRole('button', { name: 'Switch to rich editor', exact: true }).click();
+}
 
-    const btn = page.getByRole('button', { name: /my way of writing/i }).first();
-    await expect(btn).toBeVisible();
-    await btn.click();
+const btn = page.getByRole('button', { name: /my way of writing/i }).first();
+await expect(btn).toBeVisible();
+await btn.click();
 
-    const dialog = page.getByRole('dialog', { name: 'My way of writing' });
-    await expect(dialog).toBeVisible();
+const dialog = page.getByRole('dialog', { name: 'My way of writing' });
+await expect(dialog).toBeVisible();
 
-    const switchEl = page.getByRole('switch', { name: 'Use my way of writing' });
-    await expect(switchEl).toBeVisible();
+const switchEl = page.getByRole('switch', { name: 'Use my way of writing' });
+await expect(switchEl).toBeVisible();
 
-    const learnMailButton = page.getByRole('button', { name: 'Learn from my sent mail' });
-    await expect(learnMailButton).toBeVisible();
+const learnMailButton = page.getByRole('button', { name: 'Learn from my sent mail' });
+await expect(learnMailButton).toBeVisible();
 
-    // Learn-from-documents controls are present when a workspace id is supplied.
-    const docTextarea = page.getByPlaceholder('notes/my-writing.md');
-    await expect(docTextarea).toBeVisible();
-    await docTextarea.fill('notes/my-writing.md');
-    const learnDocsButton = page.getByRole('button', { name: 'Learn from my documents' });
-    await expect(learnDocsButton).toBeVisible();
+// Learn-from-documents controls are present when a workspace id is supplied.
+const docTextarea = page.getByPlaceholder('notes/my-writing.md');
+await expect(docTextarea).toBeVisible();
+await docTextarea.fill('notes/my-writing.md');
+const learnDocsButton = page.getByRole('button', { name: 'Learn from my documents' });
+await expect(learnDocsButton).toBeVisible();
 
-    const learnDocsRequest = page.waitForRequest((req) => {
-      return req.url().includes('/api/writing/voice/learn-documents') && req.method() === 'POST';
-    });
-    await learnDocsButton.click();
-    const req = await learnDocsRequest;
-    expect(req.postDataJSON()).toMatchObject({
-      workspace_id: 'ws1',
-      file_paths: ['notes/my-writing.md'],
-    });
+const learnDocsRequest = page.waitForRequest((req) => {
+  return req.url().includes('/api/writing/voice/learn-documents') && req.method() === 'POST';
+});
+await learnDocsButton.click();
+const req = await learnDocsRequest;
+expect(req.postDataJSON()).toMatchObject({
+  workspace_id: 'ws1',
+  file_paths: ['notes/my-writing.md'],
+});
 
-    await expect(page.getByText(/Draft ready/)).toBeVisible();
-    await expect(
-      page.getByPlaceholder('For example: I keep messages short and friendly. I usually start with Hi and end with Thanks.'),
-    ).toHaveValue('You keep sentences short and warm.');
+await expect(page.getByText(/Draft ready/)).toBeVisible();
+await expect(
+  page.getByPlaceholder('For example: I keep messages short and friendly. I usually start with Hi and end with Thanks.'),
+).toHaveValue('You keep sentences short and warm.');
 });

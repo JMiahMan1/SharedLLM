@@ -367,7 +367,12 @@ async def _gather_document_samples(user: str, workspace_id: str, file_paths: lis
                     "user_context": {"user": user},
                 },
             )
-        except HTTPException:
+        except HTTPException as err:
+            # A per-file problem (missing/unreadable file) is skipped, but a
+            # service outage or auth failure means nothing can be read at all,
+            # so re-raise it instead of pretending there were no usable words.
+            if err.status_code in (401, 403, 503):
+                raise
             continue
         if not isinstance(detail, dict):
             continue
