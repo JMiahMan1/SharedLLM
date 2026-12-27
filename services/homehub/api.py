@@ -662,7 +662,6 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
             segment_id = int(segment_id)
         except (TypeError, ValueError):
             raise HTTPException(400, detail="segment_id must be an integer") from None
-        p = admin(request)
         origin = _origin_from_request(request, p)
         await hub.call_service(
             "vacuum", "clean_area",

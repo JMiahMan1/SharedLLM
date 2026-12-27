@@ -887,7 +887,27 @@ def test_webos_find_host_falls_back_when_hub_address_is_silent(monkeypatch, tmp_
 
 
 def test_webos_find_host_asks_nothing_when_hub_is_unreachable(monkeypatch, tmp_path):
+    import aiohttp
+
+    import services.common.hub_login as hub_login_module
+
     monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    calls = []
+
+    class FakeSession:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        def get(self, url, headers=None, **kwargs):
+            calls.append({"url": url, "headers": headers})
+            raise OSError("no hub reachable")
 
     async def no_router():
         return {}
@@ -895,21 +915,17 @@ def test_webos_find_host_asks_nothing_when_hub_is_unreachable(monkeypatch, tmp_p
     async def remembered_answers(ip, port=8009):
         return ip == "192.0.2.10"
 
+    monkeypatch.setattr(aiohttp, "ClientSession", FakeSession)
+    monkeypatch.setattr(hub_login_module, "stack_login", lambda: None)
     monkeypatch.setattr(tv_stage, "_router_status", no_router)
     monkeypatch.setattr(tv_stage, "_entity_ip", lambda *_a, **_k: asyncio.sleep(0, result=""))
-    monkeypatch.setattr(tv_stage, "_port_open", remembered_answers)
-    # stack_login() returns None: no hub configured, nothing is asked of anyone
-    monkeypatch.setattr(tv_stage, "_hub_entry_address", lambda *_a, **_k: asyncio.sleep(0, result=None))
-
-    async def should_not_ask(*_a, **_k):
-        raise AssertionError("hub was asked with no hub configured")
-
     monkeypatch.setattr(tv_stage, "_port_open", remembered_answers)
     tv_stage._webos_remember("media_player.living_room_tv", host="192.0.2.10", client_key="keep-key")
     screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
     result = asyncio.run(tv_stage._webos_find_host(screen, "u", "t"))
     assert result == "192.0.2.10"
     assert tv_stage._webos_store()["media_player.living_room_tv"]["client_key"] == "keep-key"
+    assert calls == []
 
 
 def test_hub_entry_address_never_sends_secret_to_foreign_ha_url(monkeypatch):
@@ -945,5 +961,7 @@ def test_hub_entry_address_never_sends_secret_to_foreign_ha_url(monkeypatch):
     screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
     # ha_url is a foreign address (person-typed in Settings): secret must NOT go there
     asyncio.run(tv_stage._webos_find_host(screen, "http://foreign-ha.example:8123", "ha-token"))
-    for call in calls:
-        assert "foreign-ha" not in call["url"]
+    assert len(calls) == 1
+    assert calls[0]["url"] == "http://homehub.test:8123/hub/entry_address/media_player.living_room_tv"
+    assert calls[0]["headers"].get("X-Internal-Secret") == "stack-secret"
+    assert "foreign-ha.example" not in calls[0]["url"]
