@@ -49,18 +49,32 @@ class FakeRedis:
         return self.sets.get(key, set())
 
     async def zadd(self, key, mapping):
+        for member, score in mapping.items():
+            if not isinstance(score, (int, float)):
+                raise ValueError(f"score for {member!r} is not a number: {score!r}")
         self.zsets.setdefault(key, {}).update(mapping)
         return len(mapping)
 
     async def zrem(self, key, member):
         return 1 if self.zsets.get(key, {}).pop(member, None) is not None else 0
 
-    async def zrangebyscore(self, key, min_, max_, start=0, num=10):
+    async def zrangebyscore(self, key, min_, max_, start=0, num=None):
+        lo = float("-inf") if min_ == "-inf" else float(min_)
+        hi = float("inf") if max_ == "+inf" else float(max_)
         items = sorted(
-            ((score, member) for member, score in self.zsets.get(key, {}).items() if score <= max_),
+            ((score, member) for member, score in self.zsets.get(key, {}).items() if lo <= score <= hi),
             key=lambda x: x[0],
         )
-        return [m for _, m in items[start:start + num]]
+        sliced = items[start:] if num is None else items[start : start + num]
+        return [m for _, m in sliced]
+
+    async def zremrangebyscore(self, key, min_, max_):
+        """Remove all members with score between min_ and max_ inclusive."""
+        bucket = self.zsets.get(key, {})
+        removed = [m for m, s in bucket.items() if min_ <= s <= max_]
+        for m in removed:
+            del bucket[m]
+        return len(removed)
 
     async def zrevrange(self, key, start, end):
         items = sorted(self.zsets.get(key, {}).items(), key=lambda x: x[1], reverse=True)

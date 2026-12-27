@@ -24,6 +24,31 @@ const OVERVIEW = {
   },
 };
 
+const HISTORY = {
+  status: 'SUCCESS',
+  period: '90day',
+  points: [
+    { at: '2026-05-06T08:00:00Z', mailboxes_used: 50_000_000_000, mailboxes_total: 100, mailboxes_active: 40, queue_waiting: 1, quarantine_held: 0, disk_used_percent: 20, disk_used: 100_000_000_000, disk_total: 500_000_000_000 },
+    { at: '2026-05-06T09:00:00Z', mailboxes_used: 60_000_000_000, mailboxes_total: 100, mailboxes_active: 45, queue_waiting: 2, quarantine_held: 1, disk_used_percent: 25, disk_used: 120_000_000_000, disk_total: 500_000_000_000 },
+    { at: '2026-05-06T10:00:00Z', mailboxes_used: 70_000_000_000, mailboxes_total: 100, mailboxes_active: 50, queue_waiting: 3, quarantine_held: 2, disk_used_percent: 30, disk_used: 150_000_000_000, disk_total: 500_000_000_000 },
+  ],
+};
+
+const EMPTY_HISTORY = { status: 'SUCCESS', period: '90day', points: [] };
+
+// Period-specific history for the Day-switch test: day returns 2 points with a
+// distinctive mailboxes_used value (111 GiB) that 90-day does not have, so the
+// test proves the click triggered a real fetch with period=day.
+const DAY_HISTORY = {
+  status: 'SUCCESS',
+  period: 'day',
+  points: [
+    { at: '2026-05-06T08:00:00Z', mailboxes_used: 111_000_000_000, mailboxes_total: 100, mailboxes_active: 40, queue_waiting: 1, quarantine_held: 0, disk_used_percent: 20, disk_used: 100_000_000_000, disk_total: 500_000_000_000 },
+    { at: '2026-05-06T09:00:00Z', mailboxes_used: 112_000_000_000, mailboxes_total: 100, mailboxes_active: 45, queue_waiting: 2, quarantine_held: 1, disk_used_percent: 25, disk_used: 120_000_000_000, disk_total: 500_000_000_000 },
+  ],
+};
+const historyByPeriod = (period: string) => (period === 'day' ? DAY_HISTORY : HISTORY);
+
 const LOG_LINES = {
   postfix: [
     { time: '2026-12-23T10:11:12Z', level: 'info', text: 'postfix/smtpd: connect from unknown[203.0.113.9]' },
@@ -41,7 +66,7 @@ const LOG_LINES = {
   ],
 };
 
-async function mock(page: Page, overview: unknown, logs: Record<string, unknown> = LOG_LINES): Promise<void> {
+async function mock(page: Page, overview: unknown, history: unknown = HISTORY, logs: Record<string, unknown> = LOG_LINES): Promise<void> {
   await seedAuth(page);
   await page.route((u: URL) => u.pathname.startsWith('/api/') || u.pathname.startsWith('/execute/'), async (route: Route) => {
     const req = route.request();
@@ -58,6 +83,11 @@ async function mock(page: Page, overview: unknown, logs: Record<string, unknown>
       }
       if ((logs as Record<string, unknown>)._configured === false) return route.fulfill({ json: { configured: false, kind, lines: [] } });
       return route.fulfill({ json: { configured: true, kind, ok: true, lines } });
+    }
+    if (p === '/api/mail/mailcow/history') {
+      const period = new URL(req.url()).searchParams.get('period') || '90day';
+      const resolved = typeof history === 'function' ? (history as (p: string) => unknown)(period) : history;
+      return route.fulfill({ json: resolved });
     }
     if (req.method() !== 'GET') return route.fulfill({ json: { status: 'SUCCESS' } });
     if (/\/api\/(health|info)\b/.test(p)) return route.fulfill({ json: { status: 'ok', version: 'e2e', git_sha: 'e2e' } });
@@ -122,7 +152,7 @@ test('without a connection it asks to connect first', async ({ page }, info) => 
   await page.goto('/admin/integrations');
   const card = page.getByTestId('mailcow-overview-card');
   await card.scrollIntoViewIfNeeded();
-  await expect(card).toContainText('Connect MailCow first, then this shows its numbers.');
+  await expect(card).toContainText('Connect MailCow first, then this shows its numbers and history.');
   await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await look(page, info, 'mailcow-overview-card', '3-not-configured');
 });
@@ -171,7 +201,7 @@ test('logs show newest lines and can be filtered by part, level and words', asyn
 });
 
 test('logs show an empty state and an error state in plain words', async ({ page }, info) => {
-  await mock(page, OVERVIEW, { postfix: [], dovecot: [], 'rspamd-history': [], netfilter: [] });
+  await mock(page, OVERVIEW, HISTORY, { postfix: [], dovecot: [], 'rspamd-history': [], netfilter: [] });
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/admin/integrations');
   const logs = page.getByTestId('mailcow-logs-section');
@@ -190,7 +220,7 @@ test('logs show an empty state and an error state in plain words', async ({ page
   await expect(logsFilter.getByText('No log lines to show')).toBeVisible();
   await expect(logsFilter.getByText('Nothing matches this level or these words. Try another filter.')).toBeVisible();
 
-  await mock(page, OVERVIEW, { postfix: [], _error: 'MailCow did not answer as expected', _errorKind: 'postfix' });
+  await mock(page, OVERVIEW, HISTORY, { postfix: [], _error: 'MailCow did not answer as expected', _errorKind: 'postfix' });
   await page.goto('/admin/integrations');
   const logsErr = page.getByTestId('mailcow-logs-section');
   await logsErr.scrollIntoViewIfNeeded();
@@ -209,4 +239,70 @@ test('log lines stay whole on a 320 px screen with enlarged text', async ({ page
   await enlargeText(page, 1.3);
   await expect(logs).toContainText('status=deferred');
   await look(page, info, 'mailcow-logs-section', '8-logs-small-text');
+});
+
+test('history charts show with Day/Week/90-day picker', async ({ page }, info) => {
+  await mock(page, OVERVIEW, HISTORY);
+  await page.goto('/admin/integrations');
+  const card = page.getByTestId('mailcow-overview-card');
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByRole('heading', { name: 'History' })).toBeVisible();
+  await expect(card.getByTestId('mailcow-history-mailboxes-used')).toBeVisible();
+  await expect(card.getByTestId('mailcow-history-queue-waiting')).toBeVisible();
+  await expect(card.getByTestId('mailcow-history-quarantine-held')).toBeVisible();
+  await expect(card.getByTestId('mailcow-history-disk-usage-%')).toBeVisible();
+  await expect(card.getByTestId('period-90day')).toHaveAttribute('aria-checked', 'true');
+  await look(page, info, 'mailcow-overview-card', '9-history');
+});
+
+test('switching to Day shows hourly times', async ({ page }, info) => {
+  await mock(page, OVERVIEW, historyByPeriod);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/admin/integrations');
+  const card = page.getByTestId('mailcow-overview-card');
+  await card.scrollIntoViewIfNeeded();
+  const chart = card.getByTestId('mailcow-history-mailboxes-used');
+  await expect(chart).toBeVisible();
+  const before = (await chart.locator('figcaption').innerText()).trim();
+  // 90-day view shows the 90-day data (46.6 GiB from the first point).
+  await expect(card).toContainText('46.6 GiB');
+  await card.getByTestId('period-day').click();
+  await expect(card.getByTestId('period-day')).toHaveAttribute('aria-checked', 'true');
+  await expect(card.getByTestId('period-90day')).toHaveAttribute('aria-checked', 'false');
+  await expect(chart).toBeVisible();
+  await expect.poll(async () => (await chart.locator('figcaption').innerText()).trim()).not.toBe(before);
+  await expect.poll(async () => (await chart.locator('figcaption').innerText())).toContain(':');
+  // Day view fetched period=day and shows the Day-only value (103 GiB), not the 90-day value.
+  await expect(card).toContainText('103 GiB');
+  await expect(card).not.toContainText('46.6 GiB');
+  // Switch back to 90-day: the 90-day value returns and the Day-only value is gone.
+  await card.getByTestId('period-90day').click();
+  await expect(card).toContainText('46.6 GiB');
+  await expect(card).not.toContainText('103 GiB');
+  await enlargeText(page, 1.3);
+  await look(page, info, 'mailcow-overview-card', '10-history-day');
+});
+
+test('no history yet state shows a clear message', async ({ page }, info) => {
+  await mock(page, OVERVIEW, EMPTY_HISTORY);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/admin/integrations');
+  const card = page.getByTestId('mailcow-overview-card');
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByText('No MailCow history yet. History is collected once an hour.')).toBeVisible();
+  await look(page, info, 'mailcow-overview-card', '11-no-history');
+});
+
+test('not connected state shows no history section', async ({ page }, info) => {
+  await mock(page, { configured: false, parts: {} }, EMPTY_HISTORY);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/integrations');
+  const card = page.getByTestId('mailcow-overview-card');
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByText('Connect MailCow first, then this shows its numbers and history.')).toBeVisible();
+  await expect(card.getByRole('heading', { name: 'History' })).toHaveCount(0);
+  await expect(card.getByRole('group', { name: 'History period' })).toHaveCount(0);
+  await expect(card.getByTestId('mailcow-history-mailboxes-used')).toHaveCount(0);
+  await expect(card.getByTestId('mailcow-history-disk-usage-%')).toHaveCount(0);
+  await look(page, info, 'mailcow-overview-card', '12-not-connected');
 });
