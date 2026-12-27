@@ -32,6 +32,7 @@ _TIMEOUT = aiohttp.ClientTimeout(total=35)
 _MAX_DESC = 800
 _MAX_MESSAGES = 30
 _MIN_USABLE_WORDS = 150
+_MIN_USABLE = 5
 # Only this much of the cleaned sent-mail sample is given to the model.
 _MAX_SAMPLE_CHARS = 12000
 #: So that somebody who writes long mail is learned from many of them, too.
@@ -392,6 +393,8 @@ async def _gather_document_samples(user: str, workspace_id: str, file_paths: lis
         if len(samples) >= _MAX_MESSAGES or total_words >= _MAX_SAMPLE_CHARS:
             break
     return samples
+
+@router.post("/voice/learn")
 async def learn_writing_voice(request: Request):
     """Draft a writing-voice description from the person's own sent mail.
 
@@ -413,10 +416,10 @@ async def learn_writing_voice(request: Request):
 
     samples = await _gather_sent_samples(username)
     total_words = sum(len(re.findall(r"\w+", re.sub(r"\[\w+\]", "", s))) for s in samples)
-    if total_words < _MIN_USABLE_WORDS:
+    if total_words < _MIN_USABLE:
         raise HTTPException(
             status_code=422,
-            detail=f"Not enough sent messages to learn from yet ({total_words} of {_MIN_USABLE_WORDS} words). Write a few more messages first.",
+            detail=f"Not enough sent messages to learn from yet ({total_words} of {_MIN_USABLE} words). Write a few more messages first.",
         )
 
     # Bound the sample size given to the model.
