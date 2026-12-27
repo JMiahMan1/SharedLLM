@@ -7,7 +7,7 @@ import { openOfficeText, type OfficeFormat } from '../../../lib/officeText';
 import { fingerprint, keepDraft, takeDraft, type Draft } from '../../../lib/officeText/draft';
 import { useEditorImprove } from '../../../lib/writingHelp/useEditorImprove';
 import { useSpelling } from '../../../lib/writingHelp/useSpelling';
-import { WritingVoice } from '../../writing/WritingVoice';
+import WritingVoice from '../../writing/WritingVoice';
 import { WritingHelpAnswer, WritingHelpButtons } from '../../writing/EditorWritingHelp';
 import SpellingCard from '../../writing/SpellingCard';
 import { WordProcessorToolbar } from './WordProcessorToolbar';
@@ -152,7 +152,7 @@ export const OfficeEditor = forwardRef<OfficeEditorHandle, OfficeEditorProps>(fu
         <FileType2 size={14} className={`text-indigo-400 ${editable ? 'hidden sm:block' : ''}`} />
         <span className={`text-xs text-slate-400 ${editable ? 'hidden sm:block' : ''}`}>{opened.opened.kind}</span>
         {editable && <WritingHelpButtons spelling={spelling} improve={improve} />}
-        {editable && <WritingVoice />}
+        {editable && <WritingVoice workspaceId={workspaceId} documentPaths={[path]} />}
       </div>
       {editable && <WordProcessorToolbar onExec={exec} />}
       {editable && <WritingHelpAnswer improve={improve} />}

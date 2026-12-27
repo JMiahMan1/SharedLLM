@@ -30,6 +30,15 @@ export async function learnWritingVoice(): Promise<WritingVoiceDraft> {
   return (await apiClient.post('/api/writing/voice/learn')).data;
 }
 
+export interface LearnFromDocuments {
+  workspace_id: string;
+  file_paths: string[];
+}
+
+export async function learnWritingVoiceFromDocuments(payload: LearnFromDocuments): Promise<WritingVoiceDraft> {
+  return (await apiClient.post('/api/writing/voice/learn-documents', payload)).data;
+}
+
 export function writingVoiceError(error: unknown, fallback = 'Could not reach writing voice settings'): string {
   const err = error as { response?: { data?: { detail?: string } }; message?: string } | null;
   const detail = err?.response?.data?.detail;

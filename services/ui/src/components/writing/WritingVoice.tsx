@@ -5,8 +5,10 @@ import {
   deleteWritingVoice,
   getWritingVoice,
   learnWritingVoice,
+  learnWritingVoiceFromDocuments,
   saveWritingVoice,
   writingVoiceError,
+  type LearnFromDocuments,
   type WritingVoice as WritingVoiceData,
 } from '../../lib/writingHelp';
 
@@ -16,11 +18,12 @@ const ACTION = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-x
 const FIELD = 'mt-1 w-full min-w-0 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base text-white placeholder:text-slate-500';
 
 /** "My way of writing": a personal style description used only for local writing help. */
-export default function WritingVoice() {
+export default function WritingVoice({ workspaceId, documentPaths }: { workspaceId?: string; documentPaths?: string[] } = {}) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [learning, setLearning] = useState(false);
+  const [learningDocs, setLearningDocs] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -106,7 +109,22 @@ export default function WritingVoice() {
     }
   };
 
-  const busy = loading || saving || learning || deleting;
+  const onLearnFromDocuments = async (payload: LearnFromDocuments) => {
+    setLearningDocs(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await learnWritingVoiceFromDocuments(payload);
+      setVoice({ enabled: true, description: (result.draft || '').slice(0, MAX) }); // Kept only with Save.
+      setNotice('Draft ready from your documents and switched on. Read it, change it if you like, then press Save.');
+    } catch (err) {
+      setError(writingVoiceError(err, 'Could not learn from your documents.'));
+    } finally {
+      setLearningDocs(false);
+    }
+  };
+
+  const busy = loading || saving || learning || learningDocs || deleting;
 
   return (
     <>
@@ -181,6 +199,17 @@ export default function WritingVoice() {
                   {learning ? <Loader2 size={16} className="shrink-0 animate-spin" aria-hidden /> : null}
                   {learning ? 'Learning...' : 'Learn from my sent mail'}
                 </button>
+                {workspaceId && documentPaths && documentPaths.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void onLearnFromDocuments({ workspace_id: workspaceId, file_paths: documentPaths })}
+                    disabled={busy}
+                    className={`${ACTION} border border-white/10 bg-white/5 text-white hover:bg-white/10`}
+                  >
+                    {learningDocs ? <Loader2 size={16} className="shrink-0 animate-spin" aria-hidden /> : null}
+                    {learningDocs ? 'Learning...' : 'Learn from my documents'}
+                  </button>
+                )}
               </div>
 
               {error && <p className="text-sm text-rose-300" role="alert">{error}</p>}
