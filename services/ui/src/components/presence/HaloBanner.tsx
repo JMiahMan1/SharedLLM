@@ -129,11 +129,11 @@ const HaloBanner = ({ rooms, userId }: HaloBannerProps) => {
               )}
             </p>
             {currentRoom.source === 'gps' ? (
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">
+              <span className="text-xs px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">
                 GPS
               </span>
             ) : currentRoom.confidence > 0.8 ? (
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-green-500/20 text-green-400 border border-green-500/30">
+              <span className="text-xs px-1.5 py-0.5 rounded-full bg-green-500/20 text-green-400 border border-green-500/30">
                 BLE
               </span>
             ) : null}

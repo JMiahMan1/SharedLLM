@@ -142,7 +142,7 @@ const QuickAssistantWidget = ({ settingsButton }: IWidgetProps) => {
           placeholder="Type a message..."
           aria-label="Message the assistant"
           disabled={sending}
-          className="flex-1 min-w-0 min-h-11 bg-slate-800/50 border border-slate-700/50 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-slate-600/50 disabled:opacity-50"
+          className="flex-1 min-w-0 min-h-11 bg-slate-800/50 border border-slate-700/50 rounded-lg px-3 py-2 text-base text-white placeholder-slate-500 focus:outline-none focus:border-slate-600/50 disabled:opacity-50"
         />
         <button
           type="submit"

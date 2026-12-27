@@ -460,7 +460,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
   const renderRoomGroups = () =>
     roomGroups.map((group) => (
       <div key={group.room} className="space-y-1.5">
-        <p className="text-[9px] font-black uppercase text-slate-500 tracking-wider mt-2 mb-1 border-b border-slate-800/40 pb-0.5">
+        <p className="text-xs font-black uppercase text-slate-500 tracking-wider mt-2 mb-1 border-b border-slate-800/40 pb-0.5">
           {group.room} ({group.devices.length})
         </p>
         {group.devices.map(renderDeviceRow)}
@@ -485,16 +485,16 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <p className="text-xs font-semibold text-white group-hover:text-purple-300 transition-colors truncate">
+              <p className="text-xs font-semibold text-white group-hover:text-purple-300 transition-colors [overflow-wrap:anywhere]">
                 {device.friendly_name || device.entity_id}
               </p>
             </div>
-            <p className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
+            <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1 mt-0.5">
               <span>{getDomainLabel(device.domain)}</span>
               {room && (
                 <>
                   <span>|</span>
-                  <span className="truncate">{room}</span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{room}</span>
                 </>
               )}
             </p>
@@ -603,7 +603,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
                   <div className="h-full flex flex-col items-center justify-center text-center p-6">
                     <span className="text-2xl mb-2">⭐</span>
                     <p className="text-xs text-slate-400">No favorite devices configured</p>
-                    <p className="text-[10px] text-slate-600 mt-1">Star devices in the 'All Devices' tab for quick access.</p>
+                    <p className="text-xs text-slate-600 mt-1">Star devices in the 'All Devices' tab for quick access.</p>
                   </div>
                 ) : (
                   favoriteDevicesList.map(renderDeviceRow)
@@ -620,7 +620,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
                 {hasRooms ? renderRoomGroups() : (
                   <div className="h-full flex flex-col items-center justify-center text-center p-6">
                     <p className="text-xs text-slate-400">No devices have a room yet</p>
-                    <p className="text-[10px] text-slate-600 mt-1">Assign areas to devices in the home hub and they group here.</p>
+                    <p className="text-xs text-slate-600 mt-1">Assign areas to devices in the home hub and they group here.</p>
                   </div>
                 )}
               </div>
@@ -634,7 +634,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
               <div className="flex-1 overflow-y-auto space-y-4 pr-1">
                 {allDevicesGrouped.map((group) => (
                   <div key={group.domain} className="space-y-2">
-                    <p className="text-[10px] font-bold text-slate-500 border-b border-slate-800 pb-1 uppercase tracking-wide">
+                    <p className="text-xs font-bold text-slate-500 border-b border-slate-800 pb-1 uppercase tracking-wide">
                       {group.label} ({group.devices.length})
                     </p>
                     <div className="space-y-2">
@@ -694,7 +694,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
               <p className="text-xs text-slate-400 font-medium">No favorite devices yet</p>
               <button
                 onClick={() => setActiveTab('all')}
-                className="text-[10px] text-indigo-400 hover:text-indigo-300 font-bold mt-2 hover:underline"
+                className="text-xs text-indigo-400 hover:text-indigo-300 font-bold mt-2 hover:underline"
               >
                 Browse All Devices
               </button>
@@ -707,7 +707,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
         {activeTab === 'all' && (
           allDevicesGrouped.map((group) => (
             <div key={group.domain} className="space-y-1.5">
-              <p className="text-[9px] font-black uppercase text-slate-500 tracking-wider mt-2 mb-1 border-b border-slate-800/40 pb-0.5">
+              <p className="text-xs font-black uppercase text-slate-500 tracking-wider mt-2 mb-1 border-b border-slate-800/40 pb-0.5">
                 {group.label}
               </p>
               {group.devices.map(renderDeviceRow)}
@@ -718,8 +718,8 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
         {activeTab === 'room' && (
           hasRooms ? renderRoomGroups() : (
             <div className="text-center py-6">
-              <p className="text-[10px] text-slate-500">No devices have a room yet</p>
-              <p className="text-[9px] text-slate-600 mt-0.5">Assign areas in the home hub and devices group here.</p>
+              <p className="text-xs text-slate-500">No devices have a room yet</p>
+              <p className="text-xs text-slate-600 mt-0.5">Assign areas in the home hub and devices group here.</p>
             </div>
           )
         )}
@@ -739,7 +739,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
             className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-slate-900 border border-white/10 p-5 sm:p-6 rounded-2xl shadow-2xl flex flex-col gap-4 animate-in fade-in zoom-in duration-200"
           >
             <div className="sticky -top-5 sm:-top-6 z-20 -mx-5 sm:-mx-6 -mt-5 sm:-mt-6 flex items-center justify-between gap-2 border-b border-white/10 bg-slate-900/95 px-4 py-2 backdrop-blur">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Device details</span>
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Device details</span>
               <button
                 onClick={() => setSelectedDevice(null)}
                 aria-label="Close device details"
@@ -757,7 +757,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
                   <h3 className="text-sm font-bold text-white">{selectedDevice.friendly_name || selectedDevice.entity_id}</h3>
                 </div>
               </div>
-              <p className="text-[10px] text-slate-400 mt-2 flex items-center gap-2">
+              <p className="text-xs text-slate-400 mt-2 flex items-center gap-2">
                 <span className="bg-slate-800 px-2 py-0.5 rounded border border-slate-700">Domain: {getDomainLabel(selectedDevice.domain)}</span>
                 {deviceRoom(selectedDevice) && (
                   <span className="bg-slate-800 px-2 py-0.5 rounded border border-slate-700">Room: {deviceRoom(selectedDevice)}</span>
@@ -822,7 +822,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
                   {heatCool ? (
                     <div className="grid grid-cols-2 gap-2">
                       <div className="rounded-xl border border-white/5 bg-white/[0.03] p-2.5">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">Heat</p>
+                        <p className="text-xs font-bold uppercase tracking-wider text-amber-300">Heat</p>
                         <p className="mt-0.5 text-xl font-black text-white tabular-nums">
                           {lowSetpoint == null ? 'No data' : `${lowSetpoint}°`}
                         </p>
@@ -862,7 +862,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
                         </div>
                       </div>
                       <div className="rounded-xl border border-white/5 bg-white/[0.03] p-2.5">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Cool</p>
+                        <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">Cool</p>
                         <p className="mt-0.5 text-xl font-black text-white tabular-nums">
                           {highSetpoint == null ? 'No data' : `${highSetpoint}°`}
                         </p>
@@ -1004,11 +1004,11 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
                 {assignmentsError ? (
                   // An unticked box is a claim about access; say when we could
                   // not read who actually has it.
-                  <p className="text-[10px] text-amber-200">
+                  <p className="text-xs text-amber-200">
                     Could not read who can use this device. Reopen the panel to try again.
                   </p>
                 ) : (
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     Everyone ticked can control it, as can anyone whose role covers every device.
                   </p>
                 )}

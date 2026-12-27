@@ -35,8 +35,8 @@ function HeadsUp({ items }: { items: WeatherHeadsUp[] }) {
         <li key={item.id} className="flex gap-2 rounded-xl border border-amber-400/20 bg-amber-500/10 px-2.5 py-1.5">
           <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-300" aria-hidden="true" />
           <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-amber-100">{item.title}</p>
-            <p className="line-clamp-2 text-[11px] text-amber-100/80">{item.body}</p>
+            <p className="text-xs font-semibold text-amber-100 [overflow-wrap:anywhere]">{item.title}</p>
+            <p className="text-xs text-amber-100/80 [overflow-wrap:anywhere]">{item.body}</p>
           </div>
         </li>
       ))}
@@ -55,21 +55,21 @@ function EnergyLine() {
   const next = data.projection.slice(1, 4).filter((d) => d.kwh != null);
   if (!data.insights.length && !next.length) {
     return (
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         Weather and energy are being recorded; a summary appears after the first full day.
       </p>
     );
   }
   return (
     <div className="space-y-1" data-testid="weather-energy">
-      <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500">
+      <p className="flex items-center gap-1.5 text-xs font-black uppercase tracking-widest text-slate-500">
         <Zap size={11} aria-hidden="true" /> Weather and energy
       </p>
       {data.insights.map((line) => (
-        <p key={line} className="text-[11px] text-slate-300">{line}</p>
+        <p key={line} className="text-xs text-slate-300">{line}</p>
       ))}
       {next.length > 0 && (
-        <p className="text-[11px] text-slate-400">
+        <p className="text-xs text-slate-400">
           Expected:{' '}
           {next.map((d, i) => `${dayLabel(d.date, i + 1)} ~${round(d.kwh)} kWh`).join(' | ')}
         </p>
@@ -140,7 +140,7 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
   const weekDays = data.daily.slice(0, 5);
   const hints = planningHints(data, 0);
   const hintDisplay = roomy && hints.length > 0 ? (
-    <p className="truncate text-[11px] text-sky-200/90" data-testid="weather-widget-hint">{hints[0]}</p>
+    <p className="text-xs text-sky-200/90 [overflow-wrap:anywhere]" data-testid="weather-widget-hint">{hints[0]}</p>
   ) : null;
 
   const isDay = Boolean(current.is_day);
@@ -182,13 +182,13 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
           <p className="text-3xl font-bold leading-none text-white" data-testid="weather-now">
             {round(current.temp)}{units.temp}
           </p>
-          <p className="mt-1 truncate text-xs text-slate-300">
+          <p className="mt-1 text-xs text-slate-300 [overflow-wrap:anywhere]">
             {current.label}
             {today ? ` | H ${round(today.high)}° L ${round(today.low)}°` : ''}
           </p>
         </div>
         {roomy && (
-          <div className="ml-auto shrink-0 space-y-0.5 text-right text-[11px] text-slate-400">
+          <div className="ml-auto shrink-0 space-y-0.5 text-right text-xs text-slate-400">
             <p>Feels {round(current.feels_like)}°</p>
             <p className="flex items-center justify-end gap-1">
               <Wind size={11} aria-hidden="true" />
@@ -214,11 +214,11 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
                 const hDay = h.is_day == null ? true : Boolean(h.is_day);
                 return (
                   <li key={h.ts} className="relative flex w-11 shrink-0 flex-col items-center gap-1 text-center">
-                    <span className="text-[10px] text-slate-500">{hourLabel(h.ts, data.utc_offset_seconds)}</span>
+                    <span className="text-xs text-slate-500">{hourLabel(h.ts, data.utc_offset_seconds)}</span>
                     <WeatherGlyph icon={h.icon} isDay={hDay} label={h.label} moonPhase={moonPhase} />
                     <span className="text-xs font-semibold text-white">{round(h.temp)}°</span>
                     <span
-                      className={`inline-flex items-center justify-center gap-0.5 text-[10px] ${(h.precip_prob ?? 0) >= 50 ? 'text-sky-300' : 'text-slate-500'}`}
+                      className={`inline-flex items-center justify-center gap-0.5 text-xs ${(h.precip_prob ?? 0) >= 50 ? 'text-sky-300' : 'text-slate-500'}`}
                       title="Chance of precipitation"
                     >
                       <Umbrella size={9} className="shrink-0" aria-hidden="true" />
@@ -263,11 +263,11 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
       )}
 
       {!roomy && heads.length > 0 && (
-        <p className="truncate text-[11px] text-amber-200">{heads[0].title}</p>
+        <p className="text-xs text-amber-200 [overflow-wrap:anywhere]">{heads[0].title}</p>
       )}
 
       {data.stale && (
-        <p className="shrink-0 text-[10px] text-slate-500">Showing the last forecast; Open-Meteo is not answering.</p>
+        <p className="shrink-0 text-xs text-slate-500">Showing the last forecast; Open-Meteo is not answering.</p>
       )}
       </div>
     </div>

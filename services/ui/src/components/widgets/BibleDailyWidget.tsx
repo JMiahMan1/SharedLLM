@@ -112,7 +112,7 @@ export default function BibleDailyWidget({ settingsButton, userSettings }: IActi
             data-testid="bible-daily-verse"
             className="w-full text-left min-h-11 pointer-coarse:min-h-11 rounded-xl px-1 py-1 -mx-1 hover:bg-white/[0.03] transition-colors"
           >
-            <p className="text-[11px] font-semibold text-amber-300/90 truncate">{verse.reference}</p>
+            <p className="text-xs font-semibold text-amber-300/90 [overflow-wrap:anywhere]">{verse.reference}</p>
             <p className="mt-1.5 text-[13px] md:text-sm leading-relaxed text-slate-100 font-serif">
               {verse.text}
             </p>
@@ -134,8 +134,8 @@ export default function BibleDailyWidget({ settingsButton, userSettings }: IActi
             >
               <Sparkles size={13} className="text-purple-300 shrink-0 mt-0.5" />
               <span className="min-w-0 flex-1">
-                <span className="block text-[10px] uppercase tracking-wider text-slate-500">Devotional</span>
-                <span className="block text-xs text-slate-300 truncate">{devotional}</span>
+                <span className="block text-xs uppercase tracking-wider text-slate-500">Devotional</span>
+                <span className="block text-xs text-slate-300 [overflow-wrap:anywhere]">{devotional}</span>
               </span>
               <ExternalLink size={12} className="text-slate-600 shrink-0 mt-0.5" />
             </button>
@@ -150,10 +150,10 @@ export default function BibleDailyWidget({ settingsButton, userSettings }: IActi
             >
               <CalendarDays size={13} className="text-sky-300 shrink-0" />
               <span className="min-w-0 flex-1">
-                <span className="block text-[10px] uppercase tracking-wider text-slate-500 truncate">
+                <span className="block text-xs uppercase tracking-wider text-slate-500 [overflow-wrap:anywhere]">
                   {p.name} | {p.percent}%{p.behind ? ` | ${p.behind} behind` : ''}
                 </span>
-                <span className="block text-xs text-slate-300 truncate">{p.today?.readings.map((r) => r.ref).join(', ')}</span>
+                <span className="block text-xs text-slate-300 [overflow-wrap:anywhere]">{p.today?.readings.map((r) => r.ref).join(', ')}</span>
               </span>
             </button>
           ))}
@@ -175,7 +175,7 @@ export default function BibleDailyWidget({ settingsButton, userSettings }: IActi
           )}
           <div className="flex items-center justify-between gap-2">
             <span
-              className="inline-flex items-center gap-1.5 text-[11px] text-slate-400"
+              className="inline-flex items-center gap-1.5 text-xs text-slate-400"
               data-testid="bible-daily-streak"
             >
               <Flame size={12} className={data?.streaks?.read_streak_current ? 'text-orange-400' : 'text-slate-600'} />
