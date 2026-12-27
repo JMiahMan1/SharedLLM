@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { checkSpelling, myWords, setAutoCorrectOn, autoCorrectOn, type Mistake } from '.';
-import { rangeOf, readEditor } from './editorText';
+import { rangeOf, readEditor, type EditorText, place } from './editorText';
 
 const PAUSE_MS = 500;
-/** Only prose-writing contexts may auto-correct: mail, notes and documents. */
-type Purpose = 'mail' | 'note' | 'document';
 
 /** Terminals, code editors, fields and anything carrying data-no-writing-help
  *  never get auto-correction: prose only. */
-const FORBIDDEN_CLASSES = ['xterm', 'code-editor', 'monaco-editor', 'ace-editor'];
-const FORBIDDEN_ATTRS = ['data-no-writing-help', 'autocorrect', 'autocapitalize', 'spellcheck'];
 const FORBIDDEN_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
 
 function forbidden(root: HTMLElement): boolean {
@@ -23,28 +19,45 @@ function forbidden(root: HTMLElement): boolean {
   return false;
 }
 
-/** One edit's worth of distance: the correction differs by at most two letters
- *  from the mistake, and neither starts with a capital. */
+/** Real edit distance (Levenshtein). */
+function editDistance(a: string, b: string): number {
+  const m = a.length, n = b.length;
+  const d: number[][] = [];
+  for (let i = 0; i <= m; i++) d[i] = [i];
+  for (let j = 0; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      d[i][j] = Math.min(
+        d[i - 1][j] + 1,
+        d[i][j - 1] + 1,
+        d[i - 1][j - 1] + (a[i - 1] !== b[j - 1] ? 1 : 0),
+      );
+    }
+  }
+  return d[m][n];
+}
+
+/** Close enough: at most 1 edit for words up to 4 letters, 2 above. */
 function closeEnough(mistake: string, correction: string): boolean {
   if (/^[A-Z]/.test(mistake) || /^[A-Z]/.test(correction)) return false;
-  if (mistake.length === correction.length) {
-    let diff = 0;
-    for (let i = 0; i < mistake.length; i++) if (mistake[i] !== correction[i]) diff++;
-    return diff <= 2;
-  }
-  return Math.abs(mistake.length - correction.length) <= 2;
+  const limit = mistake.length <= 4 ? 1 : 2;
+  return editDistance(mistake, correction) <= limit;
 }
 
 /** Correct plain spelling mistakes as the person types, each fix undoable.
  *  Never touches names, numbers, dates, links, quoted text, Bible quotes or code.
  *  Off until the person switches it on. Only prose writers: mail, note, document. */
-export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, purpose: Purpose, changed: () => void) {
-  const available = Boolean(editorRef.current) && !forbidden(editorRef.current);
+export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, active: boolean, changed: () => void) {
+  const available = active;
   const [on, setOn] = useState(autoCorrectOn());
   const timer = useRef<number | undefined>(undefined);
   const round = useRef(0);
+  /** The text the editor held when we last started a check, to detect racing typing. */
+  const lastText = useRef<string>('');
   /** What the person took back with undo, so it is never corrected again this session. */
   const undone = useRef(new Set<string>());
+  /** The last word we corrected, so undo can remember it. */
+  const lastCorrected = useRef<string>('');
 
   const clear = useCallback(() => {
     if (timer.current) window.clearTimeout(timer.current);
@@ -55,56 +68,69 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, purpose
     if (!root || !available || !on || forbidden(root)) return;
     round.current += 1;
     const before = readEditor(root);
+    lastText.current = before.text;
     let spelling: Mistake[];
     try {
       spelling = await checkSpelling(before.text, [...myWords()], before.protectedSpans);
     } catch {
       return; // No dictionary: try again next pause.
     }
+    // If the person kept typing while we checked, stop: the next pause handles it.
+    const now = readEditor(root);
+    if (now.text !== before.text) return;
+
     const sel = window.getSelection();
-    const cursor = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
-    const cursorNode = cursor?.startContainer;
-    // Never touch the word the cursor is in or right beside.
-    const cursorOffset = cursor && cursorNode instanceof Text ? cursor.startOffset : -1;
-    const cursorText = cursorNode instanceof Text ? cursorNode.textContent ?? '' : '';
+    // Only correct when the selection is collapsed inside the editor.
+    if (!sel || sel.rangeCount !== 1) return;
+    const range = sel.getRangeAt(0);
+    if (!range.collapsed) return;
+    const cursorNode = range.startContainer;
+    const cursorOffset = range.startOffset;
+    // Cursor must be inside the editor's text.
+    let cursorChar = -1;
+    if (cursorNode instanceof Text) {
+      const found = before.nodes.find((n) => n.node === cursorNode);
+      if (!found) return;
+      cursorChar = found.start + cursorOffset;
+    } else {
+      return;
+    }
 
     // The first plain mistake: one clear suggestion, close by, not a capital word,
     // not the cursor's word, and not something the person undid.
     const mistake = spelling.find((m) => {
-      if (!m.instead?.[0]) return false;
+      if (!m.instead || m.instead.length !== 1) return false;
       if (undone.current.has(m.word)) return false;
       if (!closeEnough(m.word, m.instead[0])) return false;
-      const range = rangeOf(before, { start: m.start, end: m.end });
-      if (!range) return false;
-      if (range.toString() !== m.word) return false;
-      if (cursorOffset >= 0) {
-        const beforeCursor = cursorText.slice(0, cursorOffset);
-        if (beforeCursor.endsWith(m.word)) return false;
-        const afterCursor = cursorText.slice(cursorOffset);
-        if (afterCursor.startsWith(m.word)) return false;
-      }
+      const wordRange = rangeOf(before, { start: m.start, end: m.end });
+      if (!wordRange || wordRange.toString() !== m.word) return false;
+      // Not the cursor's word: word doesn't touch the cursor position.
+      if (cursorChar >= m.start && cursorChar <= m.end) return false;
       return true;
     });
     if (!mistake) return;
     const correction = mistake.instead[0];
     if (undone.current.has(correction)) return;
     // Write as if typed: one undo brings the old word back.
-    const range = rangeOf(before, { start: mistake.start, end: mistake.end });
-    if (!range) return;
-    sel?.removeAllRanges();
-    sel?.addRange(range);
+    const wordRange = rangeOf(before, { start: mistake.start, end: mistake.end });
+    if (!wordRange) return;
+    sel.removeAllRanges();
+    sel.addRange(wordRange);
     document.execCommand('insertText', false, correction);
-    // Put the cursor just after the corrected word so typing continues there.
-    const after = range.endContainer;
-    if (after instanceof Text) {
+    // Restore the cursor: character offset before, plus delta when the word lay before it.
+    const delta = correction.length - mistake.word.length;
+    const newCursor = cursorChar < mistake.start ? cursorChar : cursorChar + delta;
+    const placed = place(before, newCursor, false);
+    if (placed) {
       const newSel = document.createRange();
-      newSel.setStart(after, range.endOffset);
-      newSel.setEnd(after, range.endOffset);
-      sel?.removeAllRanges();
-      sel?.addRange(newSel);
+      newSel.setStart(placed.node, placed.offset);
+      newSel.setEnd(placed.node, placed.offset);
+      sel.removeAllRanges();
+      sel.addRange(newSel);
     }
+    lastCorrected.current = mistake.word;
     changed();
-  }, [editorRef, available, on, changed, purpose]);
+  }, [editorRef, available, on, changed]);
 
   const soon = useCallback(() => {
     if (timer.current) window.clearTimeout(timer.current);
@@ -113,7 +139,7 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, purpose
 
   useEffect(() => {
     const root = editorRef.current;
-    if (!root || !available || !on) return undefined;
+    if (!root || !available) return undefined;
     soon();
     const watch = new MutationObserver(soon);
     watch.observe(root, { childList: true, characterData: true, subtree: true });
@@ -121,7 +147,23 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, purpose
       watch.disconnect();
       if (timer.current) window.clearTimeout(timer.current);
     };
-  }, [editorRef, available, on, soon]);
+  }, [editorRef, available, soon]);
+
+  // Remember a word the person took back with undo: never correct it again.
+  useEffect(() => {
+    const root = editorRef.current;
+    if (!root || !available) return undefined;
+    const onUndo = (e: Event) => {
+      const ie = e as InputEvent;
+      if (ie.inputType === 'historyUndo' && lastCorrected.current) {
+        undone.current.add(lastCorrected.current);
+        lastCorrected.current = '';
+      }
+    };
+    root.addEventListener('beforeinput', onUndo);
+    return () => root.removeEventListener('beforeinput', onUndo);
+  }, [editorRef, available]);
+
   useEffect(() => clear, [clear]);
 
   const toggle = useCallback(() => {
@@ -130,10 +172,5 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, purpose
     setOn(next);
   }, [on]);
 
-  /** Remember a word the person took back with undo: never correct it again. */
-  const markUndone = useCallback((word: string) => {
-    undone.current.add(word);
-  }, []);
-
-  return { available, on, toggle, markUndone };
+  return { available, on, toggle };
 }
