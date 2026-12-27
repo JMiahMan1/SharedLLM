@@ -372,6 +372,25 @@ const MOCK_TRACES = {
   ],
 };
 
+const MOCK_HELPERS = {
+  helpers: [
+    {
+      domain: 'input_text',
+      id: `helper-${LONG_NAME}`,
+      entity_id: `input_text.long_helper_name_${LONG_NAME}`,
+      name: `Long helper ${LONG_NAME}`,
+      config: {},
+      state: { entity_id: `input_text.long_helper_name_${LONG_NAME}`, state: 'on', attributes: {}, last_changed: new Date().toISOString() },
+      disabled: false,
+    },
+  ],
+  types: [
+    { domain: 'input_boolean', label: 'Toggle', fields: [], services: ['turn_on', 'turn_off'] },
+    { domain: 'input_text', label: 'Text', fields: [{ name: 'name', label: 'Name', kind: 'text', required: true }], services: ['set_value'] },
+  ],
+  problems: [],
+};
+
 async function mockAutomations(page: Page): Promise<void> {
   await page.route('**/api/homehub/automations', async (route) => {
     const url = new URL(route.request().url());
@@ -427,6 +446,9 @@ async function mockAutomations(page: Page): Promise<void> {
   });
   await page.route(`**/api/homehub/automations/automation/${MOCK_AUTOMATIONS_ITEMS.items[0].id}/traces`, async (route) => {
     await route.fulfill({ json: MOCK_TRACES });
+  });
+  await page.route('**/api/homehub/helpers', async (route) => {
+    await route.fulfill({ json: MOCK_HELPERS });
   });
 }
 
@@ -490,6 +512,10 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   await helpersButton.click();
   const helpersPanel = page.getByTestId('helpers-panel');
   await expect(helpersPanel).toBeVisible();
+  const helperRow = helpersPanel.getByTestId('helper-row').first();
+  await expect(helperRow).toBeVisible();
+  const helperValue = helperRow.getByTestId('helper-value');
+  await expect(helperValue).toBeVisible();
   found.push(...await look(page, 'helpers-panel', zoom, info));
 
   // Repairs panel
