@@ -36,6 +36,7 @@ _MIN_USABLE_WORDS = 150
 _MAX_SAMPLE_CHARS = 12000
 #: So that somebody who writes long mail is learned from many of them, too.
 _MAX_ONE_MESSAGE = 600
+_SUPPORTED_DOC_EXTS = ('.md', '.markdown', '.txt', '.docx', '.odt', '.html', '.htm')
 
 
 def _refuse_shared_default(ident: dict | None) -> str:
@@ -132,6 +133,35 @@ async def _workspace_call(method: str, path: str, *, user: str, json: dict | Non
     if isinstance(body, dict) and body.get("detail"):
         detail = str(body.get("detail"))[:300]
     raise HTTPException(status_code=status if status >= 400 else 502, detail=detail)
+
+
+def _safe_document_path(path: str) -> str:
+    """Refuse paths that escape the workspace (absolute or traversal)."""
+    p = str(path or "").strip().replace("\\", "/")
+    if not p or p.startswith("/") or ".." in p.split("/"):
+        raise HTTPException(status_code=400, detail="Invalid file path")
+    return p
+
+
+async def _require_workspace_access(user: str, workspace_id: str) -> None:
+    """Same access check as gateway file-read routes: workspace must be in caller's list."""
+    from urllib.parse import quote
+    from services.gateway import workspace_api
+    try:
+        status, body = await workspace_api.request(
+            f"/workspaces?rag_user={quote(user, safe='')}",
+            {},
+            method="GET",
+        )
+    except Exception as exc:
+        log.warning("workspace listing failed for writing voice: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="The workspace service did not answer") from exc
+    if status >= 400 or not isinstance(body, dict):
+        raise HTTPException(status_code=502, detail="The workspace service did not answer")
+    items = body.get("workspaces") or []
+    target = next((w for w in items if isinstance(w, dict) and str(w.get("id")) == str(workspace_id)), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
 
 
 @router.get("/voice")
@@ -490,10 +520,23 @@ async def learn_writing_voice_from_documents(request: Request):
         payload = None
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Invalid payload")
-    workspace_id = payload.get("workspace_id")
+    workspace_id = str(payload.get("workspace_id") or "").strip()
     file_paths = payload.get("file_paths")
     if not workspace_id or not isinstance(file_paths, list) or not file_paths:
         raise HTTPException(status_code=400, detail="Provide workspace_id and a non-empty file_paths list")
+    # Enforce same workspace access as gateway file-read routes (not just user_context).
+    await _require_workspace_access(username, workspace_id)
+    safe_paths: list[str] = []
+    for raw in file_paths[:_MAX_MESSAGES]:
+        if not isinstance(raw, str):
+            continue
+        sp = _safe_document_path(raw)
+        if not sp.lower().endswith(_SUPPORTED_DOC_EXTS):
+            raise HTTPException(status_code=400, detail=f"Unsupported document type: {sp}")
+        safe_paths.append(sp)
+    if not safe_paths:
+        raise HTTPException(status_code=400, detail="Provide at least one supported document path")
+    file_paths = safe_paths
 
     settings = await get_llm_settings()
     # Writing help stays on the local model: text never leaves to a cloud model.

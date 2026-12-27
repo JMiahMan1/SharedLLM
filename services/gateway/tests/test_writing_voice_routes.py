@@ -289,3 +289,70 @@ def test_somebody_who_writes_long_mail_is_learned_from(client, monkeypatch):
     asked = provider.calls[0]["messages"][1]["content"]
     assert asked.count("Dear [name],") == 6 and asked.count("Kind regards,") == 6
     assert "Robin" not in asked and "Jordan" not in asked
+
+
+# --- learn-from-documents access control ------------------------------------
+
+def test_learn_documents_requires_auth(monkeypatch):
+    """Anonymous callers cannot learn from documents (401)."""
+    async def nobody(_key: str):
+        return None
+
+    monkeypatch.setattr(gateway_main, "_resolve_strict_identity", nobody)
+    anon = TestClient(gateway_main.app)
+    resp = anon.post("/api/writing/voice/learn-documents", json={"workspace_id": "ws-1", "file_paths": ["notes/a.md"]})
+    assert resp.status_code == 401
+
+
+def test_learn_documents_rejects_other_workspace(client, monkeypatch):
+    """A user cannot learn from a workspace they cannot access (404) and nothing is read."""
+    _auth_as(monkeypatch, user="person-a")
+
+    async def fake_workspace_access(user: str, workspace_id: str) -> None:
+        raise gateway_main.HTTPException(status_code=404, detail="Workspace not found")
+
+    read_calls: list[dict] = []
+
+    async def fake_workspace_call(method, path, *, user, json=None):
+        read_calls.append({"method": method, "path": path, "user": user, "json": json})
+        return {"content": "should not be read"}
+
+    monkeypatch.setattr(writing_voice_routes, "_require_workspace_access", fake_workspace_access)
+    monkeypatch.setattr(writing_voice_routes, "_workspace_call", fake_workspace_call)
+
+    resp = client.post(
+        "/api/writing/voice/learn-documents",
+        headers={"Authorization": "Bearer token-a", "X-API-Key": "token-a"},
+        json={"workspace_id": "ws-other", "file_paths": ["notes/private.md"]},
+    )
+    assert resp.status_code == 404
+    assert read_calls == []
+
+
+def test_learn_documents_rejects_path_outside_workspace(client, monkeypatch):
+    """A path that escapes the workspace is refused (400) and nothing is read."""
+    _auth_as(monkeypatch, user="person-a")
+
+    access_calls: list[dict] = []
+
+    async def fake_workspace_access(user: str, workspace_id: str) -> None:
+        access_calls.append({"user": user, "workspace_id": workspace_id})
+
+    read_calls: list[dict] = []
+
+    async def fake_workspace_call(method, path, *, user, json=None):
+        read_calls.append({"method": method, "path": path, "user": user, "json": json})
+        return {"content": "should not be read"}
+
+    monkeypatch.setattr(writing_voice_routes, "_require_workspace_access", fake_workspace_access)
+    monkeypatch.setattr(writing_voice_routes, "_workspace_call", fake_workspace_call)
+
+    resp = client.post(
+        "/api/writing/voice/learn-documents",
+        headers={"Authorization": "Bearer token-a", "X-API-Key": "token-a"},
+        json={"workspace_id": "ws-1", "file_paths": ["../secrets.txt"]},
+    )
+    assert resp.status_code == 400
+    assert read_calls == []
+    # Access check ran (workspace is known) but no file read happened.
+    assert access_calls == [{"user": "person-a", "workspace_id": "ws-1"}]
