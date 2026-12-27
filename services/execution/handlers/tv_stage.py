@@ -992,31 +992,82 @@ def webos_host_candidates(screen: dict[str, Any], router_devices: Any, remembere
     return out
 
 
-async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -> str:
+async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -> tuple[str, str | None]:
+    """Return (host, trusted_client_key) for the TV.
+
+    The hub's address is tried first; it is remembered only when the TV answers
+    there and the hub's stable id matches the stored id (or no id is known yet).
+    When the hub reports a different stable id than the one stored for this
+    entity, the stored pairing key is NOT returned/used and the address is not
+    remembered. If no candidate answers, the hub is asked to SSDP-scan now and
+    the result is accepted only when its stable id matches.
+    """
     eid = screen.get("entity_id") or ""
     status = await _router_status()
-    remembered = str((_webos_store().get(eid) or {}).get("host") or "")
-    # Ask the hub for the TV's current address (internal authenticated endpoint,
-    # never sends a stored pairing key to a mismatched id) and put it FIRST in
-    # the candidate list; the port check decides whether the TV answers there.
-    hub_host = await _hub_entry_address(eid) or ""
+    stored = _webos_store().get(eid) or {}
+    remembered = str(stored.get("host") or "")
+    stored_key = str(stored.get("client_key") or "") or None
+    stored_id = str(stored.get("device_id") or "").strip()
+
+    hub_info = await _hub_entry_address(eid)
+    hub_host = str((hub_info or {}).get("host") or "").strip()
+    hub_id = str((hub_info or {}).get("id") or "").strip()
+
+    def _trusted_key(for_id: str) -> str | None:
+        # Never send a stored pairing key to a TV whose stable id does not match.
+        if for_id and stored_id and for_id != stored_id:
+            return None
+        return stored_key
+
+    def _remember_if_safe(ip: str, device_id: str) -> None:
+        if device_id and stored_id and device_id != stored_id:
+            # Different device than the one the key belongs to: do not remember.
+            return
+        fields: dict[str, Any] = {"host": ip}
+        if device_id:
+            fields["device_id"] = device_id
+        _webos_remember(eid, **fields)
+
     ha_ip = await _entity_ip(ha_url, ha_token, eid, None) if eid else ""
-    candidates = ([hub_host] if hub_host else []) + webos_host_candidates(screen, status.get("devices") or {}, remembered, ha_ip)
+    candidates = ([hub_host] if hub_host else []) + webos_host_candidates(
+        screen, status.get("devices") or {}, remembered, ha_ip
+    )
     for ip in dict.fromkeys(candidates):
         for port in WEBOS_PORTS:
             if await _port_open(ip, port):
-                if ip == hub_host and hub_host != remembered:
-                    # Remember the hub's address only when the TV answers there.
-                    _webos_remember(eid, host=ip)
-                return ip
-    return ""
+                if ip == hub_host:
+                    key = _trusted_key(hub_id)
+                    if hub_host != remembered or (hub_id and hub_id != stored_id):
+                        _remember_if_safe(ip, hub_id)
+                    # If the hub id mismatches, refuse the stored key.
+                    return ip, key
+                # Non-hub candidate (remembered/ha/router): no hub id to compare;
+                # trust only when we have no conflicting stored id evidence.
+                return ip, stored_key
+    # No candidate answered. Ask the hub to SSDP-scan now (every network it reaches)
+    # and match the TV by its stable id only (never by name).
+    rescanned = await _hub_rescan_entry_address(eid)
+    if rescanned:
+        scan_host = str(rescanned.get("host") or "").strip()
+        scan_id = str(rescanned.get("id") or "").strip()
+        if scan_host:
+            for port in WEBOS_PORTS:
+                if await _port_open(scan_host, port):
+                    # A rescan result is accepted only when it carries a stable id
+                    # that matches this entity's id (the hub already matched it).
+                    if scan_id and stored_id and scan_id != stored_id:
+                        return scan_host, None
+                    _remember_if_safe(scan_host, scan_id)
+                    return scan_host, _trusted_key(scan_id)
+    return "", None
 
 
-async def _hub_entry_address(entity_id: str) -> str | None:
+async def _hub_entry_address(entity_id: str) -> dict[str, str] | None:
     """Query the hub's internal GET /hub/entry_address/{entity_id} for the TV's current IP.
 
     Uses only the stack's hub login (HOMEHUB_URL + INTERNAL_SECRET from hub_login.stack_login()),
     never a person-typed ha_url, and asks nothing when no hub is configured.
+    Returns ``{"host": "<ip>", "id": "<stable id>"}`` (id may be empty).
     """
     import aiohttp
 
@@ -1036,10 +1087,44 @@ async def _hub_entry_address(entity_id: str) -> str | None:
         ) as resp:
             if resp.status == 200:
                 data = await resp.json()
-                if data.get("host"):
-                    return str(data["host"])
+                host = str(data.get("host") or "").strip()
+                if host:
+                    return {"host": host, "id": str(data.get("id") or "").strip()}
     except Exception as exc:
         log.debug("[tv_stage] hub entry address lookup failed: %s", exc)
+    return None
+
+
+async def _hub_rescan_entry_address(entity_id: str) -> dict[str, str] | None:
+    """Ask the hub to SSDP-scan now and return the TV's current address matched by stable id.
+
+    Internal, authenticated. Never matches by name. Returns
+    ``{"host": "<ip>", "id": "<stable id>"}`` or None.
+    """
+    import aiohttp
+
+    from services.common.hub_login import stack_login
+
+    hub_login = stack_login()
+    if hub_login is None:
+        return None
+    homehub_url, internal_secret = hub_login
+    if not (homehub_url and entity_id):
+        return None
+    url = f"{homehub_url.rstrip('/')}/hub/rescan_entry_address/{entity_id}"
+    # A scan sweeps the LAN; give it a bit more room than a plain lookup.
+    timeout = aiohttp.ClientTimeout(total=max(IP_LOOKUP_TIMEOUT_S, 20))
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as client, client.post(
+            url, headers={"X-Internal-Secret": internal_secret}
+        ) as resp:
+            if resp.status == 200:
+                data = await resp.json()
+                host = str(data.get("host") or "").strip()
+                if host:
+                    return {"host": host, "id": str(data.get("id") or "").strip()}
+    except Exception as exc:
+        log.debug("[tv_stage] hub rescan entry address lookup failed: %s", exc)
     return None
 
 
@@ -1072,10 +1157,9 @@ async def show_via_webos_direct(screen: dict[str, Any], url: str, ha_url: str, h
     from aiowebostv import WebOsClient  # pyright: ignore[reportMissingImports]
 
     eid = screen.get("entity_id") or ""
-    host = await _webos_find_host(screen, ha_url, ha_token)
+    host, key = await _webos_find_host(screen, ha_url, ha_token)
     if not host:
         return {"ok": False, "detail": f"{screen.get('name') or 'The LG TV'} did not answer on the network. Is it on?"}
-    key = str((_webos_store().get(eid) or {}).get("client_key") or "") or None
     client = WebOsClient(host, client_key=key, connect_timeout=5)
     try:
         try:
@@ -1152,10 +1236,13 @@ async def show_via_webos_app(screen: dict[str, Any], url: str, ha_url: str, ha_t
     if key is None:
         # The first pairing question belongs to the browser method: asked there once, not twice in a row.
         return {"ok": False, "detail": "This TV has not allowed Jarvis yet"}
-    host = await _webos_find_host(screen, ha_url, ha_token)
+    host, trusted_key = await _webos_find_host(screen, ha_url, ha_token)
+    if trusted_key is None:
+        # Stable id mismatch: never send the stored pairing key to a different TV.
+        return {"ok": False, "detail": "This TV has not allowed Jarvis yet"}
     if not host:
         return {"ok": False, "detail": f"{screen.get('name') or 'The LG TV'} did not answer on the network. Is it on?"}
-    client = WebOsClient(host, client_key=key, connect_timeout=5)
+    client = WebOsClient(host, client_key=trusted_key, connect_timeout=5)
     try:
         await asyncio.wait_for(client.connect(), 15)
         # Check if the app is installed, using the library's own calls.
@@ -1222,10 +1309,10 @@ async def _webos_close_direct(screen: dict[str, Any], ha_url: str, ha_token: str
     stored = _webos_store().get(eid) or {}
     if not stored.get("client_key"):
         return False
-    host = await _webos_find_host(screen, ha_url, ha_token)
-    if not host:
+    host, trusted_key = await _webos_find_host(screen, ha_url, ha_token)
+    if not host or not trusted_key:
         return False
-    client = WebOsClient(host, client_key=stored["client_key"], connect_timeout=5)
+    client = WebOsClient(host, client_key=trusted_key, connect_timeout=5)
     try:
         await asyncio.wait_for(client.connect(), 10)
         # Close the games app if it is the one in front, otherwise close the browser.
