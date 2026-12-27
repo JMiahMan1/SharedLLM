@@ -17,7 +17,7 @@ const said = (n: number, mine = false) => ({
 /** With large letters nothing is cut off. `lies` names what may lie over scrolled text on this page. */
 async function noCutText(page: Page, lies: RegExp): Promise<void> {
   await expectNoHorizontalOverflow(page);
-  await enlargeText(page);
+  await enlargeText(page, 1.3);
   await expectNoHorizontalOverflow(page);
   expect((await page.evaluate(findCutText)).filter((one) => !lies.test(one))).toEqual([]);
 }
