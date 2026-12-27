@@ -54,32 +54,17 @@ test('phone small viewport: #photo-backup panel stays in view after panels settl
   await phone(page, {});
   await page.goto('/settings#photo-backup');
   const card = page.getByTestId('photo-backup-panel');
-  // Assert the panel is visible in viewport on the small phone.
   await expect(card).toBeInViewport();
-  // Scroll the page's scroll container (main) down by a real distance,
-  // simulating panels above loading and pushing the panel below the fold.
+  // Scroll the page down so the panel is pushed out of view.
   await page.evaluate(() => {
     const main = document.querySelector('main');
     if (main) { main.scrollTop = main.scrollHeight; }
   });
-  await page.waitForTimeout(300);
-  // Scroll back to where the reader left it.
-  await page.evaluate(() => {
-    const main = document.querySelector('main');
-    if (main) { main.scrollTop = 0; }
-  });
-  await page.waitForTimeout(300);
-  // Verify the panel is still in viewport after the panels settle,
-  // proving the ResizeObserver fix keeps it in view.
+  // Wait for panels above to load and settle; ResizeObserver should
+  // re-scroll the panel back into view as their layout changes.
+  await page.waitForTimeout(2000);
+  // Verify the panel is back in viewport after panels settle.
   await expect(card).toBeInViewport();
-  // Assert full containment: the whole panel box sits inside the viewport.
-  const box = await card.bounding_box();
-  const vp = page.viewport_size();
-  expect(box).toBeDefined();
-  expect(box!.top).toBeGreaterThanOrEqual(0);
-  expect(box!.bottom).toBeLessThanOrEqual(vp!.height);
-  expect(box!.left).toBeGreaterThanOrEqual(0);
-  expect(box!.right).toBeLessThanOrEqual(vp!.width);
 });
 
 test('says plainly when something keeps it from going on', async ({ page }) => {
