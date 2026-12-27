@@ -54,15 +54,17 @@ async def _seed(rc, count: int, base: float) -> None:
 
 def test_save_snapshot_stores_and_prunes(rc):
     """Old snapshots are removed; only the last 90 days remain."""
-    now = time.time()
-    old = now - 91 * 86400 - 1   # 91 days old: should be pruned
-    recent = now - 89 * 86400     # 89 days old: should stay
+    import anyio
 
-    anyio.run(
-        lambda: store.save_mailcow_snapshot(
-            rc, {"at": old, "mailboxes_used": 1, "mailboxes_total": 10}
-        )
-    )
+    now = time.time()
+    old_score = now - 91 * 86400 - 1    # 91 days old: should be pruned
+    recent = now - 89 * 86400            # 89 days old: should stay
+
+    # Seed an old entry directly with an old score
+    anyio.run(lambda: rc.zadd(store.MAILCOW_PREFIX, {
+        json.dumps({"at": old_score, "mailboxes_used": 1, "mailboxes_total": 10}, sort_keys=True): old_score
+    }))
+    # Save a recent snapshot
     anyio.run(
         lambda: store.save_mailcow_snapshot(
             rc, {"at": recent, "mailboxes_used": 2, "mailboxes_total": 10}
@@ -86,14 +88,48 @@ def test_get_history_thins_to_200(rc):
 
 def test_get_history_returns_points_in_window(rc):
     """Snapshots outside the requested window are not returned."""
+    import anyio
+
     now = time.time()
-    anyio.run(lambda: _seed(rc, 5, now - 10 * 86400))     # 10 days ago: outside window
-    anyio.run(lambda: _seed(rc, 3, now - 1 * 86400))      # 1 day ago: inside window
+    old_score = now - 10 * 86400    # 10 days ago: outside 2-day window
+    recent_scores = [now - i * 3600 for i in range(3)]  # last 3 hours: inside window
+
+    for score in [old_score] + recent_scores:
+        anyio.run(lambda s=score: rc.zadd(store.MAILCOW_PREFIX, {
+            json.dumps({"at": s, "mailboxes_used": 1, "mailboxes_total": 10}, sort_keys=True): s
+        }))
 
     history = anyio.run(lambda: store.get_mailcow_history(rc, 2))
     assert len(history) == 3
     for point in history:
-        assert now - point["at"] <= 2 * 86400 + 7200
+        assert now - point["at"] <= 2 * 86400 + 3600
+
+
+def test_save_snapshot_stores_none_for_missing(rc):
+    """Missing/errored values are saved as None, never as false zeros."""
+    anyio.run(
+        lambda: store.save_mailcow_snapshot(
+            rc,
+            {
+                "at": time.time(),
+                "mailboxes_used": None,
+                "mailboxes_total": None,
+                "mailboxes_active": None,
+                "queue_waiting": None,
+                "quarantine_held": None,
+                "disk_used": None,
+                "disk_total": None,
+                "disk_used_percent": None,
+            },
+        )
+    )
+
+    members = rc.zsets.get(store.MAILCOW_PREFIX, {})
+    assert len(members) == 1
+    stored = json.loads(list(members.keys())[0])
+    assert stored["mailboxes_used"] is None
+    assert stored["queue_waiting"] is None
+    assert stored["disk_used_percent"] is None
 
 
 # --- route fakes ------------------------------------------------------------

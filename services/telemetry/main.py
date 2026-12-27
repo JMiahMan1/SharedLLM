@@ -387,16 +387,36 @@ async def _mailcow_numbers(client: aiohttp.ClientSession) -> dict[str, Any] | No
     mailboxes = parts.get("mailboxes", {}) or {}
     data = mailboxes.get("data") or {}
     disk = parts.get("disk", {}) or {}
+    queue = parts.get("queue", {}) or {}
+    quarantine = parts.get("quarantine", {}) or {}
+
+    def _num(value: Any) -> int | None:
+        if value is None or value == "":
+            return None
+        try:
+            return int(float(value))
+        except (TypeError, ValueError):
+            return None
+
+    def _pct(value: Any) -> float | None:
+        if value is None or value == "":
+            return None
+        try:
+            v = float(str(value).replace("%", ""))
+            return v
+        except (TypeError, ValueError):
+            return None
+
     return {
         "at": utcnow_iso(),
-        "mailboxes_used": int(data.get("used_bytes") or 0),
-        "mailboxes_total": int(data.get("total") or 0),
-        "mailboxes_active": int(data.get("active") or 0),
-        "queue_waiting": int((parts.get("queue", {}) or {}).get("waiting") or 0),
-        "quarantine_held": int((parts.get("quarantine", {}) or {}).get("held") or 0),
-        "disk_used_percent": disk.get("used_percent"),
-        "disk_used": disk.get("used"),
-        "disk_total": disk.get("total"),
+        "mailboxes_used": _num(data.get("used_bytes")),
+        "mailboxes_total": _num(data.get("total")),
+        "mailboxes_active": _num(data.get("active")),
+        "queue_waiting": _num(queue.get("waiting")),
+        "quarantine_held": _num(quarantine.get("held")),
+        "disk_used_percent": _pct(disk.get("used_percent")),
+        "disk_used": _num(disk.get("used")),
+        "disk_total": _num(disk.get("total")),
     }
 
 
