@@ -642,7 +642,7 @@ const MissionsPane = () => {
       </button>
 
       <div className="mb-4 flex flex-col sm:flex-row gap-2">
-        <div className="relative w-full sm:w-64" style={{ minWidth: 'min(22rem, calc(100vw - 2rem))' }}>
+        <div className="relative w-full sm:w-64">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
           <input
             type="search"
@@ -650,7 +650,7 @@ const MissionsPane = () => {
             onChange={(e) => setMissionSearch(e.target.value)}
             placeholder="Search missions or #id"
             aria-label="Search missions"
-            className="glass-input w-full min-h-11 text-base pl-9"
+            className="glass-input w-full min-h-11 text-base pl-9 sm:w-64"
           />
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter by status">
