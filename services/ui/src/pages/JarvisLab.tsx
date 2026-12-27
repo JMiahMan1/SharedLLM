@@ -616,7 +616,7 @@ const MissionsPane = () => {
           rows={3}
           enterKeyHint="enter"
           aria-label="Mission"
-          placeholder="Describe the task"
+          placeholder="Describe the task, e.g. 'Convert the PNGs in my Assets workspace to WebP'"
           className="glass-input flex-1 resize-none text-base"
         />
         <button
@@ -635,7 +635,7 @@ const MissionsPane = () => {
           launchBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
           launchBoxRef.current?.focus({ preventScroll: true });
         }}
-        className="md:hidden fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] min-h-14 z-40 glass-button flex items-center gap-2 px-5 text-indigo-300"
+        className="lg:hidden fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] min-h-14 z-40 glass-button flex items-center gap-2 px-5 text-indigo-300"
       >
         <Plus size={18} /> New mission
       </button>
@@ -647,7 +647,7 @@ const MissionsPane = () => {
             type="search"
             value={missionSearch}
             onChange={(e) => setMissionSearch(e.target.value)}
-            placeholder="Search or #id"
+            placeholder="Search missions or #id"
             aria-label="Search missions"
             className="glass-input w-full min-h-11 text-base pl-9 sm:w-64"
           />
