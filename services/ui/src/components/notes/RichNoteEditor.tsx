@@ -179,7 +179,7 @@ const RichNoteEditor = forwardRef<
     measure();
   };
 
-  const autoCorrect = useAutoCorrect(ref, 'document', emit);
+  const autoCorrect = useAutoCorrect(ref, true, emit);
 
   /** Move checklist row `from` to position `to` among the checklist rows. */
   const moveTask = (from: number, to: number) => {

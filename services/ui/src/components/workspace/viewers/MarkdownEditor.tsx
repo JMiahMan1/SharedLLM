@@ -306,7 +306,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const spelling = useSpelling(editorRef, !readOnly, corrected);
 
   const improve = useEditorImprove(editorRef, !readOnly);
-  const autoCorrect = useAutoCorrect(editorRef, 'document', corrected);
+  const autoCorrect = useAutoCorrect(editorRef, true, corrected);
 
   const exec = useCallback(
     (command: string, value?: string) => {
