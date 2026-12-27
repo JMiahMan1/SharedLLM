@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect teacher traces from opencode and Cline, scrub them, and (optionally) post them.
+"""Collect teacher traces from opencode, scrub them, and (optionally) post them.
 
 Runs on the machine that holds the transcripts. It reads them read-only (the
 opencode database is cloned first, never opened in place), turns each user turn
@@ -62,7 +62,6 @@ from services.gateway.trainer import teacher_scrub as scrub  # noqa: E402
 from services.gateway.trainer import teacher_traces as traces  # noqa: E402
 
 DEFAULT_OPENCODE_DB = pathlib.Path("~/.local/share/opencode/opencode.db")
-DEFAULT_CLINE_DIR = pathlib.Path("~/.cline/data/sessions")
 DEFAULT_NAMES_FILE = pathlib.Path(os.getenv("TEACHER_SCRUB_NAMES_FILE") or "~/.config/sharedllm/teacher-names.txt")
 DEFAULT_EXCLUDE_FILE = pathlib.Path("~/.config/sharedllm/teacher-exclude.txt")
 DEFAULT_STATE_DIR = pathlib.Path(os.getenv("TEACHER_TRACE_STATE_DIR") or "~/.local/state/sharedllm-teacher")
