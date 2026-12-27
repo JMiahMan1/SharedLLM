@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
 import logging
@@ -498,10 +499,8 @@ def journal_event(
         "audience": resolved_audience,
     }
     if priority is not None:
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             event["priority"] = max(1, min(5, int(priority)))
-        except (TypeError, ValueError):
-            pass
     if tag:
         event["tag"] = str(tag)[:200]
     if once:
@@ -1385,10 +1384,10 @@ async def get_mailcow_history(rc, period_days: int) -> list[dict[str, Any]]:
 
 
 __all__ = [
-    "_client",
     "GEO_SVC",
     "IDENTITY_SVC",
     "INTERNAL_SECRET",
+    "_client",
     "acquire_lock",
     "append_event",
     "delete_job",

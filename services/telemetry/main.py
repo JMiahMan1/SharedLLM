@@ -18,13 +18,13 @@ import contextlib
 import json
 import logging
 import time
+import urllib.parse
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import aiohttp
 import redis.asyncio as redis
-import urllib.parse
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
