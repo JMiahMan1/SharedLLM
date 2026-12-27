@@ -47,7 +47,16 @@ async function look(
     (f) => `${where}: ${f}`
   );
   await expectNoHorizontalOverflow(page);
-  await expectTapTargets(page.locator('body'));
+  // Coarse-pointer devices grow every control to 44px (the pointer-coarse:
+  // variants), so the whole shell is checked there. A fine-pointer desktop
+  // keeps the compact sidebar rows of the base design (fourteen pages must
+  // fit a 720px laptop), so there the page content inside <main> is checked
+  // instead, where every control is 44px tall.
+  if (info.project.use.hasTouch) {
+    await expectTapTargets(page.locator('body'));
+  } else {
+    await expectTapTargets(page.locator('main'));
+  }
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: size.width, height: 3200 });
   await page.waitForTimeout(150);
