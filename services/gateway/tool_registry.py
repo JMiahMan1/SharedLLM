@@ -1328,24 +1328,33 @@ DELEGATION_TOOL_SCHEMAS: tuple[dict, ...] = (
     {
         "name": "DelegateCuratorRequest",
         "description": (
-            "Offload strictly NON-PRIVATE dev, coding, test, research, or homelab ops work to "
-            "Alpaca Curator (free hosted models, privacy='dev'), or inspect Curator job status. "
+            "Work with Alpaca Curator on strictly NON-PRIVATE dev, coding, test, research, or homelab ops "
+            "(free hosted models, privacy='dev'): submit focused <=3-point briefs, inspect health/list/status/events/review, "
+            "steer a running job with a message, continue a finished/rejected job, or cancel a broken duplicate. "
             "NEVER use for private, personal, family, health, financial, sermon/pastoral, "
             "credential, or .env tasks (keep those 100% local)."
         ),
         "properties": {
             "operation": {
                 "type": "string",
-                "enum": ["submit", "status", "list"],
-                "description": "Operation: 'submit' a non-private job, 'status' of one job_id, or 'list' recent jobs.",
+                "enum": ["submit", "status", "list", "events", "health", "review", "message", "continue", "cancel"],
+                "description": (
+                    "Operation: 'health' (Curator health/overview/providers), 'list' recent jobs, "
+                    "'status' or 'events' or 'review' for one job_id, 'submit' a new non-private job, "
+                    "'message' to steer a running job, 'continue' to follow up on a job, or 'cancel' a job."
+                ),
             },
             "worktree": {
                 "type": "string",
                 "description": "Curator worktree name or /app/data/curator/worktrees/<name> path (required for submit).",
             },
+            "title": {
+                "type": "string",
+                "description": "Short human-readable job title (optional for submit).",
+            },
             "brief": {
                 "type": "string",
-                "description": "Self-contained non-private task brief with verification steps (required for submit).",
+                "description": "Self-contained non-private brief (at most 3 concrete points + verification command; required for submit/continue).",
             },
             "kind": {
                 "type": "string",
@@ -1358,13 +1367,46 @@ DELEGATION_TOOL_SCHEMAS: tuple[dict, ...] = (
                 "maximum": 9,
                 "description": "Curator priority 1 (highest) to 9 (default 2).",
             },
+            "harness": {
+                "type": "string",
+                "enum": ["opencode", "pi"],
+                "description": "Optional Curator harness override (leave unset to use Curator's default routing).",
+            },
             "job_id": {
                 "type": "string",
-                "description": "Curator job id (required for operation='status').",
+                "description": "Curator job id (required for status, events, review, message, continue, cancel).",
+            },
+            "text": {
+                "type": "string",
+                "description": "Guidance/steering note text (required for operation='message').",
+            },
+            "delivery": {
+                "type": "string",
+                "enum": ["queue", "steer"],
+                "description": "How to deliver a job message: 'queue' (default) or 'steer'.",
+            },
+            "reason": {
+                "type": "string",
+                "description": "Reason when cancelling a job (optional for operation='cancel').",
+            },
+            "state": {
+                "type": "string",
+                "description": "Optional job state filter for operation='list' (e.g. 'running', 'queued', 'awaiting_review').",
+            },
+            "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "Max items to return for operation='list' or 'events'.",
+            },
+            "after": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Return events after this sequence number for operation='events'.",
             },
             "is_non_private_confirmed": {
                 "type": "boolean",
-                "description": "Must be true for operation='submit' to confirm zero private/personal/secret data.",
+                "description": "Must be true for submit/continue to confirm zero private/personal/secret data.",
             },
         },
         "required": ["operation"],
