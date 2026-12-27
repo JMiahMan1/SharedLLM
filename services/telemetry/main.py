@@ -35,6 +35,7 @@ from services.telemetry.config import (
     BUSY_DEFER_SECONDS,
     INTERNAL_SECRET,
     JOB_LOCK_TTL_SECONDS,
+    MAIL_SVC,
     MAX_ATTEMPTS,
     REDIS_URL,
     RETRY_BASE_SECONDS,
@@ -45,7 +46,7 @@ from services.telemetry.config import (
 from services.telemetry.device_tracker import run_device_tracker
 from services.telemetry.reports import generate_report
 from services.telemetry.schedule import PERIODS, REPORT_TYPES, next_run_at
-from services.telemetry.store import utcnow_iso
+from services.telemetry.store import get_mailcow_history, save_mailcow_snapshot, utcnow_iso
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s"
@@ -68,6 +69,8 @@ AUDIO_SEEN_SECONDS = 30 * 24 * 3600
 
 #: Most calls and messages the Calls & messages tab gets in one read.
 COMMS_MAX = 3000
+#: The MailCow overview numbers are collected once an hour.
+MAILCOW_HISTORY_INTERVAL_SECONDS = 60 * 60
 #: Most events one windowed activity read returns (a day of a busy texter is ~400).
 ACTIVITY_WINDOW_MAX = 2000
 
@@ -350,6 +353,67 @@ async def worker_loop() -> None:
         await asyncio.sleep(WORKER_TICK_SECONDS)
 
 
+# MailCow overview history: collect once an hour, keep 90 days.
+
+async def _mailcow_numbers(client: aiohttp.ClientSession) -> dict[str, Any] | None:
+    """Ask the mail service for the current MailCow overview numbers.
+
+    Uses an admin user's id so the mail service's may_manage check passes.
+    Returns None when MailCow is not connected or no admin exists.
+    """
+    try:
+        admins = await notices.admins(client)
+    except Exception:
+        admins = []
+    if not admins:
+        return None
+    user = admins[0]
+    headers = {"X-Internal-Secret": INTERNAL_SECRET, "X-User-Id": user}
+    try:
+        async with client.get(
+            f"{MAIL_SVC.rstrip('/')}/mailcow/overview", headers=headers
+        ) as resp:
+            if resp.status != 200:
+                return None
+            body = await resp.json(content_type=None)
+    except Exception as exc:
+        log.warning("MailCow overview unreachable: %s", type(exc).__name__)
+        return None
+    if not isinstance(body, dict) or not body.get("configured"):
+        return None
+    parts = body.get("parts") or {}
+    mailboxes = parts.get("mailboxes", {}) or {}
+    data = mailboxes.get("data") or {}
+    disk = parts.get("disk", {}) or {}
+    return {
+        "at": utcnow_iso(),
+        "mailboxes_used": int(data.get("used_bytes") or 0),
+        "mailboxes_total": int(data.get("total") or 0),
+        "mailboxes_active": int(data.get("active") or 0),
+        "queue_waiting": int((parts.get("queue", {}) or {}).get("waiting") or 0),
+        "quarantine_held": int((parts.get("quarantine", {}) or {}).get("held") or 0),
+        "disk_used_percent": disk.get("used_percent"),
+        "disk_used": disk.get("used"),
+        "disk_total": disk.get("total"),
+    }
+
+
+async def mailcow_history_loop() -> None:
+    """Once an hour, record the MailCow overview numbers in Redis."""
+    client = _client()
+    while True:
+        try:
+            snapshot = await _mailcow_numbers(client)
+            if snapshot:
+                rc = _redis()
+                await save_mailcow_snapshot(rc, snapshot)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("MailCow history collection failed: %s", exc)
+        await asyncio.sleep(MAILCOW_HISTORY_INTERVAL_SECONDS)
+
+
 # HTTP API
 
 def _internal_ok(value: str | None) -> bool:
@@ -372,6 +436,7 @@ async def lifespan(app):
     tasks = [
         asyncio.create_task(scheduler_loop()),
         asyncio.create_task(worker_loop()),
+        asyncio.create_task(mailcow_history_loop()),
         asyncio.create_task(guardian.recap_loop(_redis, _client, deliver_notice)),
         asyncio.create_task(spotify_sync.sync_loop(_redis, _client, deliver_notice)),
         asyncio.create_task(app_catalog.catalog_loop(_redis, _client, deliver_notice)),
@@ -1251,6 +1316,24 @@ def create_app():
                         await _purge_user(r, name)
                         cleaned += 1
         return {"service": "telemetry", "orphans": orphans, "cleaned": cleaned}
+
+    @application.get("/api/telemetry/mailcow/history")
+    async def mailcow_history(
+        period: str = Query(default="day"), _: bool = Depends(require_internal)
+    ):
+        """MailCow overview numbers for one day, week or 90 days.
+
+        Thinned to at most 200 points. Numbers only: mailboxes used, queue,
+        quarantine, disk. Never mail content, addresses or secrets.
+        """
+        period_days = {"day": 1, "week": 7, "90day": 90}.get(period)
+        if period_days is None:
+            raise HTTPException(
+                status_code=422, detail="period must be one of: day, week, 90day"
+            )
+        rc = _redis()
+        history = await get_mailcow_history(rc, period_days)
+        return {"status": "SUCCESS", "period": period, "points": history}
 
     return application
 
