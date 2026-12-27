@@ -997,34 +997,43 @@ async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -
     status = await _router_status()
     remembered = str((_webos_store().get(eid) or {}).get("host") or "")
     # Ask the hub for the TV's current address (internal authenticated endpoint,
-    # never sends a stored pairing key to a mismatched id).
-    new_host = await _hub_entry_address(ha_url, ha_token, eid) or ""
-    if new_host and new_host != remembered:
-        # Store the new address so future lookups don't need to re-query.
-        _webos_remember(eid, host=new_host)
-        return new_host
+    # never sends a stored pairing key to a mismatched id) and put it FIRST in
+    # the candidate list; the port check decides whether the TV answers there.
+    hub_host = await _hub_entry_address(eid) or ""
     ha_ip = await _entity_ip(ha_url, ha_token, eid, None) if eid else ""
-    for ip in webos_host_candidates(screen, status.get("devices") or {}, remembered, ha_ip):
+    candidates = ([hub_host] if hub_host else []) + webos_host_candidates(screen, status.get("devices") or {}, remembered, ha_ip)
+    for ip in dict.fromkeys(candidates):
         for port in WEBOS_PORTS:
             if await _port_open(ip, port):
+                if ip == hub_host and hub_host != remembered:
+                    # Remember the hub's address only when the TV answers there.
+                    _webos_remember(eid, host=ip)
                 return ip
     return ""
 
 
-async def _hub_entry_address(ha_url: str, ha_token: str, entity_id: str) -> str | None:
+async def _hub_entry_address(entity_id: str) -> str | None:
     """Query the hub's internal GET /hub/entry_address/{entity_id} for the TV's current IP.
-    Sends the internal secret (X-Internal-Secret) so execution can ask without keys/secrets in the answer.
+
+    Uses only the stack's hub login (HOMEHUB_URL + INTERNAL_SECRET from hub_login.stack_login()),
+    never a person-typed ha_url, and asks nothing when no hub is configured.
     """
     import aiohttp
 
-    if not (ha_url and ha_token and entity_id):
+    from services.common.hub_login import stack_login
+
+    hub_login = stack_login()
+    if hub_login is None:
         return None
-    INTERNAL_SECRET = os.environ.get("INTERNAL_SECRET", "")
-    headers = {"X-Internal-Secret": INTERNAL_SECRET}
-    url = f"{ha_url.rstrip('/')}/hub/entry_address/{entity_id}"
+    homehub_url, internal_secret = hub_login
+    if not (homehub_url and entity_id):
+        return None
+    url = f"{homehub_url.rstrip('/')}/hub/entry_address/{entity_id}"
     timeout = aiohttp.ClientTimeout(total=IP_LOOKUP_TIMEOUT_S)
     try:
-        async with aiohttp.ClientSession(timeout=timeout) as client, client.get(url, headers=headers) as resp:
+        async with aiohttp.ClientSession(timeout=timeout) as client, client.get(
+            url, headers={"X-Internal-Secret": internal_secret}
+        ) as resp:
             if resp.status == 200:
                 data = await resp.json()
                 if data.get("host"):

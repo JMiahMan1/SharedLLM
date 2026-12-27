@@ -528,26 +528,24 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
         """Internal, authenticated way to ask the hub for the current address of an entity's entry.
         Looks first at ``entry.data["host"]`` or ``entry.options["host"]`` (the LG driver keeps
         ``options["mac"]`` for Wake-on-LAN), without sending any key or secret in the answer.
-        Returns ``{"host": "<ip>"}`` or ``{"error": "..."}``.
+        Returns ``{"host": "<ip>"}``.
         """
-        admin(request)
-        token = bearer(request.headers.get("authorization")) or request.headers.get("x-internal-secret")
-        p = auth.authenticate(token)
-        if p is None:
-            raise HTTPException(401, detail="Unauthorized")
+        p = principal(request)
+        if not p.is_admin:
+            raise HTTPException(403, detail="Admin required")
         hub = runtime.hub
         ent = hub.entities.get(entity_id)
         if not ent or ent.config_entry_id is None:
-            return {"error": f"entity '{entity_id}' not found"}
+            raise HTTPException(404, detail=f"entity '{entity_id}' not found")
         entry = hub.config_entries.get(ent.config_entry_id or "")
         if not entry or entry.disabled_by:
-            return {"error": f"entry '{ent.config_entry_id}' not found or disabled"}
+            raise HTTPException(404, detail=f"entry '{ent.config_entry_id}' not found or disabled")
         for source_key in ("data", "options"):
             src = getattr(entry, source_key, None) or {}
             host = str(src.get("host") or "")
             if host:
                 return {"host": host}
-        return {"error": f"no host known for entry '{ent.config_entry_id}'"}
+        raise HTTPException(404, detail=f"no host known for entry '{ent.config_entry_id}'")
 
     @app.get("/hub/entry_address/{entity_id}")
     async def entry_address_get(entity_id: str, request: Request) -> dict[str, Any]:
@@ -648,7 +646,9 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
 
     @app.post("/hub/vacuum/rooms/{entity_id}/test_segment")
     async def vacuum_rooms_test_segment(entity_id: str, request: Request) -> dict[str, Any]:
-        admin(request)
+        p = principal(request)
+        if not p.is_admin:
+            raise HTTPException(403, detail="Admin required")
         hub = runtime.hub
         raw = await request.body()
         try:
