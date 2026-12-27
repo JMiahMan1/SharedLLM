@@ -1,6 +1,8 @@
 """Internal entry-address endpoint: entity ids, entry ids, unknown entity, admin-only."""
 from __future__ import annotations
 
+from typing import Any, ClassVar
+
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
@@ -82,7 +84,7 @@ def test_rescan_entry_address_finds_tv_by_stable_id_not_name(rt):
     hub.entities["media_player.living_room_tv"].unique_id = "aabbccdd-1122-3344-5566-778899001122"
 
     class FakeDiscovery:
-        findings = {}
+        findings: ClassVar[dict[str, dict[str, Any]]] = {}
 
         async def scan(self, reason=""):
             self.findings = {
@@ -120,7 +122,7 @@ def test_rescan_entry_address_requires_admin_and_returns_404_when_no_match(rt):
     hub.entities["media_player.living_room_tv"].unique_id = "aabbccdd-1122-3344-5566-778899001122"
 
     class FakeDiscovery:
-        findings = {}
+        findings: ClassVar[dict[str, dict[str, Any]]] = {}
 
         async def scan(self, reason=""):
             self.findings = {}
