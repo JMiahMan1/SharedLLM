@@ -53,7 +53,8 @@ describe('NearbyOfflinePanel', () => {
   it('shows one switch per part with a plain line each', async () => {
     draw();
     for (const name of ['Find family nearby', 'Offline family chat', 'Offline mode', 'Car detection']) {
-      expect(await screen.findByRole('switch', { name })).toBeEnabled();
+      // The switch stands there before the saved choices have arrived, and can be pressed once they have.
+      await waitFor(() => expect(screen.getByRole('switch', { name })).toBeEnabled());
     }
     expect(screen.getByRole('switch', { name: 'Car detection' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('nearby-row-offline')).toHaveTextContent(/Voice Assistant/);

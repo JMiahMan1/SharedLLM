@@ -49,7 +49,7 @@ function ClipRow({ clip, onDeleted }: { clip: import('../../lib/wakeVoice').Wake
         <button type="button" onClick={() => void load()} disabled={busy} className="flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-white/10" aria-label="Play clip" data-testid="wake-voice-clip-play">
           <Play size={14} />
         </button>
-        <span className="min-w-0 flex-1 truncate">
+        <span className="flex-1 min-w-0 break-words [overflow-wrap:anywhere]">
           {clip.seconds.toFixed(1)} s - {new Date(clip.created_at).toLocaleString()}
         </span>
         {url && (
@@ -217,7 +217,7 @@ export default function WakeVoiceRecorderPanel() {
         <label className="text-xs text-slate-400">
           Person
           <select
-            className="glass-input mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
+            className="glass-input mt-1 min-h-11 w-full px-3 text-base"
             value={selectedPerson}
             onChange={(event) => {
               setPerson(event.target.value);
@@ -237,7 +237,7 @@ export default function WakeVoiceRecorderPanel() {
         <label className="text-xs text-slate-400">
           Style
           <select
-            className="glass-input mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
+            className="glass-input mt-1 min-h-11 w-full px-3 text-base"
             value={style}
             onChange={(event) => {
               setStyle(event.target.value as WakeVoiceStyle);

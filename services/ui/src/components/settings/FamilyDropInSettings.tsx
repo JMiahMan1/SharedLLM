@@ -210,7 +210,7 @@ export default function FamilyDropInSettings() {
           onDeviceVideo={(key, on) => void saveDeviceVideo(kid, key, on)}
         />
       ))}
-      <p className="px-1 text-[11px] leading-relaxed text-slate-500">
+      <p className="px-1 text-xs leading-relaxed text-slate-500">
         The first time, the device may ask for microphone permission. In the background this needs
         the Jarvis OS Android app; elsewhere a drop-in shows a Join banner instead.
       </p>
@@ -275,7 +275,7 @@ function PersonDropIn({
 
       {setting.devices.length > 0 && (
         <div className="pt-1 space-y-1">
-          <p className="text-[11px] uppercase tracking-wider text-slate-500">Devices</p>
+          <p className="text-xs uppercase tracking-wider text-slate-500">Devices</p>
           {setting.devices.map((device) => (
             <div key={device.device_key} className="rounded-xl border border-white/5 bg-white/[0.03] px-3 py-2" data-testid={`drop-in-device-row-${device.device_key}`}>
               <p className="break-words text-sm font-medium text-slate-200">
@@ -295,7 +295,7 @@ function PersonDropIn({
               <div className="mt-1 flex items-center justify-between gap-3">
                 <span className="min-w-0 text-xs text-slate-400">
                   Camera on for a video Drop In
-                  <span className="block text-[11px] text-slate-500">Off: the microphone only, until you tap the camera.</span>
+                  <span className="block text-xs text-slate-500">Off: the microphone only, until you tap the camera.</span>
                 </span>
                 <Toggle
                   checked={Boolean(device.drop_in_video)}

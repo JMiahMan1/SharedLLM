@@ -198,7 +198,7 @@ export default function ActivityRings({
       {thin && showThinNote && (
         <p
           data-testid="rings-thin"
-          className={`text-xs text-slate-400 text-left ${compact ? 'basis-full text-center' : 'max-w-[10rem]'}`}
+          className={`text-xs text-slate-400 text-left ${compact ? 'basis-full text-center' : 'max-w-[10em]'}`}
         >
           {baselineMinDays
             ? `Needs ${baselineMinDays} days of history for a fair comparison`

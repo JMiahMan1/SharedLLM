@@ -73,7 +73,7 @@ function CollapsiblePayload({ payload }: { payload: string }) {
   return (
     <div className="mt-1.5">
       <pre
-        className={`overflow-auto whitespace-pre-wrap break-words overflow-x-auto border-l-2 border-yellow-500/40 pl-3 text-[10px] text-yellow-200/70 ${
+        className={`overflow-auto whitespace-pre-wrap break-words overflow-x-auto border-l-2 border-yellow-500/40 pl-3 text-xs text-yellow-200/70 ${
           expanded ? '' : 'max-h-40'
         }`}
       >
@@ -82,7 +82,7 @@ function CollapsiblePayload({ payload }: { payload: string }) {
       {shouldToggle && (
         <button
           onClick={() => setExpanded(!expanded)}
-          className="flex items-center gap-1 min-h-11 sm:min-h-0 sm:py-1 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200 transition-colors w-full text-left border-l-2 border-yellow-500/40 pl-3 bg-yellow-500/5 rounded mt-1"
+          className="flex items-center gap-1 min-h-11 sm:min-h-0 sm:py-1 px-2 py-1 text-xs text-slate-400 hover:text-slate-200 transition-colors w-full text-left border-l-2 border-yellow-500/40 pl-3 bg-yellow-500/5 rounded mt-1"
           aria-expanded={expanded}
         >
           {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -99,7 +99,7 @@ export function MissionTimeline({ events, showPayloads = false, limit = Infinity
     .slice(-limit);
   if (!steps.length) return <p className="text-slate-500 text-xs italic">{emptyText}</p>;
   return (
-    <div className="space-y-1.5 font-mono text-[11px]" data-testid="mission-timeline">
+    <div className="space-y-1.5 font-mono text-xs" data-testid="mission-timeline">
       {steps.map((step, i) => {
         if (step.kind === 'event' && step.type !== 'action_payload') {
           const time = step.time;
@@ -124,10 +124,10 @@ export function MissionTimeline({ events, showPayloads = false, limit = Infinity
           return (
             <div key={i} className="flex flex-wrap items-center gap-1.5" data-testid="mission-telemetry">
               {step.time && <span className="mr-1 text-slate-600 select-none">[{step.time}]</span>}
-              <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
+              <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-xs font-black uppercase tracking-wider text-slate-400">
                 {step.label}
               </span>
-              {step.detail && <span className="min-w-0 truncate text-[10px] text-slate-500">{step.detail}</span>}
+              {step.detail && <span className="text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">{step.detail}</span>}
             </div>
           );
         }
@@ -157,14 +157,14 @@ export function MissionTimeline({ events, showPayloads = false, limit = Infinity
           >
             <div className="flex flex-wrap items-center gap-1.5">
               {step.time && <span className="text-slate-600 select-none">[{step.time}]</span>}
-              <span className={`rounded border px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${KIND_BADGE[step.kind]}`}>
+              <span className={`rounded border px-1.5 py-0.5 text-xs font-black uppercase tracking-wider ${KIND_BADGE[step.kind]}`}>
                 {step.label}
               </span>
-              {step.detail && <span className="min-w-0 flex-1 truncate text-slate-300">{step.detail}</span>}
+              {step.detail && <span className="flex-1 text-slate-300 min-w-0 break-words [overflow-wrap:anywhere]">{step.detail}</span>}
               {status && (
                 <span
                   data-testid="mission-status"
-                  className={`ml-auto shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${STATUS_TONE[step.status]}`}
+                  className={`ml-auto shrink-0 rounded border px-1.5 py-0.5 text-xs font-black uppercase tracking-wider ${STATUS_TONE[step.status]}`}
                 >
                   {status}
                 </span>

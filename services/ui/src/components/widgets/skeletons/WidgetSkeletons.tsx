@@ -29,7 +29,7 @@ export const EnergyInsightsSkeleton: React.FC = () => (
         <div className="w-full bg-white/5 rounded-t animate-pulse h-5/6" />
         <div className="w-full bg-white/5 rounded-t animate-pulse h-2/3" />
       </div>
-      <div className="flex justify-between mt-2 pt-2 border-t border-white/5 text-[9px] text-slate-600">
+      <div className="flex justify-between mt-2 pt-2 border-t border-white/5 text-xs text-slate-600">
         <div className="h-2 bg-white/5 rounded w-8 animate-pulse" />
         <div className="h-2 bg-white/5 rounded w-8 animate-pulse" />
       </div>

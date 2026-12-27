@@ -89,7 +89,7 @@ const SettingChoice: FC<{
           ))}
         </div>
       )}
-      <p className="mt-2 text-[11px] leading-relaxed text-slate-500">{note}</p>
+      <p className="mt-2 text-xs leading-relaxed text-slate-500">{note}</p>
     </div>
   );
 };
@@ -199,7 +199,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
         <HelpTooltip docName="ENTITY_PROTECTION.md" sectionTitle="## The rule" label="Entity Protection" />
       </div>
 
-      <p className="mb-4 rounded-lg border border-white/5 bg-black/20 p-3 text-[11px] leading-relaxed text-slate-400">
+      <p className="mb-4 rounded-lg border border-white/5 bg-black/20 p-3 text-xs leading-relaxed text-slate-400">
         A lock overrides the device assignments below entirely: while an entity is protected, an
         assignment naming a normal user grants them nothing. Protected entities also disappear from
         everyone else&apos;s device lists, so an unpermitted user never sees them at all.
@@ -212,7 +212,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
         <EntitySearchDropdown
           value={entityId}
           onChange={setEntityId}
-          placeholder="Search the home hub's entities..."
+          placeholder="Find an entity"
           testId="protection-entity-search"
         />
         <input
@@ -221,7 +221,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
           onChange={(e) => setNote(e.target.value)}
           placeholder="Note (optional)"
           aria-label="Protection note"
-          className="glass-input bg-black/30"
+          className="glass-input text-base bg-black/30"
         />
         <button
           type="button"
@@ -238,7 +238,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
               note: note.trim() || null,
             });
           }}
-          className="glass-button px-4 py-3 text-[10px] font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
+          className="glass-button px-4 py-3 text-xs font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
         >
           <ShieldCheck size={14} />
           {selected ? 'Update Lock' : 'Protect'}
@@ -247,11 +247,11 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
 
       {entityId && (
         <div className="mb-4 rounded-xl border border-white/5 bg-black/20 p-3">
-          <p className="mb-2 text-[11px] font-semibold text-slate-300">
+          <p className="mb-2 text-xs font-semibold text-slate-300">
             Who may still control <span className="font-mono text-emerald-300">{entityId}</span>
           </p>
           {alwaysAllowed.length > 0 && (
-            <p className="mb-2 text-[10px] text-slate-500">
+            <p className="mb-2 text-xs text-slate-500">
               Always allowed, lock or not:{' '}
               {alwaysAllowed.map((u) => (
                 <span key={u.username} className="mr-1 font-mono text-slate-400">
@@ -261,7 +261,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             </p>
           )}
           {choosable.length === 0 ? (
-            <p className="text-[10px] text-slate-500">
+            <p className="text-xs text-slate-500">
               There are no other users to permit; only admins exist on this system.
             </p>
           ) : (
@@ -306,15 +306,15 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
         )}
         {protections.map((protection) => (
           <div key={protection.entity_id} className="glass-card flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-mono text-sm text-white">{protection.entity_id}</p>
+            <div className="min-w-0 grow basis-[14em] break-words [overflow-wrap:anywhere]">
+              <p className="font-mono text-sm text-white min-w-0 break-words [overflow-wrap:anywhere]">{protection.entity_id}</p>
               <p className="mt-1 text-xs text-slate-400">
                 {protection.permitted_usernames.length
                   ? `Also permitted: ${protection.permitted_usernames.map((u) => `@${u}`).join(', ')}`
                   : 'Admins and the default user only'}
               </p>
               {protection.granted_by && (
-                <p className="mt-1 text-[10px] text-slate-500">
+                <p className="mt-1 text-xs text-slate-500">
                   Locked by <span className="font-mono">@{protection.granted_by}</span>
                   {protection.granted_at ? ` on ${formatWhen(protection.granted_at)}` : ''}
                   {protection.note ? `: "${protection.note}"` : ''}
@@ -328,7 +328,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                   setEntityId(protection.entity_id);
                   setNote(protection.note ?? '');
                 }}
-                className="glass-button px-3 py-2 text-[10px] font-black uppercase tracking-widest pointer-coarse:min-h-11"
+                className="glass-button px-3 py-2 text-xs font-black uppercase tracking-widest pointer-coarse:min-h-11"
               >
                 Edit
               </button>
@@ -364,7 +364,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
       </div>
 
       {protections.length > 0 && (
-        <p className="mt-4 flex items-start gap-2 text-[10px] text-slate-500">
+        <p className="mt-4 flex items-start gap-2 text-xs text-slate-500">
           <Trash2 size={12} className="mt-0.5 shrink-0" />
           Releasing a lock restores plain device-assignment rules for that entity and forgets the
           permit list entirely.

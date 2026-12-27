@@ -79,7 +79,7 @@ function Fact({ label, value }: { label: string; value?: string | null }) {
   if (!value) return null;
   return (
     <div className="min-w-0">
-      <dt className="text-[10px] uppercase tracking-wide text-slate-500">{label}</dt>
+      <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
       <dd className="text-xs text-slate-200 break-words" data-testid={`device-fact-${label}`}>
         {value}
       </dd>
@@ -160,11 +160,11 @@ function StepsSection({ source, userId }: { source: string; userId: string }) {
               style={{ height: `${Math.max(4, (steps / peak) * 64)}px` }}
               title={`${day}: ${steps.toLocaleString()} steps`}
             />
-            <span className="text-[9px] text-slate-500">{day.slice(5)}</span>
+            <span className="text-xs text-slate-500">{day.slice(5)}</span>
           </div>
         ))}
       </div>
-      <p className="mt-1 text-[11px] text-slate-400">
+      <p className="mt-1 text-xs text-slate-400">
         {today[1].toLocaleString()} steps on {today[0]}
         {data?.last_synced ? ' | last sync ' + new Date(data.last_synced * 1000).toLocaleString() : ''}
       </p>
@@ -197,7 +197,7 @@ function BatterySection({ deviceKey }: { deviceKey: string }) {
   return (
     <div data-testid="device-battery">
       <Sparkline points={points} ariaLabel="Battery, last 24 hours" />
-      <p className="mt-1 text-[11px] text-slate-500">
+      <p className="mt-1 text-xs text-slate-500">
         {points.length} readings | {Math.round(last.value)}% now
         {charging ? ` | ${charging} while charging (no % on USB)` : ''}
       </p>
@@ -233,7 +233,7 @@ function ActivitySection({ deviceKey }: { deviceKey: string }) {
         {counts.map(([event, n]) => (
           <span
             key={event}
-            className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300"
+            className="min-w-0 max-w-full rounded-xl border border-white/10 bg-white/5 px-2 py-0.5 text-xs text-slate-300 [overflow-wrap:anywhere]"
             data-testid={`device-count-${event}`}
           >
             {event.replace(/_/g, ' ')} | {n}
@@ -244,8 +244,8 @@ function ActivitySection({ deviceKey }: { deviceKey: string }) {
         {data.events.slice(0, 12).map((e, i) => {
           const extra = summariseExtra(e.extra);
           return (
-            <li key={`${e.at}-${i}`} className="text-[11px] text-slate-400 flex flex-wrap gap-x-2">
-              <span className="text-slate-300">{e.event.replace(/_/g, ' ')}</span>
+            <li key={`${e.at}-${i}`} className="text-xs text-slate-400 flex flex-wrap gap-x-2">
+              <span className="min-w-0 text-slate-300 [overflow-wrap:anywhere]">{e.event.replace(/_/g, ' ')}</span>
               <span className="text-slate-500">{new Date(e.at).toLocaleString()}</span>
               {extra && <span className="text-slate-500">{extra}</span>}
             </li>
@@ -316,11 +316,11 @@ export function DeviceDetailSheet({ device, onClose }: DeviceDetailSheetProps) {
           <div className="min-w-0">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-100">
               <Activity size={15} className="text-indigo-300" />
-              <span className="truncate" data-testid="device-detail-name">
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]" data-testid="device-detail-name">
                 {name}
               </span>
             </p>
-            <p className="text-[11px] text-slate-500 mt-0.5 uppercase tracking-wide break-all" data-testid="device-detail-kind">
+            <p className="text-xs text-slate-500 mt-0.5 uppercase tracking-wide break-all" data-testid="device-detail-kind">
               {deviceKindLabel(device.kind)}
               {device.owner_username ? ` | ${device.owner_username}` : ''}
             </p>
@@ -364,7 +364,7 @@ export function DeviceDetailSheet({ device, onClose }: DeviceDetailSheetProps) {
           ) : (
             <ul className="space-y-1" data-testid="device-detail-capabilities">
               {caps.map(([label, value], i) => (
-                <li key={`${label}-${i}`} className="flex justify-between gap-2 text-[11px]">
+                <li key={`${label}-${i}`} className="flex justify-between gap-2 text-xs">
                   <span className="text-slate-400">{label}</span>
                   <span className="min-w-0 break-words text-right text-slate-200">{value}</span>
                 </li>

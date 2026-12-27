@@ -114,7 +114,7 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
             onClick={() => consolidate.mutate()}
             disabled={consolidate.isPending}
             data-testid="sim-consolidate"
-            className="flex min-h-11 items-center gap-2 rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/10 px-4 text-[10px] font-black uppercase tracking-widest text-fuchsia-200 disabled:opacity-40"
+            className="flex min-h-11 items-center gap-2 rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/10 px-4 text-xs font-black uppercase tracking-widest text-fuchsia-200 disabled:opacity-40"
           >
             <Sparkles size={14} /> {consolidate.isPending ? 'Consolidating...' : 'Consolidate SIM'}
           </button>
@@ -124,13 +124,13 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
       {simQuery.isError ? (
         <div role="status" data-testid="sim-error" className="mt-4 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 text-xs text-amber-200">
           <p className="font-bold">SIM memory is unavailable right now.</p>
-          <p className="mt-1 text-[11px] text-amber-200/80">
+          <p className="mt-1 text-xs text-amber-200/80">
             {errorText(simQuery.error, 'The SIM endpoint did not answer')}
           </p>
           <button
             type="button"
             onClick={() => simQuery.refetch()}
-            className="mt-2 flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-500/30 px-3 text-[10px] font-black uppercase tracking-widest"
+            className="mt-2 flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-500/30 px-3 text-xs font-black uppercase tracking-widest"
           >
             <RefreshCcw size={12} /> Try again
           </button>
@@ -148,13 +148,13 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
           </div>
 
           <div className="mt-4 flex flex-wrap items-end gap-3">
-            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+            <label className="text-xs font-black uppercase tracking-widest text-slate-500">
               Scope
               <select
                 aria-label="SIM scope"
                 value={scope}
                 onChange={(event) => setScope(event.target.value as SimScopeFilter)}
-                className="mt-1 block min-h-9 rounded-lg border border-white/10 bg-black/30 px-2 text-xs font-normal normal-case tracking-normal text-white"
+                className="mt-1 block min-h-9 rounded-lg border border-white/10 bg-black/30 px-2 text-base font-normal normal-case tracking-normal text-white"
               >
                 {SCOPE_FILTERS.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -163,13 +163,13 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
                 ))}
               </select>
             </label>
-            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+            <label className="text-xs font-black uppercase tracking-widest text-slate-500">
               Harness
               <select
                 aria-label="SIM harness"
                 value={harness}
                 onChange={(event) => setHarness(event.target.value as SimHarnessFilter)}
-                className="mt-1 block min-h-9 rounded-lg border border-white/10 bg-black/30 px-2 text-xs font-normal normal-case tracking-normal text-white"
+                className="mt-1 block min-h-9 rounded-lg border border-white/10 bg-black/30 px-2 text-base font-normal normal-case tracking-normal text-white"
               >
                 {HARNESS_FILTERS.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -178,7 +178,7 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
                 ))}
               </select>
             </label>
-            <label className="flex min-h-9 items-center gap-2 text-[11px] text-slate-300">
+            <label className="flex min-h-9 items-center gap-2 text-xs text-slate-300">
               <input
                 type="checkbox"
                 checked={showRetired}
@@ -187,7 +187,7 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
               />
               Show retired
             </label>
-            <span className="ml-auto text-[10px] font-black uppercase tracking-widest text-slate-500">
+            <span className="ml-auto text-xs font-black uppercase tracking-widest text-slate-500">
               {filtered.length} shown
             </span>
           </div>
@@ -216,7 +216,7 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
 function SummaryPill({ label, value, tone = 'text-white' }: { label: string; value: number; tone?: string }) {
   return (
     <div className="rounded-xl border border-white/10 bg-black/20 p-3" data-testid={`sim-summary-${label.toLowerCase().replace(/\s+/g, '-')}`}>
-      <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">{label}</p>
+      <p className="text-xs font-black uppercase tracking-widest text-slate-500">{label}</p>
       <p className={`mt-1 text-2xl font-black ${tone}`}>{value}</p>
     </div>
   );
@@ -229,7 +229,7 @@ function SimProblemRow({ problem }: { problem: SimProblem }) {
     <li className="rounded-xl border border-white/10 bg-black/20 p-3" data-testid="sim-problem">
       <div className="flex flex-wrap items-center gap-1.5">
         <span
-          className={`rounded border px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+          className={`rounded border px-1.5 py-0.5 text-xs font-black uppercase tracking-wider ${
             problem.scope === 'system'
               ? 'border-violet-500/40 bg-violet-500/10 text-violet-200'
               : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-200'
@@ -239,24 +239,24 @@ function SimProblemRow({ problem }: { problem: SimProblem }) {
           {problem.scope === 'system' ? 'System' : 'User'}
         </span>
         <span
-          className={`rounded border px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${HARNESS_TONE[problem.harness] ?? HARNESS_TONE.satellite}`}
+          className={`rounded border px-1.5 py-0.5 text-xs font-black uppercase tracking-wider ${HARNESS_TONE[problem.harness] ?? HARNESS_TONE.satellite}`}
           data-testid="sim-harness-badge"
         >
           {HARNESS_LABEL[problem.harness] ?? problem.harness}
         </span>
         <span
-          className={`rounded border px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${status.tone}`}
+          className={`rounded border px-1.5 py-0.5 text-xs font-black uppercase tracking-wider ${status.tone}`}
           title={status.blurb}
           data-testid="sim-status-badge"
         >
           {status.label}
         </span>
         {problem.requires_admin && (
-          <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+          <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-xs font-black uppercase tracking-wider text-amber-200">
             Admins only
           </span>
         )}
-        <span className="ml-auto text-[10px] text-slate-500">
+        <span className="ml-auto text-xs text-slate-500">
           {problem.updated_at ? new Date(problem.updated_at * 1000).toLocaleDateString() : '-'}
         </span>
       </div>
@@ -269,30 +269,30 @@ function SimProblemRow({ problem }: { problem: SimProblem }) {
             type="button"
             onClick={() => setOpen(!open)}
             aria-expanded={open}
-            className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-300"
+            className="flex items-center gap-1 text-xs font-black uppercase tracking-widest text-slate-500 hover:text-slate-300"
           >
             <ChevronRight size={11} className={`transition-transform ${open ? 'rotate-90' : ''}`} /> Why this lesson
           </button>
-          {open && <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-400">{problem.rationale}</p>}
+          {open && <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-400">{problem.rationale}</p>}
         </div>
       )}
 
       {(problem.verified_models.length > 0 || problem.regressed_models.length > 0) && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="sim-model-chips">
           {problem.verified_models.map((family) => (
-            <span key={`v-${family}`} className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-200">
+            <span key={`v-${family}`} className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-200">
               ✓ {family}
             </span>
           ))}
           {problem.regressed_models.map((family) => (
-            <span key={`r-${family}`} className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[10px] text-rose-200">
+            <span key={`r-${family}`} className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-xs text-rose-200">
               v {family}
             </span>
           ))}
         </div>
       )}
 
-      <p className="mt-2 text-[10px] text-slate-500">
+      <p className="mt-2 text-xs text-slate-500">
         {problem.category || 'uncategorised'} | {problem.harness === 'satellite' ? 'Voice & Chat' : problem.harness} harness
         {problem.retrieval_count ? ` | used ${problem.retrieval_count}×` : ''}
         {problem.tags.length ? ` | ${problem.tags.slice(0, 5).join(', ')}` : ''}
