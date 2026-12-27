@@ -97,7 +97,7 @@ export const OfficeEditor = forwardRef<OfficeEditorHandle, OfficeEditorProps>(fu
   const editable = Boolean(opened?.opened.editable);
   const spelling = useSpelling(pageRef, editable && shown, changed);
   const improve = useEditorImprove(pageRef, editable && shown);
-  const autoCorrect = useAutoCorrect(pageRef, 'document', changed);
+  const autoCorrect = useAutoCorrect(pageRef, true, changed);
 
   const save = useCallback(async (): Promise<boolean> => {
     if (!opened || !pageRef.current || saving) return false;
