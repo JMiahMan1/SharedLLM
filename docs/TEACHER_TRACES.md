@@ -251,7 +251,7 @@ installed by this change.
 **On the Mac.** A launchd agent (`tools/teacher-sync-launchd/`) runs every 30
 minutes, and once at login:
 
-1. `collect_teacher_traces.py sync --source all`: every opencode and Cline
+1. `collect_teacher_traces.py sync --source all`: every opencode
    session touched since the last run (with an hour of overlap), only the tasks
    not sent before; names fetched from Identity first (fail closed); failed
    uploads queued, scrubbed, mode 600;
@@ -261,7 +261,7 @@ minutes, and once at login:
 
 Output goes to `~/Library/Logs/sharedllm-teacher/sync.log`, rotated at 1 MiB
 with 5 kept. The opencode plugin is the per-session trigger; launchd is the
-catch-up that also covers Cline.
+catch-up.
 
 **On the gateway.** The background worker runs a teacher pass every 30 minutes
 (`services/gateway/trainer/teacher_auto.py`) while `trainer_teacher_auto` is
