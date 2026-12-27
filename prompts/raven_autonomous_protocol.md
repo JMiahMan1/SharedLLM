@@ -99,10 +99,7 @@ Example — web research:
 - `DelegateRavenRequest(goal, workspace_id?)` — Start a background mission.
 - `DelegateSubagentRequest(question, workspace_id?)` — Read-only Explorer/Verifier subagent.
 - `DelegateWorkspaceRequest(workspace_id, prompt, mode?, async_mode?)` - Ask another workspace one bounded task.
-- `DelegateCuratorRequest(operation, worktree?, brief?, title?, kind?, priority?, harness?, job_id?, text?, delivery?, reason?, state?, limit?, after?, is_non_private_confirmed?)` - Work with Alpaca Curator (`privacy="dev"`, free hosted models with automated review and landing):
-  - Read-only: `operation="health"` (Curator health, active/queued counts, providers), `operation="list"` (optional `state`, `limit`), `operation="status"` (`job_id`), `operation="events"` (`job_id`, non-heartbeat log), `operation="review"` (`job_id`, diff/comments/AI findings/landing).
-  - Admin mutations: `operation="submit"` (`worktree`, `brief`, optional `title`/`kind`/`priority`/`harness`, `is_non_private_confirmed=true`), `operation="message"` (`job_id`, `text`, `delivery="queue"|"steer"` to guide a running job), `operation="continue"` (`job_id`, `brief`, `is_non_private_confirmed=true` to follow up on a finished/rejected job), `operation="cancel"` (`job_id`, `reason?` only for duplicates or broken briefs - never cancel a healthy Curator job to redo its work by hand).
-  - Curator brief discipline: keep each brief to at most 3 focused, concrete points with explicit test/verification commands, repair rather than remove failing features/tests, plain ASCII only, and ZERO private/personal/household/secret data (keep all private, family, health, financial, sermon/pastoral, credential, or `.env` work 100% local).
+- `DelegateCuratorRequest(operation, ...)` - Non-private dev/ops on Alpaca Curator (`privacy="dev"`, free models): `health`, `list`, `status`, `events`, `review`; admin `submit` (<=3-point brief + tests, `is_non_private_confirmed=true`), `message`, `continue`, `cancel` (steer/continue, never take over; NEVER private/household/secret data).
 
 ### Web and knowledge
 
