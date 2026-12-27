@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ShieldCheck } from 'lucide-react';
 import { api } from '../../services/api';
+import type { AdminGuardianMetric } from '../../types/api';
 
 function hm(minutes: number | null | undefined): string {
   const value = Math.max(0, Math.round(Number(minutes) || 0));
@@ -9,8 +10,18 @@ function hm(minutes: number | null | undefined): string {
   return hours ? `${hours}h ${mins ? `${mins}m` : ''}`.trim() : `${mins}m`;
 }
 
+function facts(child: AdminGuardianMetric): [string, string][] {
+  return [
+    ['Average use', hm(child.avg_used_min)],
+    ['Limit', child.limit_min === null ? '-' : hm(child.limit_min)],
+    ['Extra / day', hm(child.avg_extra_min)],
+    ['Locks / day', String(child.locks_per_day)],
+    ['Unlocks / week', String(child.unlocks_per_week)],
+  ];
+}
+
 /**
- * Admin > People: every child's screen time in one compact table, for tuning
+ * Admin > People: every child's screen time in one compact list, for tuning
  * defaults across the household. Aggregate numbers only; the per-child
  * detail lives behind the same Guardian permissions.
  */
@@ -29,35 +40,26 @@ export default function AdminGuardianOverview() {
         <ShieldCheck size={18} className="text-amber-300" aria-hidden />
         <div>
           <h2 className="text-sm font-semibold text-white">Screen time, last 30 days</h2>
-          <p className="text-[11px] text-slate-400">Averages per child. Open a person above for the full picture.</p>
+          <p className="text-xs text-slate-400">Averages per child. Open a person above for the full picture.</p>
         </div>
       </div>
       {isLoading && <p className="text-xs text-slate-400">Loading...</p>}
       {isError && <p className="text-xs text-rose-300">The screen-time overview could not be loaded.</p>}
       {children.length > 0 && (
-        <div className="-mx-1 overflow-x-auto px-1">
-          <table className="w-full min-w-[38rem] border-collapse text-left text-xs">
-            <thead>
-              <tr className="text-[10px] uppercase tracking-wide text-slate-400">
-                <th className="py-1.5 pr-3 font-medium">Child</th>
-                <th className="py-1.5 pr-3 font-medium">Average use</th>
-                <th className="py-1.5 pr-3 font-medium">Limit</th>
-                <th className="py-1.5 pr-3 font-medium">Extra / day</th>
-                <th className="py-1.5 pr-3 font-medium">Locks / day</th>
-                <th className="py-1.5 pr-3 font-medium">Unlocks / week</th>
-                <th className="py-1.5 font-medium">Data</th>
-              </tr>
-            </thead>
-            <tbody>
-              {children.map((child) => (
-                <tr key={child.username} className="border-t border-white/5 text-slate-200" data-testid={`admin-guardian-${child.username}`}>
-                  <td className="py-1.5 pr-3 font-semibold text-white">{child.name}</td>
-                  <td className="py-1.5 pr-3">{hm(child.avg_used_min)}</td>
-                  <td className="py-1.5 pr-3">{child.limit_min === null ? '-' : hm(child.limit_min)}</td>
-                  <td className="py-1.5 pr-3">{hm(child.avg_extra_min)}</td>
-                  <td className="py-1.5 pr-3">{child.locks_per_day}</td>
-                  <td className="py-1.5 pr-3">{child.unlocks_per_week}</td>
-                  <td className="py-1.5">
+        <ul className="space-y-2">
+          {children.map((child) => (
+            <li key={child.username} className="border-t border-white/5 pt-2" data-testid={`admin-guardian-${child.username}`}>
+              <p className="break-words text-sm font-semibold text-white">{child.name}</p>
+              <dl className="mt-1 grid grid-cols-[repeat(auto-fit,minmax(8em,1fr))] gap-x-3 gap-y-1.5 text-xs">
+                {facts(child).map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-slate-400">{label}</dt>
+                    <dd className="text-sm text-slate-200">{value}</dd>
+                  </div>
+                ))}
+                <div>
+                  <dt className="text-slate-400">Data</dt>
+                  <dd className="text-sm">
                     {child.data_issue ? (
                       <span className="inline-flex items-center gap-1 text-rose-300" title={child.data_issue_days.join(', ')}>
                         <AlertTriangle size={12} aria-hidden /> missing
@@ -65,12 +67,12 @@ export default function AdminGuardianOverview() {
                     ) : (
                       <span className="text-emerald-300">ok</span>
                     )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </dd>
+                </div>
+              </dl>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

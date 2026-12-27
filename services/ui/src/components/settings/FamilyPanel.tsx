@@ -129,15 +129,15 @@ export default function FamilyPanel() {
               className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-3"
               data-testid={`family-row-${person.username}`}
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-white">
+                  <p className="text-sm font-medium text-white min-w-0 break-words [overflow-wrap:anywhere]">
                     {person.display_name || person.username}
                   </p>
-                  <p className="truncate text-xs text-slate-500">@{person.username}</p>
+                  <p className="text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">@{person.username}</p>
                 </div>
                 {person.sharing_locked && (
-                  <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-amber-200">
+                  <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-amber-200">
                     Minor | sharing locked on
                   </span>
                 )}
@@ -147,7 +147,7 @@ export default function FamilyPanel() {
                 <label className="space-y-1 text-xs text-slate-400">
                   <span>Family role</span>
                   <select
-                    className="glass-input min-h-11 w-full px-3 py-2 text-sm"
+                    className="glass-input min-h-11 w-full px-3 py-2 text-base"
                     value={draft.role}
                     disabled={!editable}
                     onChange={(event) => patch(person, { role: event.target.value as FamilyRole })}
@@ -165,7 +165,7 @@ export default function FamilyPanel() {
                   <label className="space-y-1 text-xs text-slate-400">
                     <span>Mother</span>
                     <select
-                      className="glass-input min-h-11 w-full px-3 py-2 text-sm"
+                      className="glass-input min-h-11 w-full px-3 py-2 text-base"
                       value={draft.mother}
                       disabled={!editable}
                       onChange={(event) => patch(person, { mother: event.target.value })}
@@ -184,7 +184,7 @@ export default function FamilyPanel() {
                 )}
               </div>
 
-              <p className="text-[11px] text-slate-500">{ROLE_HELP[draft.role]}</p>
+              <p className="text-xs text-slate-500">{ROLE_HELP[draft.role]}</p>
 
               {editable && (
                 <button

@@ -49,7 +49,7 @@ function RoomField({ device, onSave, busy }: { device: HubDevice; onSave: (room:
         placeholder={device.hub_area ? `Room (${device.hub_area})` : 'Room (optional)'}
         aria-label={`Room for ${device.label}`}
         maxLength={60}
-        className="glass-input min-h-11 min-w-0 flex-1 bg-black/30 px-3 text-sm"
+        className="glass-input text-base min-h-11 min-w-0 flex-1 bg-black/30 px-3"
       />
       {changed && (
         <button type="submit" disabled={busy} className="glass-button min-h-11 shrink-0 px-3 text-xs font-bold uppercase tracking-widest disabled:opacity-50">
@@ -124,7 +124,7 @@ export const HubDevicesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
           type="button"
           onClick={() => refresh.mutate()}
           disabled={refresh.isPending}
-          className="glass-button flex min-h-11 shrink-0 items-center gap-2 px-3 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+          className="glass-button flex min-h-11 shrink-0 items-center gap-2 px-3 text-xs font-black uppercase tracking-widest disabled:opacity-50"
         >
           <RefreshCw size={14} className={refresh.isPending ? 'animate-spin' : ''} /> Refresh from HomeHub
         </button>
@@ -162,9 +162,9 @@ export const HubDevicesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 font-semibold text-white">
                   <KindIcon kind={d.kind} />
-                  <span className="truncate">{d.label}</span>
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">{d.label}</span>
                 </p>
-                <p className="mt-0.5 truncate text-xs text-slate-400">
+                <p className="mt-0.5 text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">
                   {KIND_WORDS[d.kind]}
                   {d.hub_area ? ` | ${d.hub_area}` : ''}
                   {d.model ? ` | ${d.model}` : ''}
@@ -210,7 +210,7 @@ export const HubDevicesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
                       assign.mutate({ key: d.device_key, change: { owner_username: value } });
                     }
                   }}
-                  className="glass-input min-h-11 min-w-0 bg-black/30 px-3 text-sm"
+                  className="glass-input text-base min-h-11 min-w-0 bg-black/30 px-3"
                 >
                   <option value="">{assigned.length > 1 ? `${assigned.length} people assigned` : 'Shared'}</option>
                   {people.map((u) => (
@@ -226,7 +226,7 @@ export const HubDevicesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
                   onChange={(e) => {
                     if (e.target.value) assign.mutate({ key: d.device_key, change: { add_assigned_username: e.target.value } });
                   }}
-                  className="glass-input min-h-11 min-w-0 bg-black/30 px-3 text-sm disabled:opacity-50"
+                  className="glass-input text-base min-h-11 min-w-0 bg-black/30 px-3 disabled:opacity-50"
                 >
                   <option value="">{unassigned.length ? 'Add another person...' : 'Everyone is assigned'}</option>
                   {unassigned.map((u) => (

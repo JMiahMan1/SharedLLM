@@ -251,7 +251,7 @@ export function ThemePackageManager({
                   <div className="font-medium text-sm">
                     {pack.name}
                     {pack.builtin && (
-                      <span className="ml-2 text-[10px] uppercase tracking-wide opacity-50">
+                      <span className="ml-2 text-xs uppercase tracking-wide opacity-50">
                         builtin
                       </span>
                     )}
@@ -345,7 +345,7 @@ export function ThemePackageManager({
                   )}
                   <span className="text-xs font-semibold">{t.name}</span>
                 </div>
-                <div className="text-[10px]" style={{ color: t.tokens.textMuted }}>
+                <div className="text-xs" style={{ color: t.tokens.textMuted }}>
                   {t.packName}
                   {t.builtin ? '' : ' | user'}
                 </div>
@@ -353,7 +353,7 @@ export function ThemePackageManager({
               <div className="flex gap-1 mt-1">
                 <button
                   type="button"
-                  className="glass-button px-1.5 py-0.5 text-[10px]"
+                  className="glass-button px-1.5 py-0.5 text-xs"
                   onClick={() => themeRegistry.setThemeEnabled(t.id, !enabled)}
                   title={enabled ? 'Disable theme' : 'Enable theme'}
                 >
@@ -361,7 +361,7 @@ export function ThemePackageManager({
                 </button>
                 <button
                   type="button"
-                  className="glass-button px-1.5 py-0.5 text-[10px]"
+                  className="glass-button px-1.5 py-0.5 text-xs"
                   onClick={() => handleClone(t.id)}
                   title="Clone to editable pack"
                 >
@@ -370,7 +370,7 @@ export function ThemePackageManager({
                 {!t.builtin && (
                   <button
                     type="button"
-                    className="glass-button px-1.5 py-0.5 text-[10px]"
+                    className="glass-button px-1.5 py-0.5 text-xs"
                     onClick={() =>
                       setEditing({ packId: t.packId, themeId: t.id, tokens: { ...t.tokens } })
                     }
@@ -502,7 +502,7 @@ export function ThemePackageManager({
       )}
 
       {!compact && (
-        <p className="text-[11px] opacity-50 leading-relaxed">
+        <p className="text-xs opacity-50 leading-relaxed">
           Packs are JSON ({'{ kind: "jarvis.health-theme-pack" }'}). Builtin packs are read-only;
           clone a theme into a user pack to edit. Export shares the full pack file.
         </p>

@@ -750,7 +750,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
       <div className="shrink-0 mb-4 pr-16">
         <div className="flex items-center gap-2 text-slate-400 mb-1">
           <Clock3 size={14} className="text-purple-400" />
-          <span className="text-[10px] font-black uppercase tracking-[0.18em]">Ambient Time</span>
+          <span className="text-xs font-black uppercase tracking-[0.18em]">Ambient Time</span>
           {ringingTimers.length > 0 && (
             <button
               type="button"
@@ -762,8 +762,8 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
             </button>
           )}
         </div>
-        <div className="flex items-end justify-between gap-3">
-          <div>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="shrink-0">
             <p className="text-3xl sm:text-4xl font-light tracking-tight text-white leading-none" aria-label={`Current time ${formatAmbientTime(now)}`}>
               {formatAmbientTime(now)}
             </p>
@@ -773,11 +773,11 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
           </div>
           {hero && (
             <div className="text-right min-w-0 max-w-[55%]">
-              <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Next up</p>
-              <p className="text-sm font-semibold text-white truncate">
+              <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-1">Next up</p>
+              <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">
                 {hero.emoji ? `${hero.emoji} ` : ''}{hero.title}
               </p>
-              <p className="text-xs text-purple-300 truncate">
+              <p className="text-xs text-purple-300 [overflow-wrap:anywhere]">
                 {isRepeating(hero.recurrence) && isAlarmLike(hero.type)
                   ? formatNextOccurrenceLabel(hero.expiresAt, hero.recurrence, now).primary
                   : (isAlarmLike(hero.type) ? 'Upcoming alarm' : 'Timer running')}
@@ -809,8 +809,8 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                   expiredIds.has(timer.id) ? 'ring-2 ring-purple-400/60 bg-purple-500/10' : ''
                 } ${isHero ? 'border border-purple-400/20 bg-purple-500/[0.06]' : ''}`}
               >
-                <div className="flex items-start justify-between gap-3 mb-1.5">
-                  <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-1.5">
+                  <div className="min-w-0 flex-1 basis-[14em]">
                     <div className="flex items-center gap-1.5 min-w-0">
                       {timer.emoji ? (
                         <span className="text-sm shrink-0">{timer.emoji}</span>
@@ -821,17 +821,17 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                       ) : (
                         <Timer size={13} className="text-purple-300 shrink-0" />
                       )}
-                      <span className="text-sm font-semibold text-white truncate">
+                      <span className="min-w-0 flex-1 text-sm font-semibold text-white [overflow-wrap:anywhere]">
                         {timer.title}
                       </span>
                       {timer.scope === 'household' && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[10px] font-medium text-emerald-300 shrink-0">
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-xs font-medium text-emerald-300 shrink-0">
                           Family
                         </span>
                       )}
-                      {timer.paused && <span className="ml-1 text-[10px] font-normal text-amber-300 shrink-0">Paused</span>}
+                      {timer.paused && <span className="ml-1 text-xs font-normal text-amber-300 shrink-0">Paused</span>}
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-400 truncate">
+                    <p className="mt-1 text-xs text-slate-400 [overflow-wrap:anywhere]">
                       {secondary}
                       {relative ? <span className="text-slate-500"> - {relative}</span> : null}
                     </p>
@@ -877,7 +877,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-mono text-purple-400 shrink-0" aria-label={`Time remaining ${formatTime(timer.remainingMs)}`} data-testid="timer-countdown">{formatTime(timer.remainingMs)}</p>
                       {timer.targetDevices && timer.targetDevices.length > 0 && (
-                        <span className="text-[10px] text-slate-400 truncate">
+                        <span className="min-w-0 text-right text-xs text-slate-400 [overflow-wrap:anywhere]">
                           {timer.targetDevices.length === 1
                             ? timer.targetDevices[0].replace(/^media_player\./, '')
                             : `${timer.targetDevices.length} devices`}
@@ -889,7 +889,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                 ) : (
                   <div className="flex items-end justify-between gap-3">
                     <div className="min-w-0">
-                      <p className={`text-base font-semibold ${repeating ? 'text-amber-200' : 'text-purple-200'} truncate`}>
+                      <p className={`text-base font-semibold ${repeating ? 'text-amber-200' : 'text-purple-200'} [overflow-wrap:anywhere]`}>
                         {primary}
                       </p>
                       {relative && (
@@ -898,7 +898,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                     </div>
                     <div className="text-right shrink-0">
                       {timer.targetDevices && timer.targetDevices.length > 0 && (
-                        <span className="text-[10px] text-slate-400 block truncate max-w-[140px]">
+                        <span className="text-xs text-slate-400 block [overflow-wrap:anywhere] max-w-[11.5em]">
                           {timer.targetDevices.length === 1
                             ? timer.targetDevices[0].replace(/^media_player\./, '')
                             : `${timer.targetDevices.length} devices`}
@@ -906,7 +906,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                         </span>
                       )}
                       {repeating && (
-                        <span className="inline-flex items-center gap-1 mt-1 text-[10px] text-amber-300/90">
+                        <span className="inline-flex items-center gap-1 mt-1 text-xs text-amber-300/90">
                           <CalendarClock size={10} />
                           Next occurrence
                         </span>
@@ -933,7 +933,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                     key={m}
                     type="button"
                     onClick={() => setEntryType(m)}
-                    className={`px-2 py-1 max-sm:min-h-11 rounded-lg text-[11px] font-semibold capitalize transition-colors ${
+                    className={`px-2 py-1 max-sm:min-h-11 rounded-lg text-xs font-semibold capitalize transition-colors ${
                       entryType === m
                         ? 'bg-purple-500/30 text-purple-200 border border-purple-400/40'
                         : 'bg-white/5 text-slate-400 hover:text-white'
@@ -946,7 +946,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
               <button
                 type="button"
                 onClick={() => setScope((prev) => (prev === 'household' ? 'user' : 'household'))}
-                className={`flex items-center gap-1 px-2 py-1 max-sm:min-h-11 rounded-lg text-[11px] font-semibold transition-colors ${
+                className={`flex items-center gap-1 px-2 py-1 max-sm:min-h-11 rounded-lg text-xs font-semibold transition-colors ${
                   scope === 'household'
                     ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
                     : 'bg-white/5 text-slate-400 hover:text-white'
@@ -970,7 +970,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                       if (preset.emoji) setSelectedEmoji(preset.emoji);
                       if (preset.title && !newTitle) setNewTitle(preset.title);
                     }}
-                    className="px-2 py-0.5 max-sm:min-h-11 max-sm:px-3 rounded-md bg-white/5 hover:bg-purple-500/20 text-[11px] text-slate-300 border border-white/5"
+                    className="px-2 py-0.5 max-sm:min-h-11 max-sm:px-3 rounded-md bg-white/5 hover:bg-purple-500/20 text-xs text-slate-300 border border-white/5"
                   >
                     {preset.label}
                   </button>
@@ -1003,12 +1003,12 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
             {/* Emoji sound picker */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Emoji & Sound</span>
+                <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Emoji & Sound</span>
                 {selectedEmoji && (
                   <button
                     type="button"
                     onClick={() => setSelectedEmoji('')}
-                    className="text-[10px] text-slate-400 hover:text-white max-sm:min-h-11 max-sm:px-2"
+                    className="text-xs text-slate-400 hover:text-white max-sm:min-h-11 max-sm:px-2"
                   >
                     Clear {selectedEmoji}
                   </button>
@@ -1053,7 +1053,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                         safePlayTimerSound(next, selectedEmoji || undefined);
                       }
                     }}
-                    className={`px-2 py-1 max-sm:min-h-11 rounded-md text-[10px] font-medium transition-colors ${
+                    className={`px-2 py-1 max-sm:min-h-11 rounded-md text-xs font-medium transition-colors ${
                       selectedSound === snd.id
                         ? 'bg-purple-500/30 text-purple-200 border border-purple-400/40'
                         : 'bg-white/5 text-slate-400 hover:text-slate-200'
@@ -1067,7 +1067,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                 <button
                   type="button"
                   onClick={() => setTtsEnabled((prev) => !prev)}
-                  className={`flex items-center gap-1 px-2 py-1 max-sm:min-h-11 rounded-lg text-[11px] transition-colors ${
+                  className={`flex items-center gap-1 px-2 py-1 max-sm:min-h-11 rounded-lg text-xs transition-colors ${
                     ttsEnabled
                       ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/30'
                       : 'bg-white/5 text-slate-400'
@@ -1082,7 +1082,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                     safePlayTimerSound(selectedSound || undefined, selectedEmoji || undefined);
                     playChime();
                   }}
-                  className="px-2 py-1 max-sm:min-h-11 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-purple-300"
+                  className="px-2 py-1 max-sm:min-h-11 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-purple-300"
                 >
                   Preview Sound
                 </button>
@@ -1091,7 +1091,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
 
             {/* Multi-device target picker */}
             <div>
-              <span className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">
+              <span className="block text-xs uppercase tracking-wider text-slate-400 font-semibold mb-1">
                 Notify Devices (Multi-Select)
               </span>
               <div className="flex flex-wrap gap-1.5">
@@ -1104,7 +1104,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                       type="button"
                       onClick={() => toggleTargetDevice(dev.id)}
                       title={dev.os_version ? `${dev.name} (${dev.os_version})` : dev.name}
-                      className={`flex items-center gap-1 px-2 py-1 max-sm:min-h-11 rounded-lg text-[11px] transition-colors ${
+                      className={`flex items-center gap-1 px-2 py-1 max-sm:min-h-11 rounded-lg text-xs transition-colors ${
                         active
                           ? 'bg-purple-500/30 text-purple-200 border border-purple-400/50'
                           : 'bg-white/5 text-slate-400 hover:text-white border border-transparent'
@@ -1119,12 +1119,12 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                       ) : (
                         <Bell size={11} />
                       )}
-                      <span className="truncate max-w-[130px]">{dev.name}</span>
+                      <span className="[overflow-wrap:anywhere] max-w-[10.8em]">{dev.name}</span>
                       {isTv && dev.platform && (
-                        <span className="text-[9px] text-sky-300 uppercase">({dev.platform.replace(/_/g, ' ')})</span>
+                        <span className="text-xs text-sky-300 uppercase">({dev.platform.replace(/_/g, ' ')})</span>
                       )}
                       {!dev.has_speaker && dev.has_screen && (
-                        <span className="text-[9px] text-amber-300">(Screen)</span>
+                        <span className="text-xs text-amber-300">(Screen)</span>
                       )}
                     </button>
                   );
@@ -1136,14 +1136,14 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
             {(hasScreenlessSpeakerTarget || flashScreen || esphomeScript) && (
               <div className="rounded-lg bg-amber-500/10 border border-amber-400/20 p-2 space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] text-amber-200 flex items-center gap-1 font-medium">
+                  <span className="text-xs text-amber-200 flex items-center gap-1 font-medium">
                     <Zap size={12} />
                     ESPHome Screen Alert
                   </span>
                   <button
                     type="button"
                     onClick={() => setFlashScreen((prev) => !prev)}
-                    className={`px-2 py-0.5 max-sm:min-h-11 rounded text-[10px] font-semibold ${
+                    className={`px-2 py-0.5 max-sm:min-h-11 rounded text-xs font-semibold ${
                       flashScreen
                         ? 'bg-amber-400/30 text-amber-100 border border-amber-300/40'
                         : 'bg-white/5 text-slate-300'
@@ -1172,7 +1172,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
             inputMode="numeric"
             value={newDuration}
             onValue={(n) => setNewDuration(Math.max(1, Math.round(n ?? 1)))}
-            className="glass-input w-20 px-3 py-2 text-sm shrink-0"
+            className="glass-input w-20 px-3 py-2 text-base shrink-0"
             aria-label="Timer duration in seconds"
             placeholder="Sec"
             min={1}
@@ -1181,9 +1181,9 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
             type="text"
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            className="glass-input flex-1 px-3 py-2 text-sm min-w-0"
+            className="glass-input flex-1 px-3 py-2 text-base min-w-0"
             aria-label="Timer name"
-            placeholder="Timer name..."
+            placeholder="Name"
           />
           <button
             onClick={addTimer}
@@ -1205,7 +1205,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                 setSelectedDevice(e.target.value);
                 setSelectedDevices(e.target.value ? [e.target.value] : []);
               }}
-              className="glass-input flex-1 px-3 py-2 text-sm min-w-0"
+              className="glass-input flex-1 px-3 py-2 text-base min-w-0"
             >
               <option value="">No alert (silent)</option>
               {alertTargets.map((dev) => (
@@ -1219,7 +1219,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
 
         {countdownTimers.length > 0 && (
           <div className="space-y-1">
-            <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Total Progress</p>
+            <p className="text-xs font-black uppercase tracking-widest text-slate-500">Total Progress</p>
             <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-purple-500 to-pink-400 rounded-full transition-all duration-1000"

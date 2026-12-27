@@ -163,7 +163,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
   const outdoorTemp = weather?.current?.temp;
   const outdoor = typeof outdoorTemp === 'number' ? (
     <span
-      className="whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-300"
+      className="whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-xs font-semibold text-slate-300"
       title={`Outside: ${weather?.current.label ?? ''}`}
       data-testid="climate-outdoor"
     >
@@ -458,7 +458,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
                 {formatTemp(off ? current : (dual ? current : target))}
                 <span className="align-top text-base font-semibold">°</span>
               </span>
-              <span className="mt-1 text-[10px] font-medium text-slate-400">
+              <span className="mt-1 text-xs font-medium text-slate-400">
                 {off ? 'System off' : (dual ? `${formatTemp(current)}° now` : `of ${formatTemp(target)}°`)}
               </span>
             </DialArc>
@@ -473,7 +473,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
           )}
         </div>
 
-        <p className={`truncate text-center text-[10px] font-semibold uppercase tracking-wider ${tone.text}`}>
+        <p className={`text-center [overflow-wrap:anywhere] font-semibold uppercase tracking-wider ${tone.text}`}>
           {statusLine(device, shownAttrs)}
         </p>
 
@@ -481,7 +481,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
           <div className="grid grid-cols-2 gap-1.5">
             {([['low', 'Heat', 'text-amber-300'], ['high', 'Cool', 'text-cyan-300']] as const).map(([kind, label, tint]) => (
               <div key={kind} className="flex items-center justify-between rounded-xl border border-white/5 bg-white/[0.03] px-1.5 py-1">
-                <span className={`text-[9px] font-black uppercase tracking-wider ${tint}`}>{label}</span>
+                <span className={`text-xs font-black uppercase tracking-wider ${tint}`}>{label}</span>
                 <div className="flex items-center gap-0.5">
                   <Stepper
                     direction="down"
@@ -517,7 +517,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
                   disabled={disabled || inFlight[`${device.entity_id}:mode`] === true}
                   aria-pressed={active}
                   title={label}
-                  className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 text-[10px] font-bold transition-colors pointer-coarse:min-h-11 ${
+                  className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 text-xs font-bold transition-colors pointer-coarse:min-h-11 ${
                     active
                       ? 'border-white/15 bg-white/10 text-white'
                       : 'border-transparent bg-white/[0.03] text-slate-400 hover:bg-white/[0.07] hover:text-slate-200'
@@ -542,7 +542,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
                   onClick={() => setPreset(device, preset)}
                   disabled={disabled}
                   aria-pressed={active}
-                  className={`shrink-0 rounded-full border px-2 py-1 text-[10px] font-semibold transition-colors pointer-coarse:min-h-11 ${
+                  className={`shrink-0 rounded-full border px-2 py-1 text-xs font-semibold transition-colors pointer-coarse:min-h-11 ${
                     active
                       ? 'border-violet-400/40 bg-violet-400/15 text-violet-200'
                       : 'border-white/5 bg-white/[0.03] text-slate-400 hover:text-slate-200'
@@ -555,7 +555,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
           </div>
         )}
 
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-slate-400">
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5 text-xs text-slate-400">
           {typeof current === 'number' && (
             <span className="tabular-nums">Now {formatTemp(current)}°</span>
           )}
@@ -568,7 +568,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
                 value={attrs.fan_mode || ''}
                 disabled={disabled}
                 onChange={(e) => setFanMode(device, e.target.value)}
-                className="glass-input h-8 min-w-0 max-w-[110px] rounded-md bg-white/5 px-1 text-[10px] text-slate-200 pointer-coarse:h-11"
+                className="glass-input h-8 min-w-0 max-w-[110px] rounded-md bg-white/5 px-1 text-xs text-slate-200 pointer-coarse:h-11"
               >
                 {attrs.fan_modes.map((mode) => <option key={mode} value={mode}>{titleize(mode)}</option>)}
               </select>
@@ -582,7 +582,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
                 value={attrs.swing_mode || ''}
                 disabled={disabled}
                 onChange={(e) => setSwingMode(device, e.target.value)}
-                className="glass-input h-8 min-w-0 max-w-[110px] rounded-md bg-white/5 px-1 text-[10px] text-slate-200 pointer-coarse:h-11"
+                className="glass-input h-8 min-w-0 max-w-[110px] rounded-md bg-white/5 px-1 text-xs text-slate-200 pointer-coarse:h-11"
               >
                 {attrs.swing_modes.map((mode) => <option key={mode} value={mode}>{titleize(mode)}</option>)}
               </select>
@@ -625,14 +625,14 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
         data-entity={device.entity_id}
         className="flex min-h-[92px] flex-col items-center justify-center gap-1 rounded-2xl border border-white/5 bg-white/[0.03] p-2 text-center transition-all hover:bg-white/[0.07] active:scale-[0.98]"
       >
-        <span className="flex w-full items-center gap-1 text-[10px] font-semibold text-slate-400">
+        <span className="flex w-full items-center gap-1 text-xs font-semibold text-slate-400">
           <Icon size={11} className={`shrink-0 ${tone.text}`} aria-hidden="true" />
-          <span className="truncate">{deviceName(device)}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{deviceName(device)}</span>
         </span>
         <span className={`tabular-nums font-bold leading-none ${dual ? 'text-base' : 'text-xl'} ${off ? 'text-slate-400' : tone.text}`}>
           {headline}°
         </span>
-        <span className="text-[9px] tabular-nums text-slate-500">
+        <span className="text-xs tabular-nums text-slate-500">
           {typeof current === 'number' ? `${formatTemp(current)}° now` : statusLine(device, shownAttrs)}
         </span>
         <span className="mt-0.5 block h-1 w-full overflow-hidden rounded-full bg-white/10">
@@ -650,7 +650,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
     <button
       type="button"
       onClick={() => setSetupOpen(true)}
-      className="glass-button px-2 py-1 text-[10px] text-slate-300 hover:text-white pointer-coarse:min-h-11"
+      className="glass-button px-2 py-1 text-xs text-slate-300 hover:text-white pointer-coarse:min-h-11"
     >
       <Settings2 size={11} />
       Devices
@@ -664,7 +664,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
         <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center">
           <Thermometer size={24} className="text-slate-700" />
           <p className="text-xs font-semibold text-slate-300">No climate devices selected</p>
-          <p className="text-[10px] leading-snug text-slate-500">
+          <p className="text-xs leading-snug text-slate-500">
             Pick the <span className="font-mono">climate.*</span> entities this widget should control.
           </p>
           {configureButton}
@@ -680,11 +680,11 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
           <p className="text-xs font-semibold text-amber-300">
             {missingCount === 1 ? 'Configured device unavailable' : 'Configured devices unavailable'}
           </p>
-          <p className="text-[10px] leading-snug text-slate-500">
+          <p className="text-xs leading-snug text-slate-500">
             They may have been removed, renamed, or made unavailable to your account.
           </p>
           <div className="flex gap-1.5">
-            <button type="button" onClick={() => void refetch()} className="glass-button px-2 py-1 text-[10px] text-slate-300 pointer-coarse:min-h-11">
+            <button type="button" onClick={() => void refetch()} className="glass-button px-2 py-1 text-xs text-slate-300 pointer-coarse:min-h-11">
               Retry
             </button>
             {configureButton}
@@ -702,7 +702,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
                 type="button"
                 onClick={() => setFocusId(d.entity_id)}
                 aria-pressed={focus?.entity_id === d.entity_id}
-                className={`shrink-0 rounded-lg px-2 py-1 text-[10px] font-bold transition-colors pointer-coarse:min-h-11 ${
+                className={`shrink-0 rounded-lg px-2 py-1 text-xs font-bold transition-colors pointer-coarse:min-h-11 ${
                   focus?.entity_id === d.entity_id
                     ? 'bg-white/10 text-white'
                     : 'bg-white/[0.03] text-slate-400 hover:text-slate-200'
@@ -715,13 +715,13 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
               <button
                 type="button"
                 onClick={() => setFocusId(null)}
-                className="ml-auto shrink-0 rounded-lg bg-white/[0.03] px-2 py-1 text-[10px] font-bold text-slate-400 transition-colors hover:text-slate-200 pointer-coarse:min-h-11"
+                className="ml-auto shrink-0 rounded-lg bg-white/[0.03] px-2 py-1 text-xs font-bold text-slate-400 transition-colors hover:text-slate-200 pointer-coarse:min-h-11"
               >
                 All rooms
               </button>
             )}
             {!viewingDial && (
-              <span className="shrink-0 self-center text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              <span className="shrink-0 self-center text-xs font-bold uppercase tracking-wider text-slate-600">
                 {devices.length} rooms | tap to control
               </span>
             )}
@@ -825,7 +825,7 @@ export function DeviceSetupDialog({
         <header className="flex items-center justify-between gap-2 border-b border-white/5 px-4 py-3">
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-white">Climate devices</h2>
-            <p className="text-[10px] text-slate-500">{draft.length} selected | {climateEntities.length} available</p>
+            <p className="text-xs text-slate-500">{draft.length} selected | {climateEntities.length} available</p>
           </div>
           <button
             type="button"
@@ -845,7 +845,7 @@ export function DeviceSetupDialog({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter entities..."
             aria-label="Filter climate entities"
-            className="glass-input h-9 w-full rounded-lg bg-white/5 px-2.5 text-xs text-white pointer-coarse:h-11"
+            className="glass-input min-h-9 w-full rounded-lg bg-white/5 px-2.5 text-base text-white pointer-coarse:h-11"
           />
           <div className="mt-2 grid grid-cols-3 gap-1" role="radiogroup" aria-label="Widget layout">
             {LAYOUT_OPTIONS.map((option) => (
@@ -856,7 +856,7 @@ export function DeviceSetupDialog({
                 aria-checked={draftLayout === option.value}
                 title={option.hint}
                 onClick={() => setDraftLayout(option.value)}
-                className={`rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition-colors pointer-coarse:min-h-11 ${
+                className={`rounded-lg border px-1.5 py-1.5 text-xs font-bold transition-colors pointer-coarse:min-h-11 ${
                   draftLayout === option.value
                     ? 'border-white/15 bg-white/10 text-white'
                     : 'border-white/5 bg-white/[0.02] text-slate-400 hover:text-slate-200'
@@ -870,12 +870,12 @@ export function DeviceSetupDialog({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
           {climateEntities.length === 0 ? (
-            <p className="p-4 text-center text-[11px] leading-snug text-slate-500">
+            <p className="p-4 text-center text-xs leading-snug text-slate-500">
               The home hub returned no <span className="font-mono">climate</span> entities, so there is nothing to
               select. Check the home hub in Accounts &amp; Integrations.
             </p>
           ) : shown.length === 0 ? (
-            <p className="p-4 text-center text-[11px] text-slate-500">No climate entity matches "{query}".</p>
+            <p className="p-4 text-center text-xs text-slate-500">No climate entity matches "{query}".</p>
           ) : shown.map((entity) => {
             const active = draft.includes(entity.entity_id);
             const attrs = climateAttrs(entity);
@@ -896,10 +896,10 @@ export function DeviceSetupDialog({
                   {active && <Check size={12} />}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-semibold text-white">{entityLabel(entity)}</span>
-                  <span className="block truncate font-mono text-[10px] text-slate-500">{entity.entity_id}</span>
+                  <span className="block text-xs font-semibold text-white [overflow-wrap:anywhere]">{entityLabel(entity)}</span>
+                  <span className="block font-mono text-xs text-slate-500 [overflow-wrap:anywhere]">{entity.entity_id}</span>
                 </span>
-                <span className="shrink-0 text-right text-[10px] tabular-nums text-slate-400">
+                <span className="shrink-0 text-right text-xs tabular-nums text-slate-400">
                   {typeof attrs.current_temperature === 'number' ? `${Math.round(attrs.current_temperature)}°` : entity.state}
                 </span>
               </button>

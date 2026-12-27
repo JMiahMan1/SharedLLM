@@ -137,26 +137,26 @@ const EnergyInsightsWidget = ({ settingsButton }: IWidgetProps) => {
         <div className="space-y-3">
           <div className="grid grid-cols-3 gap-2">
             <div className="glass-card p-2.5 text-center">
-              <p className="text-[9px] font-black uppercase tracking-widest text-slate-500">Current</p>
-              <p className="text-base font-bold text-amber-400">{metrics.current}<span className="text-[10px] ml-0.5 text-slate-500">W</span></p>
+              <p className="text-xs font-black uppercase tracking-widest text-slate-500">Current</p>
+              <p className="text-base font-bold text-amber-400">{metrics.current}<span className="text-xs ml-0.5 text-slate-500">W</span></p>
             </div>
             <div className="glass-card p-2.5 text-center">
-              <p className="text-[9px] font-black uppercase tracking-widest text-slate-500">Average</p>
-              <p className="text-base font-bold text-blue-400">{metrics.avg}<span className="text-[10px] ml-0.5 text-slate-500">W</span></p>
+              <p className="text-xs font-black uppercase tracking-widest text-slate-500">Average</p>
+              <p className="text-base font-bold text-blue-400">{metrics.avg}<span className="text-xs ml-0.5 text-slate-500">W</span></p>
             </div>
             <div className="glass-card p-2.5 text-center">
-              <p className="text-[9px] font-black uppercase tracking-widest text-slate-500" title="Highest single-device reading">Peak</p>
-              <p className="text-base font-bold text-red-400">{metrics.peak}<span className="text-[10px] ml-0.5 text-slate-500">W</span></p>
+              <p className="text-xs font-black uppercase tracking-widest text-slate-500" title="Highest single-device reading">Peak</p>
+              <p className="text-base font-bold text-red-400">{metrics.peak}<span className="text-xs ml-0.5 text-slate-500">W</span></p>
               {metrics.peakAt && (
                 <div className="flex items-center justify-center gap-1 mt-1">
                   <Calendar size={10} className="text-red-400" />
-                  <span className="text-[9px] text-slate-400">{formatPeakTime(metrics.peakAt)}</span>
+                  <span className="text-xs text-slate-400">{formatPeakTime(metrics.peakAt)}</span>
                 </div>
               )}
               {metrics.peakDuration > 0 && (
                 <div className="flex items-center justify-center gap-1 mt-0.5">
                   <Clock size={10} className="text-slate-400" />
-                  <span className="text-[9px] text-slate-500">Duration: {formatPeakDuration(metrics.peakDuration)}</span>
+                  <span className="text-xs text-slate-500">Duration: {formatPeakDuration(metrics.peakDuration)}</span>
                 </div>
               )}
             </div>
@@ -175,9 +175,9 @@ const EnergyInsightsWidget = ({ settingsButton }: IWidgetProps) => {
           {deviceBreakdown.length > 0 && (
             <div className="space-y-1.5 px-1">
               {deviceBreakdown.map((d) => (
-                <div key={d.entityId} className="flex items-center justify-between text-xs">
-                  <span className="truncate text-slate-400 max-w-[62%]" title={d.entityId}>{d.name}</span>
-                  <span className="text-slate-300 font-medium tabular-nums">
+                <div key={d.entityId} className="flex items-center justify-between gap-2 text-xs">
+                  <span className="min-w-0 text-slate-400 [overflow-wrap:anywhere]" title={d.entityId}>{d.name}</span>
+                  <span className="shrink-0 text-slate-300 font-medium tabular-nums">
                     {d.current}W <span className="text-slate-600">| {d.pct}%</span>
                   </span>
                 </div>
@@ -202,7 +202,7 @@ const EnergyInsightsWidget = ({ settingsButton }: IWidgetProps) => {
                     background: 'rgba(3, 7, 17, 0.95)',
                     border: '1px solid rgba(255,255,255,0.1)',
                     borderRadius: '8px',
-                    fontSize: '11px',
+                    fontSize: '12px',
                   }}
                 />
                 <Area type="monotone" dataKey="power" stroke="#f59e0b" strokeWidth={2} fill="url(#powerGradient)" />

@@ -113,13 +113,13 @@ export default function HealthTodayWidget({ settingsButton }: IWidgetProps) {
           {rows.map((row) => (
             <li key={row.key} className="flex items-center gap-2">
               {row.icon}
-              <span className="min-w-0 truncate">{row.text}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{row.text}</span>
             </li>
           ))}
           {on('nutrition') && planQuery.isSuccess && (
             <li className="flex items-center gap-2" data-testid="health-today-dinner">
               <Utensils size={13} className="text-purple-300" />
-              <span className="min-w-0 truncate">
+              <span className="min-w-0 [overflow-wrap:anywhere]">
                 {tonight?.title ? `Tonight: ${tonight.title}${tonight.cooked ? ' (cooked)' : ''}` : 'No dinner planned for tonight'}
               </span>
             </li>

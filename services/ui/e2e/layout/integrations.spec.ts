@@ -1,4 +1,5 @@
 import { test, expect as baseExpect, type Page, type TestInfo } from '@playwright/test';
+import { expectAdminSection } from '../fixtures/adminSections';
 import { mockHome, PROFILES } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
@@ -175,9 +176,8 @@ test.describe('home integrations on every form factor', () => {
   test('no hub: Admin leaves out the hub tabs and parts, and says so once', async ({ page }, info) => {
     const run = await open(page, { homehub: false, homeAssistant: false }, '/admin/users');
     const main = page.locator('main');
-    const tabs = page.getByRole('tablist', { name: 'Admin sections' });
-    await expect(tabs.getByRole('tab', { name: 'Users & Devices' })).toBeVisible();
-    for (const name of ['Device Groups', 'Telemetry']) await expect(tabs.getByRole('tab', { name })).toHaveCount(0);
+    await expectAdminSection(page, 'Users & Devices', true);
+    for (const name of ['Device Groups', 'Telemetry']) await expectAdminSection(page, name, false);
     await expect(page.getByRole('button', { name: 'Sync Device Discovery' })).toHaveCount(0);
     // Device assignments, Entity Protection and Home alerts: one notice, not three.
     await expect(main.getByTestId('hub-not-connected')).toHaveCount(1);
@@ -201,8 +201,7 @@ test.describe('home integrations on every form factor', () => {
 
   test('a hub connected: Admin offers every hub tab and part', async ({ page }) => {
     const run = await open(page, { homehub: false, homeAssistant: true }, '/admin/users');
-    const tabs = page.getByRole('tablist', { name: 'Admin sections' });
-    for (const name of ['Device Groups', 'Telemetry']) await expect(tabs.getByRole('tab', { name })).toBeVisible();
+    for (const name of ['Device Groups', 'Telemetry']) await expectAdminSection(page, name, true);
     await expect(page.getByRole('button', { name: 'Sync Device Discovery' })).toBeVisible();
     await expect(page.locator('main').getByText('Device Assignments', { exact: true })).toBeVisible();
     await expect(page.locator('main').getByTestId('hub-not-connected')).toHaveCount(0);

@@ -27,7 +27,7 @@ const BADGES: Record<ReturnType<typeof firmwareStatus>, { text: string; classNam
 function Tile({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="glass-panel rounded-xl p-3">
-      <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</div>
+      <div className="text-xs font-black uppercase tracking-widest text-slate-400">{label}</div>
       <div className="mt-1 text-2xl font-black text-white">{value}</div>
     </div>
   );
@@ -135,7 +135,7 @@ export function FirmwarePanel() {
               type="button"
               onClick={refresh}
               disabled={isFetching}
-              className="glass-button flex min-h-11 items-center gap-2 px-3 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+              className="glass-button flex min-h-11 items-center gap-2 px-3 text-xs font-black uppercase tracking-widest disabled:opacity-50"
             >
               <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} aria-hidden /> Refresh
             </button>
@@ -145,7 +145,7 @@ export function FirmwarePanel() {
                 onClick={askAll}
                 disabled={updateAll.isPending}
                 data-testid="firmware-update-all"
-                className="glass-button flex min-h-11 items-center gap-2 px-3 text-[10px] font-black uppercase tracking-widest text-emerald-200 disabled:opacity-50"
+                className="glass-button flex min-h-11 items-center gap-2 px-3 text-xs font-black uppercase tracking-widest text-emerald-200 disabled:opacity-50"
               >
                 <ArrowUpCircle size={14} aria-hidden /> Update all ({offered.filter((r) => r.installable).length})
               </button>
@@ -189,14 +189,14 @@ export function FirmwarePanel() {
                 data-testid={`firmware-row-${row.id}`}
                 className="glass-panel flex flex-wrap items-center gap-3 p-3"
               >
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 grow basis-[14em]">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate font-semibold text-white">{row.device ?? row.name}</span>
-                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-widest ${badge.className}`}>
+                    <span className="font-semibold text-white min-w-0 break-words [overflow-wrap:anywhere]">{row.device ?? row.name}</span>
+                    <span className={`rounded-full border px-2 py-0.5 text-xs font-black uppercase tracking-widest ${badge.className}`}>
                       {status === 'busy' && row.progress != null ? `Installing ${Math.round(row.progress)}%` : badge.text}
                     </span>
                   </div>
-                  <div className="truncate text-xs text-slate-400">
+                  <div className="text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">
                     {[row.integration, row.model].filter(Boolean).join(' | ') || 'Unknown integration'}
                   </div>
                   <div className="mt-1 font-mono text-xs text-slate-300">{firmwareLine(row)}</div>
@@ -209,7 +209,7 @@ export function FirmwarePanel() {
                       onClick={() => askInstall(row)}
                       disabled={working || row.in_progress}
                       data-testid={`firmware-install-${row.id}`}
-                      className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest text-emerald-200 disabled:opacity-50"
+                      className="glass-button min-h-11 px-3 text-xs font-black uppercase tracking-widest text-emerald-200 disabled:opacity-50"
                     >
                       {working ? 'Starting' : 'Install'}
                     </button>
@@ -220,7 +220,7 @@ export function FirmwarePanel() {
                       onClick={() => askUpgrade(row)}
                       disabled={working}
                       data-testid={`firmware-upgrade-${row.id}`}
-                      className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+                      className="glass-button min-h-11 px-3 text-xs font-black uppercase tracking-widest disabled:opacity-50"
                     >
                       {working ? 'Asking' : 'Update firmware'}
                     </button>
@@ -230,7 +230,7 @@ export function FirmwarePanel() {
                       href={row.release_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="glass-button flex min-h-11 items-center px-3 text-[10px] font-black uppercase tracking-widest text-slate-300"
+                      className="glass-button flex min-h-11 items-center px-3 text-xs font-black uppercase tracking-widest text-slate-300"
                     >
                       Notes
                     </a>

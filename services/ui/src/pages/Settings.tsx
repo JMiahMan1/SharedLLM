@@ -92,7 +92,7 @@ const Settings = () => {
             </div>
           )}
           <div className="min-w-0">
-            <p className="truncate text-white font-medium" data-testid="settings-profile-name">{user?.full_name || user?.username || 'Guest'}</p>
+            <p className="text-white font-medium min-w-0 break-words [overflow-wrap:anywhere]" data-testid="settings-profile-name">{user?.full_name || user?.username || 'Guest'}</p>
             <p className="text-xs text-slate-400">{user?.is_admin ? 'Admin' : 'Family Member'}</p>
           </div>
         </div>
@@ -562,7 +562,7 @@ const SensorsSection = () => {
   return (
     <div className="glass-panel rounded-2xl p-4 space-y-1">
       <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wider px-3 pt-1 mb-2">Sensors & Privacy</h2>
-      <p className="px-3 text-[11px] text-slate-500 mb-2">
+      <p className="px-3 text-xs text-slate-500 mb-2">
         Turn off any sensor to stop its related services. Re-enable to prompt for permission again.
       </p>
       {rows.map((row) => {
@@ -576,7 +576,7 @@ const SensorsSection = () => {
                   <p className="text-white text-sm font-medium">{row.label}</p>
                   <p className="text-xs text-slate-400">{s.enabled ? row.onDesc : row.offDesc}</p>
                   {row.id === 'location' && locationLocked && s.enabled && (
-                    <p className="text-[11px] text-slate-500" data-testid="location-locked">
+                    <p className="text-xs text-slate-500" data-testid="location-locked">
                       A parent keeps location on for children and teens.
                     </p>
                   )}
@@ -786,7 +786,7 @@ const AppUpdatesSection = () => {
           <Smartphone size={16} className="text-purple-400" />
           App &amp; OTA Updates
         </h2>
-        <span className="min-w-0 break-all text-[10px] text-slate-500 font-mono">
+        <span className="min-w-0 break-all text-xs text-slate-500 font-mono">
           {buildLabel(updateInfo.version, apk?.nativeBuildNumber, updateInfo.gitSha)}
         </span>
       </div>
@@ -796,7 +796,7 @@ const AppUpdatesSection = () => {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm font-medium text-white">Live Over-The-Air Updates</p>
-              <span className={`px-2 py-0.5 rounded-full border text-[9px] font-bold uppercase tracking-wider ${updateState.cls}`}>
+              <span className={`px-2 py-0.5 rounded-full border text-xs font-bold uppercase tracking-wider ${updateState.cls}`}>
                 {updateState.label}
               </span>
             </div>
@@ -804,13 +804,13 @@ const AppUpdatesSection = () => {
               Web UI updates install silently; background checks run on launch and every 6 hours
             </p>
             {updateInfo.remoteSha && updateInfo.remoteSha !== 'unknown' && (
-              <p className="text-[10px] text-slate-500 font-mono mt-1 break-all">
+              <p className="text-xs text-slate-500 font-mono mt-1 break-all">
                 Server: {buildLabel(updateInfo.remoteVersion, apk?.apkVersionCode, updateInfo.remoteSha)}
                 {lastChecked && ` | checked ${lastChecked.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
               </p>
             )}
             {updateInfo.releaseNotes && updateInfo.hasUpdate && (
-              <p className="text-[10px] text-slate-500 italic mt-0.5 truncate">{updateInfo.releaseNotes}</p>
+              <p className="text-xs text-slate-500 italic mt-0.5 min-w-0 break-words [overflow-wrap:anywhere]">{updateInfo.releaseNotes}</p>
             )}
           </div>
           <button
@@ -899,7 +899,7 @@ const AppUpdatesSection = () => {
                 {apkSize && ` ${apkSize} download.`}
               </p>
               {needsOk && (
-                <p data-testid="apk-needs-ok" className="text-[11px] text-amber-200/90 mt-1">
+                <p data-testid="apk-needs-ok" className="text-xs text-amber-200/90 mt-1">
                   Android asked for your OK before installing this update, so it waited here
                   instead of interrupting you. Tap Install to finish it.
                 </p>
@@ -930,7 +930,7 @@ const AppUpdatesSection = () => {
                 data-testid="apk-install-checking"
                 role="status"
                 aria-live="polite"
-                className="text-[11px] text-amber-200/80"
+                className="text-xs text-amber-200/80"
               >
                 Checking what this build can do...
               </p>
@@ -941,7 +941,7 @@ const AppUpdatesSection = () => {
                 role="status"
                 aria-live="polite"
               >
-                <div className="flex items-center justify-between text-[11px] font-semibold text-amber-100">
+                <div className="flex items-center justify-between text-xs font-semibold text-amber-100">
                   <span>Downloading update...</span>
                   <span>{progress?.percent ?? 0}%</span>
                 </div>
@@ -953,14 +953,14 @@ const AppUpdatesSection = () => {
                   />
                 </div>
                 {progress?.total ? (
-                  <p className="text-[10px] text-amber-200/70 font-mono">
+                  <p className="text-xs text-amber-200/70 font-mono">
                     {(progress.received / 1048576).toFixed(1)} / {(progress.total / 1048576).toFixed(1)} MB
                   </p>
                 ) : null}
               </div>
             ) : (apkPhase === 'ready' || apkPhase === 'installing') && perm?.known && !perm.allowed ? (
               // One button only: "Allow updates" lives in the Background updates row above.
-              <p data-testid="apk-allow-first" className="text-[11px] text-amber-200/90">
+              <p data-testid="apk-allow-first" className="text-xs text-amber-200/90">
                 Turn on Background updates above, then tap Install.
               </p>
             ) : apkPhase === 'ready' || apkPhase === 'installing' ? (
@@ -1016,7 +1016,7 @@ const AppUpdatesSection = () => {
                 <span>Download</span>
               </button>
             ) : canVerify === false && perm?.known && !perm.allowed ? (
-              <p data-testid="apk-allow-first" className="text-[11px] text-amber-200/90">
+              <p data-testid="apk-allow-first" className="text-xs text-amber-200/90">
                 Turn on Background updates above, then tap Install.
               </p>
             ) : canVerify === false && perm?.known ? (
@@ -1038,7 +1038,7 @@ const AppUpdatesSection = () => {
               // so plainly and give the one step that fixes it for good.
               <p
                 data-testid="apk-install-unavailable"
-                className="w-full space-y-1.5 text-[11px] leading-snug text-amber-100/90"
+                className="w-full space-y-1.5 text-xs leading-snug text-amber-100/90"
               >
                 <span className="block font-semibold">
                   This version of the app cannot install updates from inside itself.
@@ -1060,18 +1060,18 @@ const AppUpdatesSection = () => {
             ) : null}
           </div>
           {apkError && (
-            <p data-testid="apk-download-error" role="alert" className="text-[11px] text-red-300">
+            <p data-testid="apk-download-error" role="alert" className="text-xs text-red-300">
               {apkError}
             </p>
           )}
           {apkFlow === 'no-digest' && (
-            <p data-testid="apk-install-nodigest" className="text-[11px] text-amber-200/70">
+            <p data-testid="apk-install-nodigest" className="text-xs text-amber-200/70">
               The server published no checksum for this build, so the download cannot be verified
               before it is installed.
             </p>
           )}
           {apkPhase === 'ready' && (
-            <p className="text-[11px] text-emerald-200/80">
+            <p className="text-xs text-emerald-200/80">
               Downloaded and checksum verified. The app restarts after installing.
             </p>
           )}

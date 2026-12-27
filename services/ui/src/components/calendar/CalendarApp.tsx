@@ -369,7 +369,7 @@ const AgendaEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect:
       type="button"
       onClick={() => onSelect(ev)}
       aria-label={`${when}: ${ev.summary}${label ? `, ${label}` : ''}`}
-      className="grid w-full grid-cols-[5em_minmax(0,1fr)] items-start gap-3 rounded-2xl px-1 py-1 text-left transition-colors hover:bg-[var(--os-paper-deep)] sm:grid-cols-[5.25rem_minmax(0,1fr)] sm:gap-4"
+      className="grid w-full grid-cols-[5em_minmax(0,1fr)] items-start gap-3 rounded-2xl px-1 py-1 text-left transition-colors hover:bg-[var(--os-paper-deep)] sm:grid-cols-[5.5em_minmax(0,1fr)] sm:gap-4"
     >
       <span className="flex flex-col items-end gap-0.5 pt-2.5">
         <span
@@ -419,7 +419,7 @@ const WeekEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect: (
       onClick={() => onSelect(ev)}
       aria-label={`${when}: ${ev.summary}${label ? `, ${label}` : ''}`}
       title={label}
-      className="w-full rounded-lg border px-1.5 py-1.5 text-left"
+      className="w-full rounded-lg border px-1 py-1.5 text-left xl:px-1.5"
       style={{
         background: allDay ? `color-mix(in srgb, ${color} 14%, var(--os-card))` : 'var(--os-card)',
         borderColor: allDay ? `color-mix(in srgb, ${color} 45%, var(--os-line))` : 'var(--os-line)',
@@ -952,7 +952,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
 
       {/* Clipped by its holder, so it never makes the page wider. */}
       <div className="relative h-0 overflow-hidden" aria-hidden="true">
-        <span ref={probeRef} className="invisible absolute left-0 top-0 block h-px w-[calc(43em+215px)] text-xs" />
+        <span ref={probeRef} className="invisible absolute left-0 top-0 block h-px w-[calc(48em+157px)] text-xs" />
       </div>
 
       {view === 'day' && (
@@ -994,7 +994,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
         isMobile ? (
           <MobileDayList days={days} byDay={byDay} todayKey={todayKey} people={people} onSelect={setEditing} onSelectDay={(key) => openDay(key)} />
         ) : (
-        <div className="grid grid-cols-7 gap-2">
+        <div className="grid grid-cols-7 gap-1 xl:gap-2">
           {days.map((day) => {
             const key = ymd(day);
             const evs = byDay.get(key) ?? [];
@@ -1003,7 +1003,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
             return (
               <div
                 key={key}
-                className="flex min-h-0 min-w-0 flex-col rounded-2xl border p-1.5"
+                className="flex min-h-0 min-w-0 flex-col rounded-2xl border p-1 xl:p-1.5"
                 style={isToday
                   ? { background: 'var(--os-sun-soft)', borderColor: 'var(--os-ember)' }
                   : { background: 'var(--os-card)', borderColor: 'var(--os-line)' }}
@@ -1053,10 +1053,10 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
               );
             })}
           </div>
-          <div className="grid grid-cols-7 gap-x-2 pb-1">
+          <div className="grid grid-cols-7 gap-x-1 pb-1 xl:gap-x-2">
             {WEEKDAYS.map((w) => <div key={w} className="px-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-faint)' }}>{w}</div>)}
           </div>
-          <div className="grid flex-1 grid-cols-7 gap-2">
+          <div className="grid flex-1 grid-cols-7 gap-1 xl:gap-2">
             {days.map((day) => {
               const key = ymd(day);
               const evs = byDay.get(key) ?? [];
@@ -1067,7 +1067,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                 <button
                   key={key}
                   onClick={() => openDay(key)}
-                  className="flex min-w-0 flex-col rounded-xl border p-1.5 text-left"
+                  className="flex min-w-0 flex-col rounded-xl border p-1 text-left xl:p-1.5"
                   style={isToday
                     ? { background: 'var(--os-sun-soft)', borderColor: 'var(--os-ember)' }
                     : inMonth
