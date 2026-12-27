@@ -108,7 +108,8 @@ provider defaults).
 ### Workspaces: modes and audio (ui + gateway + workspace + Alpaca) - in progress
 
 Shipped (see the feature map): modes, chords and sheet music, podcasts, and the
-steps behind every finished work.
+steps behind every finished work. Planned addition: `social` Workspace mode and
+per-user Instagram/Facebook/Threads publishing integrations (see P1 below).
 
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 
@@ -378,6 +379,70 @@ shipped. Remaining: UI editors for breaker/sub-category assignment and OpenWrt
 router config integration.
 
 ## P1 — family, faith, marriage, kids
+
+### Workspaces: Social Media Mode and Per-User Social Integrations (Instagram, Facebook, Threads) (workspace + gateway + identity + ui + bible + Alpaca) - planned
+
+Asked for on 2026-12-27. Add a **Social Media** mode (`social`) to Workspaces
+and a per-user social publishing integration starting with an **Instagram
+client/wrapper**, built on a shared outlet adapter so **Facebook Pages** and
+**Threads** plug into the same drafting, preview, and publishing flow.
+
+- **Per-user social integrations (identity + gateway + ui)**:
+  - Each user connects their own social accounts on `/identity` (Accounts &
+    Integrations), stored Fernet-encrypted in `services/identity` with **Test**,
+    disconnect, and full purge cleanup, never returned to the browser.
+  - Per-user by default (not shared automatically across household accounts);
+    strict role/parental gating so kids cannot publish externally.
+  - Provider-neutral `SocialPublisher` adapter registry in gateway/workspace
+    starting with the **Instagram client/wrapper** (Instagram Graph / Content
+    Publishing API: single photo, carousel, Story, and Reel/video container
+    creation, processing status polling, caption/hashtags/alt-text, and publish
+    with rate-limit and token-expiry error handling), plus clean adapter hooks
+    for **Facebook** (Pages photos, videos, text+media posts) and **Threads**
+    (text, image, carousel, and video threads).
+  - External publishing ALWAYS requires an explicit user preview and
+    confirmation click (never auto-published silently by an AI agent), and
+    supports local bundle export/download for manual posting when an outlet is
+    not connected.
+- **Social Media Workspace mode (`social`) (workspace_runtime + ui)**:
+  - Add `"social"` to `WORKSPACE_MODES` (`services/workspace_runtime/main.py`
+    and `services/ui/src/lib/workspaceModes.ts`) so the workspace loads social
+    creation tools, platform presets (`1:1` square, `4:5` portrait feed,
+    `9:16` Reels/Stories, character/hashtag limits), multi-outlet previews, and
+    a draft/publish panel.
+- **All-in-one postable media creation inside Workspaces (workspace + Alpaca + bible)**:
+  - **Images**: generate and edit post-ready visuals via Alpaca (`sd-server`)
+    sized to the chosen outlet's aspect ratio.
+  - **Text-over-background cards**: compose crisp typographic quote, scripture,
+    and announcement cards over AI-generated, gradient, or uploaded photo
+    backgrounds (readable contrast overlay/scrim, safe margins, multi-slide
+    carousel support).
+  - **Short devotionals**: pull and mechanically verify scripture references via
+    `services/bible` and draft short devotional captions, multi-slide
+    carousels, or narrated reel scripts with verified citations.
+  - **Music backgrounds and narration**: generate instrumental or vocal music
+    backgrounds with Alpaca ACE-Step (`/v1/audio/music`) and optional voiceover
+    narration with Breeze TTS 2 (`/v1/audio/talk`), trimmed and volume-ducked
+    for short clips.
+  - **Short videos / Reels / GIFs**: generate video+audio clips or animate
+    reference images via Alpaca (`LTX-2.5` / `/v1/videos/generations`), or mux
+    text-on-background cards + background music + optional voiceover via ffmpeg
+    into ready-to-post MP4 Reels and Stories.
+  - Every generated asset, caption, hashtag set, and composite post is saved as
+    a Workspace artifact with version history and live preview before posting.
+- **What "done" means**:
+  - Per-user Fernet-encrypted Instagram (and adapter-ready Facebook/Threads)
+    credentials in `identity` with `/identity` UI, test connection, and purge
+    tests.
+  - Instagram client/wrapper with hermetic unit and contract tests covering
+    single image, carousel, Reel container creation/polling/publish, and error
+    handling, plus adapter scaffolding for Facebook and Threads.
+  - `social` Workspace mode with working tools for images, text-on-background
+    cards, Bible-verified short devotionals, ACE-Step music backgrounds, Breeze
+    TTS voiceovers, and video/Reel compositing.
+  - Explicit preview + confirm publish gate (verified by backend + Vitest +
+    Playwright E2E tests, including 100%/130% readable labels and zero live
+    external network calls in CI).
 
 ### Family chat: text from other apps (ui, android) - text and links done, pictures and files open
 
