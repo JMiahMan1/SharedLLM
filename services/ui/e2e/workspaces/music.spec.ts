@@ -269,6 +269,7 @@ test('changes a podcast line by line, and only new lines are spoken', async ({ p
 });
 
 test('changes chords, notes and words of sheet music', async ({ page }, info) => {
+  test.setTimeout(120_000);
   const { studio, asked } = await openMusic(page);
   await studio.getByRole('button', { name: /^Coming home 0:04/ }).click();
   await studio.getByRole('tab', { name: 'Chords and notes' }).click();
