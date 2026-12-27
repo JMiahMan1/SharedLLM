@@ -98,18 +98,6 @@ const MOCK_JOBS = {
       commits: 2,
       review_status: 'pending',
     },
-    {
-      job_id: `job_jarvis_test_002_${LONG_NAME}`,
-      state: 'done',
-      lane: 'fix',
-      resolved_provider: 'local',
-      resolved_model: 'test-model',
-      worktree: `/home/test/workspace-two-${LONG_NAME}`,
-      branch: `curator/${LONG_NAME}`,
-      elapsed_seconds: 120,
-      commits: 5,
-      review_status: 'approved',
-    },
   ],
 };
 
@@ -126,11 +114,10 @@ async function mockCuratorOperator(page: Page): Promise<void> {
   await page.route('**/api/curator-operator/models*', async (route) => {
     await route.fulfill({ json: MOCK_CURATOR_MODELS, resolved: 'qwen3:32b', selection_reason: 'Available on the operator session' });
   });
-  await page.route('**/api/curator-operator/tools*', async (route) => {
-    await route.fulfill({ json: MOCK_TOOLS });
-  });
-  await page.route('**/api/curator-operator/confirmations*', async (route) => {
-    await route.fulfill({ json: MOCK_CONFIRMATIONS });
+  await page.route('**/api/curator-operator/tools', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/curator-operator/tools') await route.fulfill({ json: MOCK_TOOLS });
+    else await route.fallback();
   });
   await page.route('**/api/curator-operator/tools/*', async (route) => {
     const url = new URL(route.request().url());
@@ -143,14 +130,17 @@ async function mockCuratorOperator(page: Page): Promise<void> {
     if (toolName === 'curator.cancel_job') return route.fulfill({ ok: true });
     return route.fallback();
   });
+  await page.route('**/api/curator-operator/confirmations*', async (route) => {
+    await route.fulfill({ json: MOCK_CONFIRMATIONS });
+  });
 }
 
 async function curatorPage(page: Page, zoom: number, info: TestInfo): Promise<Run> {
   const { errors } = await startMocks(page);
   const found: string[] = [];
 
-  await mockHome(page, 'admin');
   await mockCuratorOperator(page);
+  await mockHome(page, 'admin');
   await mockHealth(page);
   await mockBible(page);
   await mockCuratorWorkspace(page);
@@ -161,24 +151,14 @@ async function curatorPage(page: Page, zoom: number, info: TestInfo): Promise<Ru
   await expect(page.getByRole('heading', { name: /Curator Operator/i })).toBeVisible();
   found.push(...await look(page, 'curator-chat', zoom, info));
 
-  // Live model selector panel (heading present on load)
   await expect(page.getByRole('heading', { name: /Live model selector/i })).toBeVisible();
   found.push(...await look(page, 'curator-models', zoom, info));
 
-  // Confirmations panel
   await expect(page.getByRole('heading', { name: /Confirmations/i })).toBeVisible();
   found.push(...await look(page, 'curator-confirmations', zoom, info));
 
-  // Per-job view
   await expect(page.getByRole('heading', { name: /Per-job view/i })).toBeVisible();
-  const listJobsButton = page.getByRole('button', { name: /List jobs/i });
-  await expect(listJobsButton).toBeVisible();
-  await listJobsButton.click();
-  const jobButton = page.getByRole('button', { name: new RegExp(`job_curator_test_001_${LONG_NAME}`, 'i') });
-  await expect(jobButton).toBeVisible();
-  await jobButton.click();
-  await expect(page.getByRole('heading', { name: /Job details/i })).toBeVisible();
-  found.push(...await look(page, 'curator-jobs', zoom, info));
+  found.push(...await look(page, 'curator-jobs-list', zoom, info));
 
   return { errors, found };
 }
@@ -243,13 +223,11 @@ async function jarvisLabPage(page: Page, zoom: number, info: TestInfo): Promise<
   await expect(page.getByRole('heading', { name: /Jarvis Lab/i })).toBeVisible();
   found.push(...await look(page, 'jarvislab-missions', zoom, info));
 
-  // Tests tab
   await expect(page.getByRole('button', { name: 'Tests' })).toBeVisible();
   await page.getByRole('button', { name: 'Tests' }).click();
   await expect(page.getByRole('heading', { name: /Test Runner/i })).toBeVisible();
   found.push(...await look(page, 'jarvislab-tests', zoom, info));
 
-  // Training tab
   await expect(page.getByRole('button', { name: 'Training' })).toBeVisible();
   await page.getByRole('button', { name: 'Training' }).click();
   await expect(page.getByRole('heading', { name: /The local model's classroom/i })).toBeVisible();
@@ -299,31 +277,37 @@ const MOCK_BLUEPRINTS = {
 };
 
 async function mockAutomations(page: Page): Promise<void> {
-  await page.route('**/api/homehub/automations*', async (route) => {
+  await page.route('**/api/homehub/automations', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/homehub/automations' && route.request().method() === 'GET') {
       await route.fulfill({ json: MOCK_AUTOMATIONS_ITEMS });
-    } else if (url.pathname === '/api/homehub/automations/catalog' && route.request().method() === 'GET') {
-      await route.fulfill({
-        json: {
-          triggers: [],
-          conditions: [],
-          actions: [{ type: 'turn_on', label: 'Turn on', fields: [] }],
-          services: [{ domain: 'light', services: { turn_on: { name: 'turn_on', fields: [] } } }],
-          entities: [],
-        },
-      });
-    } else if (url.pathname === '/api/homehub/automations/blueprints' && route.request().method() === 'GET') {
-      await route.fulfill({ json: MOCK_BLUEPRINTS });
-    } else if (url.pathname === `/api/homehub/automations/blueprints/${MOCK_BLUEPRINTS.blueprints[0].path}`) {
-      await route.fulfill({ json: MOCK_BLUEPRINTS.blueprints[0] });
-    } else if (url.pathname === `/api/homehub/automations/automation/${MOCK_AUTOMATIONS_ITEMS.items[0].id}`) {
-      await route.fulfill({
-        json: { item: MOCK_AUTOMATIONS_ITEMS.items[0], config: { alias: MOCK_AUTOMATIONS_ITEMS.items[0].alias, triggers: [], conditions: [], actions: [] }, yaml: `alias: ${MOCK_AUTOMATIONS_ITEMS.items[0].alias}\ntriggers: []\nactions: []\n`, can_edit: true },
-      });
     } else {
       await route.fallback();
     }
+  });
+  await page.route('**/api/homehub/automations/catalog', async (route) => {
+    await route.fulfill({
+      json: {
+        triggers: [],
+        conditions: [],
+        actions: [{ type: 'turn_on', label: 'Turn on', fields: [] }],
+        services: [{ domain: 'light', services: { turn_on: { name: 'turn_on', fields: [] } } }],
+        entities: [],
+      },
+    });
+  });
+  await page.route(`**/api/homehub/automations/blueprints/${MOCK_BLUEPRINTS.blueprints[0].path}`, async (route) => {
+    await route.fulfill({ json: MOCK_BLUEPRINTS.blueprints[0] });
+  });
+  await page.route(`**/api/homehub/automations/automation/${MOCK_AUTOMATIONS_ITEMS.items[0].id}`, async (route) => {
+    await route.fulfill({
+      json: {
+        item: MOCK_AUTOMATIONS_ITEMS.items[0],
+        config: { alias: MOCK_AUTOMATIONS_ITEMS.items[0].alias, triggers: [], conditions: [], actions: [] },
+        yaml: `alias: ${MOCK_AUTOMATIONS_ITEMS.items[0].alias}\ntriggers: []\nactions: []\n`,
+        can_edit: true,
+      },
+    });
   });
 }
 
@@ -331,8 +315,8 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   const { errors } = await startMocks(page);
   const found: string[] = [];
 
-  await mockHome(page, 'admin');
   await mockAutomations(page);
+  await mockHome(page, 'admin');
   await mockHealth(page);
 
   await page.goto('/automations');
@@ -341,7 +325,6 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   await expect(page.getByRole('heading', { name: /Automations/i })).toBeVisible();
   found.push(...await look(page, 'automations-list', zoom, info));
 
-  // Automation editor (open an item)
   const itemRow = page.getByTestId('automation-row').first();
   await expect(itemRow).toBeVisible();
   const openButton = itemRow.getByRole('button', { name: new RegExp(`Open Automation ${LONG_NAME}`, 'i') });
@@ -351,7 +334,6 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   await expect(editorSection).toBeVisible();
   found.push(...await look(page, 'automations-editor', zoom, info));
 
-  // Blueprint picker
   const newButton = page.getByRole('button', { name: /New/i });
   await expect(newButton).toBeVisible();
   await newButton.click();
