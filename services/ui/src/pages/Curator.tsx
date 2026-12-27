@@ -542,7 +542,7 @@ export default function Curator() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link to="/admin" className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10 min-h-11">Back to Admin</Link>
+          <Link to="/admin" className="inline-flex min-h-11 items-center px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10">Back to Admin</Link>
           <button
             type="button"
             onClick={() => {
@@ -724,7 +724,7 @@ export default function Curator() {
             onChange={(e) => setJobIdInput(e.target.value)}
             placeholder="Job ID"
             aria-label="Job ID"
-            className="flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-base text-white placeholder:text-slate-600"
+            className="min-h-11 flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-base text-white placeholder:text-slate-600"
           />
           <button
             type="button"
