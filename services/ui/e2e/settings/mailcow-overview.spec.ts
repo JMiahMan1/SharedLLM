@@ -24,6 +24,18 @@ const OVERVIEW = {
   },
 };
 
+const HISTORY = {
+  status: 'SUCCESS',
+  period: '90day',
+  points: [
+    { at: '2026-05-06T08:00:00Z', mailboxes_used: 50_000_000_000, mailboxes_total: 100, mailboxes_active: 40, queue_waiting: 1, quarantine_held: 0, disk_used_percent: 20, disk_used: 100_000_000_000, disk_total: 500_000_000_000 },
+    { at: '2026-05-06T09:00:00Z', mailboxes_used: 60_000_000_000, mailboxes_total: 100, mailboxes_active: 45, queue_waiting: 2, quarantine_held: 1, disk_used_percent: 25, disk_used: 120_000_000_000, disk_total: 500_000_000_000 },
+    { at: '2026-05-06T10:00:00Z', mailboxes_used: 70_000_000_000, mailboxes_total: 100, mailboxes_active: 50, queue_waiting: 3, quarantine_held: 2, disk_used_percent: 30, disk_used: 150_000_000_000, disk_total: 500_000_000_000 },
+  ],
+};
+
+const EMPTY_HISTORY = { status: 'SUCCESS', period: '90day', points: [] };
+
 const LOG_LINES = {
   postfix: [
     { time: '2026-12-23T10:11:12Z', level: 'info', text: 'postfix/smtpd: connect from unknown[203.0.113.9]' },
@@ -41,7 +53,7 @@ const LOG_LINES = {
   ],
 };
 
-async function mock(page: Page, overview: unknown, logs: Record<string, unknown> = LOG_LINES): Promise<void> {
+async function mock(page: Page, overview: unknown, history: unknown = HISTORY, logs: Record<string, unknown> = LOG_LINES): Promise<void> {
   await seedAuth(page);
   await page.route((u: URL) => u.pathname.startsWith('/api/') || u.pathname.startsWith('/execute/'), async (route: Route) => {
     const req = route.request();
@@ -59,6 +71,7 @@ async function mock(page: Page, overview: unknown, logs: Record<string, unknown>
       if ((logs as Record<string, unknown>)._configured === false) return route.fulfill({ json: { configured: false, kind, lines: [] } });
       return route.fulfill({ json: { configured: true, kind, ok: true, lines } });
     }
+    if (p === '/api/mail/mailcow/history') return route.fulfill({ json: history });
     if (req.method() !== 'GET') return route.fulfill({ json: { status: 'SUCCESS' } });
     if (/\/api\/(health|info)\b/.test(p)) return route.fulfill({ json: { status: 'ok', version: 'e2e', git_sha: 'e2e' } });
     if (/\/api\/(config|calendar\/settings)\b/.test(p)) return route.fulfill({ json: { status: 'SUCCESS', settings: {}, config: {} } });
@@ -171,7 +184,7 @@ test('logs show newest lines and can be filtered by part, level and words', asyn
 });
 
 test('logs show an empty state and an error state in plain words', async ({ page }, info) => {
-  await mock(page, OVERVIEW, { postfix: [], dovecot: [], 'rspamd-history': [], netfilter: [] });
+  await mock(page, OVERVIEW, HISTORY, { postfix: [], dovecot: [], 'rspamd-history': [], netfilter: [] });
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/admin/integrations');
   const logs = page.getByTestId('mailcow-logs-section');
@@ -209,4 +222,50 @@ test('log lines stay whole on a 320 px screen with enlarged text', async ({ page
   await enlargeText(page, 1.3);
   await expect(logs).toContainText('status=deferred');
   await look(page, info, 'mailcow-logs-section', '8-logs-small-text');
+});
+
+test('history charts show with Day/Week/90-day picker', async ({ page }, info) => {
+  await mock(page, OVERVIEW, HISTORY);
+  await page.goto('/admin/integrations');
+  const card = page.getByTestId('mailcow-overview-card');
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByRole('heading', { name: 'History' })).toBeVisible();
+  await expect(card.getByTestId('mailcow-history-mailboxes-used')).toBeVisible();
+  await expect(card.getByTestId('mailcow-history-queue-waiting')).toBeVisible();
+  await expect(card.getByTestId('mailcow-history-quarantine-held')).toBeVisible();
+  await expect(card.getByTestId('mailcow-history-disk-usage-')).toBeVisible();
+  await expect(card.getByTestId('period-90day')).toHaveAttribute('aria-checked', 'true');
+  await look(page, info, 'mailcow-overview-card', '9-history');
+});
+
+test('switching to Day shows hourly times', async ({ page }, info) => {
+  await mock(page, OVERVIEW, HISTORY);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/admin/integrations');
+  const card = page.getByTestId('mailcow-overview-card');
+  await card.scrollIntoViewIfNeeded();
+  await card.getByTestId('period-day').click();
+  await expect(card.getByTestId('period-day')).toHaveAttribute('aria-checked', 'true');
+  await enlargeText(page, 1.3);
+  await look(page, info, 'mailcow-overview-card', '10-history-day');
+});
+
+test('no history yet state shows a clear message', async ({ page }, info) => {
+  await mock(page, OVERVIEW, EMPTY_HISTORY);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/admin/integrations');
+  const card = page.getByTestId('mailcow-overview-card');
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByText('No MailCow history yet. History is collected once an hour.')).toBeVisible();
+  await look(page, info, 'mailcow-overview-card', '11-no-history');
+});
+
+test('not connected state shows no history section', async ({ page }, info) => {
+  await mock(page, { configured: false, parts: {} }, EMPTY_HISTORY);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/integrations');
+  const card = page.getByTestId('mailcow-overview-card');
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByText('Connect MailCow first, then this shows its numbers and history.')).toBeVisible();
+  await look(page, info, 'mailcow-overview-card', '12-not-connected');
 });
