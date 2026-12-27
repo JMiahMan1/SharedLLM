@@ -247,7 +247,9 @@ function HistorySection({
       </div>
     );
   }
-  if (points.length === 0) {
+  // A single reading is not enough for a trend chart (HealthRangeChart needs >= 2
+  // buckets), so show the same "not yet" message instead of an empty box.
+  if (points.length < 2) {
     return (
       <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 text-sm min-w-0">
         <p className="text-slate-300">No MailCow history yet. History is collected once an hour.</p>
