@@ -13,6 +13,11 @@ import {
 } from '../../lib/writingHelp';
 
 const MAX = 800;
+const SUPPORTED_DOC = /\.(md|markdown|txt|docx|odt|html|htm)$/i;
+
+function supportedDocPaths(paths: string[] | undefined): string[] {
+  return (paths || []).map((p) => String(p || '').trim()).filter((p) => p && SUPPORTED_DOC.test(p));
+}
 
 const ACTION = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold disabled:opacity-50';
 const FIELD = 'mt-1 w-full min-w-0 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base text-white placeholder:text-slate-500';
@@ -28,6 +33,7 @@ export default function WritingVoice({ workspaceId, documentPaths }: { workspace
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [voice, setVoice] = useState<WritingVoiceData>({ enabled: false, description: '' });
+  const [docPathsText, setDocPathsText] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -55,6 +61,8 @@ export default function WritingVoice({ workspaceId, documentPaths }: { workspace
     setLoading(true);
     setError(null);
     setNotice(null);
+    const initial = supportedDocPaths(documentPaths);
+    setDocPathsText((prev) => prev.trim() ? prev : initial.join('\n'));
     setOpen(true);
   };
 
@@ -199,18 +207,39 @@ export default function WritingVoice({ workspaceId, documentPaths }: { workspace
                   {learning ? <Loader2 size={16} className="shrink-0 animate-spin" aria-hidden /> : null}
                   {learning ? 'Learning...' : 'Learn from my sent mail'}
                 </button>
-                {workspaceId && documentPaths && documentPaths.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void onLearnFromDocuments({ workspace_id: workspaceId, file_paths: documentPaths })}
-                    disabled={busy}
-                    className={`${ACTION} border border-white/10 bg-white/5 text-white hover:bg-white/10`}
-                  >
-                    {learningDocs ? <Loader2 size={16} className="shrink-0 animate-spin" aria-hidden /> : null}
-                    {learningDocs ? 'Learning...' : 'Learn from my documents'}
-                  </button>
-                )}
               </div>
+              {workspaceId ? (
+                <div className="w-full space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                  <label className="block text-sm text-slate-200">
+                    <span className="font-medium text-white">Learn from my documents</span>
+                    <span className="mt-0.5 block text-xs text-slate-400">Choose workspace documents (one path per line). Supported: Word, OpenDocument, Markdown, text, HTML.</span>
+                    <textarea
+                      value={docPathsText}
+                      onChange={(e) => { setDocPathsText(e.target.value); setNotice(null); }}
+                      rows={3}
+                      className={FIELD}
+                      placeholder="notes/my-writing.md"
+                    />
+                  </label>
+                  {(() => {
+                    const picked = supportedDocPaths(docPathsText.split('\n'));
+                    if (picked.length === 0) {
+                      return <p className="text-xs text-slate-400">Add a supported document path to learn from your documents.</p>;
+                    }
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => void onLearnFromDocuments({ workspace_id: workspaceId, file_paths: picked })}
+                        disabled={busy}
+                        className={`${ACTION} border border-white/10 bg-white/5 text-white hover:bg-white/10`}
+                      >
+                        {learningDocs ? <Loader2 size={16} className="shrink-0 animate-spin" aria-hidden /> : null}
+                        {learningDocs ? 'Learning...' : 'Learn from my documents'}
+                      </button>
+                    );
+                  })()}
+                </div>
+              ) : null}
 
               {error && <p className="text-sm text-rose-300" role="alert">{error}</p>}
               {notice && <p className="text-sm text-emerald-300" role="status">{notice}</p>}
