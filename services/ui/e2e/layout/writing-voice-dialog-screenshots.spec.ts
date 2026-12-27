@@ -50,17 +50,10 @@ async function mockApis(page: Page) {
   });
 }
 
-const sizes = [
-  { name: 'phone', width: 390, height: 844 },
-  { name: 'tablet', width: 820, height: 1180 },
-  { name: 'desktop', width: 1440, height: 900 },
-] as const;
-
-for (const { name, width, height } of sizes) {
-  test(`writing voice dialog ${name} (${width}x${height}) opens and shows controls`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
-    await mockApis(page);
-    await page.goto('/workspaces?select=ws1');
+// Runs on the hermetic projects (hermetic-mobile, hermetic-small-phone, hermetic-desktop).
+test('writing voice dialog opens and shows learn-from-documents controls', async ({ page }) => {
+  await mockApis(page);
+  await page.goto('/workspaces?select=ws1');
 
     // Open the workspace IDE (deep-link may race the list load).
     const openWorkspace = page.getByRole('button', { name: /open sharedllm/i }).first();
@@ -128,7 +121,4 @@ for (const { name, width, height } of sizes) {
     await expect(
       page.getByPlaceholder('For example: I keep messages short and friendly. I usually start with Hi and end with Thanks.'),
     ).toHaveValue('You keep sentences short and warm.');
-
-    await page.screenshot({ path: `.tmp/writing-voice-dialog-${name}.png`, fullPage: true });
-  });
-}
+});
