@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { TEST_HOOKS } from '../lib/testHooks';
 
 /**
  * "Unlock with this phone's lock" for the parents' private chat (Android).
@@ -27,14 +28,14 @@ const registered = registerPlugin<DeviceUnlockPluginInterface>('JarvisDeviceUnlo
 
 declare global {
   interface Window {
-    /** Hermetic browser tests only (the dev server): stands in for the Android plugin. */
+    /** Hermetic browser tests only (see lib/testHooks.ts): stands in for the Android plugin. */
     __jarvisDeviceUnlockMock?: DeviceUnlockPluginInterface;
   }
 }
 
 /** The plugin, or null where there is none (the web build, an older APK). */
 export function deviceUnlockPlugin(): DeviceUnlockPluginInterface | null {
-  if (import.meta.env.DEV && typeof window !== 'undefined' && window.__jarvisDeviceUnlockMock) {
+  if (TEST_HOOKS && typeof window !== 'undefined' && window.__jarvisDeviceUnlockMock) {
     return window.__jarvisDeviceUnlockMock;
   }
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? registered : null;

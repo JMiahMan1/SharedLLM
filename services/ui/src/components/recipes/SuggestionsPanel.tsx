@@ -41,12 +41,12 @@ export default function SuggestionsPanel({ suggestions, onApproved }: { suggesti
           {suggestion.message && <p className="text-xs italic text-slate-400">"{suggestion.message}"</p>}
           <div className="grid gap-2 sm:grid-cols-2">
             <details className="rounded-lg border border-white/10 p-2" open={!suggestion.current}>
-              <summary className="cursor-pointer text-[11px] text-slate-400">Now</summary>
-              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap font-sans text-[11px] text-slate-400">{suggestion.current ?? 'This recipe has since been deleted.'}</pre>
+              <summary className="cursor-pointer text-xs text-slate-400">Now</summary>
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap font-sans text-xs text-slate-400">{suggestion.current ?? 'This recipe has since been deleted.'}</pre>
             </details>
             <details className="rounded-lg border border-emerald-400/30 p-2" open>
-              <summary className="cursor-pointer text-[11px] text-emerald-200">Suggested</summary>
-              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap font-sans text-[11px] text-slate-200">{suggestion.content}</pre>
+              <summary className="cursor-pointer text-xs text-emerald-200">Suggested</summary>
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap font-sans text-xs text-slate-200">{suggestion.content}</pre>
             </details>
           </div>
           <div className="flex flex-wrap gap-2">

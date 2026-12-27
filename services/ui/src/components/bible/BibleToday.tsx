@@ -386,7 +386,7 @@ export default function BibleToday({
         >
           <BookOpenText size={18} className="text-amber-300 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">
-            <span className="block text-[11px] uppercase tracking-wider text-slate-500">Continue reading</span>
+            <span className="block text-xs uppercase tracking-wider text-slate-500">Continue reading</span>
             <span className="block text-base font-serif text-white">{data.position.reference}</span>
           </span>
           <ChevronRight size={16} className="text-slate-500" aria-hidden />
@@ -423,7 +423,7 @@ export default function BibleToday({
               onChange={(e) => onReminderTime(e.target.value)}
               aria-label="Reminder time"
               data-testid="bible-reminder-time"
-              className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-white sm:w-36 sm:flex-none"
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-3 text-base text-white sm:w-36 sm:flex-none"
             />
             {reminderTime && (
               <button
@@ -449,7 +449,7 @@ export default function BibleToday({
               onChange={(event) => changeWork(event.target.value)}
               aria-label="Devotional book"
               data-testid="bible-devotional-work"
-              className="ml-auto min-h-9 max-w-[10rem] rounded-lg bg-slate-800/80 border border-white/10 px-2 text-[11px] text-slate-200"
+              className="ml-auto min-h-9 max-w-[10rem] rounded-lg bg-slate-800/80 border border-white/10 px-2 text-xs text-slate-200"
             >
               <option value="">Default sources</option>
               {(works.data?.works ?? []).map((work) => (

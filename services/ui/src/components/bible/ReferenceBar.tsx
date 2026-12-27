@@ -63,7 +63,7 @@ const PILL =
 const ICON =
   'min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-slate-300 hover:bg-white/10 hover:text-white aria-pressed:bg-amber-500/15 aria-pressed:text-amber-200 aria-expanded:bg-white/15 aria-expanded:text-white';
 const FIELD = 'min-h-11 w-full min-w-0 rounded-xl bg-black/30 border border-white/10 text-sm text-slate-100 px-3 py-2';
-const LABEL = 'text-[10px] uppercase tracking-wider text-slate-500';
+const LABEL = 'text-xs uppercase tracking-wider text-slate-500';
 
 /** Old Testament books end at Malachi (39) in every canon this reader carries. */
 function testaments(books: BibleBookInfo[]) {
@@ -195,7 +195,7 @@ export default function ReferenceBar({
             aria-label="Passage or search"
             data-testid="bible-ref-input"
             enterKeyHint="go"
-            className={`${FIELD} pl-9 text-base sm:text-sm`}
+            className={`${FIELD} pl-9 text-base`}
           />
         </label>
         <button type="submit" data-testid="bible-ref-go" className="glass-button min-h-11 shrink-0 px-4 text-sm font-semibold">
@@ -227,7 +227,7 @@ export default function ReferenceBar({
                   onRecentSearch(term);
                   close();
                 }}
-                className="min-h-11 max-w-full truncate rounded-full border border-white/10 bg-white/[0.04] px-3 text-xs text-slate-200 hover:bg-white/10"
+                className="min-h-11 max-w-full [overflow-wrap:anywhere] rounded-full border border-white/10 bg-white/[0.04] px-3 text-xs text-slate-200 hover:bg-white/10"
               >
                 {term}
               </button>
@@ -317,7 +317,7 @@ export default function ReferenceBar({
                           b.osis === position.book ? 'font-semibold text-amber-200' : 'text-slate-200'
                         }`}
                       >
-                        <span className="truncate">{b.name}</span>
+                        <span className="[overflow-wrap:anywhere]">{b.name}</span>
                         {b.chapters > 1 && <ChevronDown size={15} className={`shrink-0 text-slate-500 transition ${expanded ? 'rotate-180' : ''}`} aria-hidden />}
                       </button>
                       {expanded && (
@@ -373,12 +373,12 @@ export default function ReferenceBar({
         </select>
       </label>
       {selectedVersion && !selectedVersion.installed && (
-        <p data-testid="bible-version-unavailable" className="text-[11px] leading-snug text-amber-300/90">
+        <p data-testid="bible-version-unavailable" className="text-xs leading-snug text-amber-300/90">
           {selectedVersion.note}
         </p>
       )}
       {selectedVersion?.installed && selectedVersion.license_class === 'licensed' && (
-        <p data-testid="bible-version-licensed" className="text-[11px] leading-snug text-slate-400">
+        <p data-testid="bible-version-licensed" className="text-xs leading-snug text-slate-400">
           {selectedVersion.note || 'Licensed text. Do not redistribute.'}
         </p>
       )}
@@ -407,7 +407,7 @@ export default function ReferenceBar({
         )}
       </div>
       {favorite && isFavorite && (
-        <p data-testid="bible-favorite-note" className="text-[11px] leading-snug text-slate-400">
+        <p data-testid="bible-favorite-note" className="text-xs leading-snug text-slate-400">
           {favorite.name} is your favourite.
         </p>
       )}
@@ -429,7 +429,7 @@ export default function ReferenceBar({
             ))}
           </select>
           {selectedEditionEntry?.license_class === 'licensed' && (
-            <p data-testid="bible-edition-licensed" className="text-[11px] leading-snug text-slate-400">
+            <p data-testid="bible-edition-licensed" className="text-xs leading-snug text-slate-400">
               {selectedEditionEntry.note || 'Licensed notes. Do not redistribute.'}
             </p>
           )}
@@ -457,7 +457,7 @@ export default function ReferenceBar({
         <Columns2 size={14} />
         {comparing ? 'Comparing: turn off' : 'Compare with another translation'}
       </button>
-      {!comparableVersions.length && <p className="text-[11px] text-slate-500">Only one translation is installed.</p>}
+      {!comparableVersions.length && <p className="text-xs text-slate-500">Only one translation is installed.</p>}
       {comparing && (
         <>
           <label className="flex flex-col gap-1">
@@ -694,7 +694,7 @@ export default function ReferenceBar({
           data-testid="bible-browse-open"
           className={`${PILL} min-w-0 flex-initial !shrink !px-3 sm:!px-3.5`}
         >
-          <span className="truncate font-medium">{passageLabel}</span>
+          <span className="font-medium [overflow-wrap:anywhere]">{passageLabel}</span>
           <ChevronDown size={15} className="shrink-0 text-slate-400" aria-hidden />
         </button>
         <button
@@ -706,7 +706,7 @@ export default function ReferenceBar({
           className={`${PILL} max-w-[7.5rem] !px-2.5 opacity-80 hover:opacity-100 sm:!px-3.5`}
         >
           {isFavorite && <Star size={12} className="shrink-0 fill-amber-300 text-amber-300" aria-hidden />}
-          <span className="truncate tabular-nums text-slate-300">{versionLabel}</span>
+          <span className="tabular-nums text-slate-300 [overflow-wrap:anywhere]">{versionLabel}</span>
           <ChevronDown size={15} className="hidden shrink-0 text-slate-500 sm:block" aria-hidden />
         </button>
         <div className="ml-auto flex shrink-0 items-center">

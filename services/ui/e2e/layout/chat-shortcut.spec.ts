@@ -115,20 +115,6 @@ function done(run: Run) {
   expect(run.mocks.unmocked, `unmocked: ${run.mocks.unmocked.join(', ')}`).toEqual([]);
 }
 
-/**
- * The CI job that checks layout against the production build (UI_SERVE=preview). src/plugins/chatShortcut.ts
- * reads the stand-in only in a dev build, so there a stand-in a page script plants must change nothing: the
- * sheet offers no shortcut and the plugin is never called. The dev-server jobs run the app flow itself.
- */
-const PRODUCTION_BUILD = process.env.UI_SERVE === 'preview';
-
-async function standInIgnored(page: Page, sheet: Locator, run: Run): Promise<void> {
-  await expect(sheet.getByTestId('chat-delete')).toBeVisible();
-  await expect(sheet.getByTestId('chat-home-shortcut')).toHaveCount(0);
-  await expect(sheet.getByTestId('chat-beloved-shortcut')).toHaveCount(0);
-  expect(await page.evaluate(() => [window.__pinned, window.__offered, window.__disabled])).toEqual([[], [], []]);
-  done(run);
-}
 
 test.describe('chat home-screen shortcuts on every form factor', () => {
   test.describe.configure({ timeout: 90_000 });
@@ -146,7 +132,6 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
     await nativeStandIn(page);
     const run = await open(page);
     const sheet = await details(page, /Jordan/);
-    if (PRODUCTION_BUILD) return standInIgnored(page, sheet, run);
     const add = sheet.getByTestId('chat-home-shortcut');
     await expect(add).toBeVisible();
     await expect(add).toContainText('Add to home screen');
@@ -243,13 +228,6 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
       ] } });
       return route.fulfill({ json: {} });
     });
-    if (PRODUCTION_BUILD) {
-      await page.goto('/beloved');
-      await expect(page.getByTestId('private-lock')).toBeVisible();
-      expect(await page.evaluate(() => [window.__pinned, window.__offered, window.__disabled])).toEqual([[], [], []]);
-      done(run);
-      return;
-    }
     // Beloved is its own standalone page: open it, unlock, then the page offers
     // the Beloved shortcut once for the launcher's widget list.
     await page.goto('/beloved');
@@ -279,8 +257,8 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
     await page.goto('/family?chat=room-gone');
     await expect(page.getByText('This chat is no longer available')).toBeVisible();
     await expect(page.getByRole('list', { name: 'Conversations' })).toBeVisible();
-    // The app takes the gone chat's shortcut off the home screen; a production build never calls the stand-in.
-    await expect.poll(() => page.evaluate(() => window.__disabled)).toEqual(PRODUCTION_BUILD ? [] : [
+    // The app takes the gone chat's shortcut off the home screen.
+    await expect.poll(() => page.evaluate(() => window.__disabled)).toEqual([
       { id: 'chat:room-gone', message: 'This chat is no longer available' },
     ]);
     done(run);

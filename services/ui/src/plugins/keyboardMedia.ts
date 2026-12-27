@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import toast from 'react-hot-toast';
+import { TEST_HOOKS } from '../lib/testHooks';
 
 /**
  * GIFs, stickers and pictures from the phone's keyboard (Gboard's Tenor GIFs,
@@ -34,7 +35,7 @@ export const KEYBOARD_MEDIA_TYPES = new Set(['image/gif', 'image/webp', 'image/p
 
 declare global {
   interface Window {
-    /** Hermetic browser tests only (the dev server): what the Android plugin's "media" event does. */
+    /** Hermetic browser tests only (see lib/testHooks.ts): what the Android plugin's "media" event does. */
     __jarvisKeyboardMedia?: (event: KeyboardMediaEvent) => boolean;
   }
 }
@@ -88,7 +89,7 @@ let started: Promise<PluginListenerHandle | null> | null = null;
 
 /** Listen for the keyboard's pictures, once, for the life of the app (Android app only). */
 export function startKeyboardMedia(plugin: KeyboardMediaPluginInterface | null = null): Promise<PluginListenerHandle | null> {
-  if (import.meta.env.DEV && typeof window !== 'undefined') window.__jarvisKeyboardMedia = (event) => handleKeyboardMedia(event);
+  if (TEST_HOOKS && typeof window !== 'undefined') window.__jarvisKeyboardMedia = (event) => handleKeyboardMedia(event);
   const source = plugin ?? (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? registered : null);
   if (!source) return Promise.resolve(null);
   if (!started) {

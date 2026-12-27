@@ -184,9 +184,9 @@ export default function BibleMemorize({ page }: { page?: string }) {
           ref={addInputRef}
           value={ref}
           onChange={(e) => setRef(e.target.value)}
-          placeholder="Add a verse, e.g. Psalm 119:11"
+          placeholder="Add a verse"
           aria-label="Verse to memorise"
-          className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-black/40 px-3 text-sm text-white placeholder-slate-500 outline-none focus:border-fuchsia-400"
+          className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-black/40 px-3 text-base text-white placeholder-slate-500 outline-none focus:border-fuchsia-400"
         />
         <button
           type="submit"
@@ -212,7 +212,7 @@ export default function BibleMemorize({ page }: { page?: string }) {
                 <li key={v.id} className="flex items-center gap-3 py-2">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm text-slate-100">{v.ref}</p>
-                    <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
+                    <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
                       <LevelDots level={v.level} />
                       <span>{v.mastered ? 'Mastered' : STAGE_LABEL[v.stage]}</span>
                       <span>| {days <= 0 ? <span className="text-fuchsia-300">due now</span> : `next in ${days} day${days === 1 ? '' : 's'}`}</span>
