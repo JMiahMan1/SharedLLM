@@ -350,6 +350,28 @@ const MOCK_BLUEPRINTS = {
   ],
 };
 
+const MOCK_REMAP = {
+  remap: {
+    'input_boolean.test': { new_id: 'input_boolean.new', old_entity_id: 'input_boolean.test', old_name: 'test helper' },
+  },
+  report: [{ old_id: 'input_boolean.test', new_id: 'input_boolean.new', changed: 'true' }],
+};
+
+const MOCK_TRACES = {
+  traces: [
+    {
+      run_id: 'r_test_001',
+      kind: 'automation',
+      id: 'a_auto_test_001',
+      started: new Date(Date.now() - 300000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      result: 'finished',
+      trigger: { description: 'Started by hand' },
+      conditions: { passed: true, detail: '' },
+      steps: [{ index: 0, at: new Date().toISOString(), kind: 'turn_on', summary: 'Turn on light' }],
+    },
+  ],
+};
+
 async function mockAutomations(page: Page): Promise<void> {
   await page.route('**/api/homehub/automations', async (route) => {
     const url = new URL(route.request().url());
@@ -390,6 +412,12 @@ async function mockAutomations(page: Page): Promise<void> {
         can_edit: true,
       },
     });
+  });
+  await page.route('**/api/homehub/remap', async (route) => {
+    await route.fulfill({ json: MOCK_REMAP });
+  });
+  await page.route(`**/api/homehub/automations/${MOCK_AUTOMATIONS_ITEMS.items[0].id}/traces`, async (route) => {
+    await route.fulfill({ json: MOCK_TRACES });
   });
 }
 
@@ -441,6 +469,70 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   });
   await expect(blueprintItem).toBeVisible();
   found.push(...await look(page, 'automations-blueprints', zoom, info));
+
+  // Helpers panel
+  await mockHome(page, 'admin');
+  await mockAutomations(page);
+  await mockHealth(page);
+  await page.goto('/automations');
+  await page.waitForLoadState('networkidle');
+  const helpersButton = page.getByRole('button', { name: /Helpers/i });
+  await expect(helpersButton).toBeVisible();
+  await helpersButton.click();
+  const helpersPanel = page.getByTestId('helpers-panel');
+  await expect(helpersPanel).toBeVisible();
+  found.push(...await look(page, 'helpers-panel', zoom, info));
+
+  // Repairs panel
+  await mockHome(page, 'admin');
+  await mockAutomations(page);
+  await mockHealth(page);
+  await page.goto('/automations');
+  await page.waitForLoadState('networkidle');
+  const repairsButton = page.getByRole('button', { name: /Repairs/i });
+  await expect(repairsButton).toBeVisible();
+  await repairsButton.click();
+  const repairsPanel = page.getByTestId('repairs');
+  await expect(repairsPanel).toBeVisible();
+  found.push(...await look(page, 'repairs-panel', zoom, info));
+
+  // Step card expansion
+  await mockHome(page, 'admin');
+  await mockAutomations(page);
+  await mockHealth(page);
+  await page.goto('/automations');
+  await page.waitForLoadState('networkidle');
+  const itemRowStep = page.getByTestId('automation-row').first();
+  await expect(itemRowStep).toBeVisible();
+  const openButtonStep = itemRowStep.getByRole('button', { name: new RegExp(`Open Automation ${LONG_NAME}`, 'i') });
+  await expect(openButtonStep).toBeVisible();
+  await openButtonStep.click();
+  const editorSectionStep = page.getByTestId('automation-editor');
+  await expect(editorSectionStep).toBeVisible();
+  found.push(...await look(page, 'automations-editor', zoom, info));
+  // Click on the first step to expand its card
+  const firstStepBtn = editorSectionStep.getByRole('button').first();
+  await expect(firstStepBtn).toBeVisible();
+  await firstStepBtn.click();
+  // Measure the step card title and its text
+  const stepTitle = editorSectionStep.getByText(/When|Only if|Do/);
+  await expect(stepTitle).toBeVisible();
+  found.push(...await look(page, 'step-card', zoom, info));
+
+  // Runs/TraceViewer
+  await mockHome(page, 'admin');
+  await mockAutomations(page);
+  await mockHealth(page);
+  await page.goto('/automations');
+  await page.waitForLoadState('networkidle');
+  const itemRow2 = page.getByTestId('automation-row').first();
+  await expect(itemRow2).toBeVisible();
+  const tracesButton = itemRow2.getByRole('button', { name: /Runs/i });
+  await expect(tracesButton).toBeVisible();
+  await tracesButton.click();
+  const traceViewer = page.getByTestId('trace-viewer');
+  await expect(traceViewer).toBeVisible();
+  found.push(...await look(page, 'trace-viewer', zoom, info));
 
   return { errors, found };
 }
