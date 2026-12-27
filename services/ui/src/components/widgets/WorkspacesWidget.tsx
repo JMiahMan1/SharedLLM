@@ -59,8 +59,8 @@ const WorkspacesWidget = ({ settingsButton }: IActiveMediaWidgetProps) => {
             >
               <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${ws.available ? 'bg-emerald-400' : 'bg-red-400'}`} />
               <div className="min-w-0 flex-1">
-                <p className="font-semibold text-sm text-white truncate">{ws.display_name || ws.id}</p>
-                <p className="mt-1 font-mono text-[9px] text-slate-600 break-all bg-black/20 px-2 py-1 rounded-md">
+                <p className="font-semibold text-sm text-white [overflow-wrap:anywhere]">{ws.display_name || ws.id}</p>
+                <p className="mt-1 font-mono text-xs text-slate-600 break-all bg-black/20 px-2 py-1 rounded-md">
                   {ws.resolved_path || 'Path resolution failed'}
                 </p>
               </div>

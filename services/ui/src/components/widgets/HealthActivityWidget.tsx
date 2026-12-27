@@ -226,7 +226,7 @@ const HealthActivityWidget = ({ settingsButton, userSettings }: IWidgetProps) =>
               <div
                 data-testid="health-sync-status"
                 data-freshness={sync.freshness}
-                className="text-[10px] leading-tight mt-0.5"
+                className="text-xs leading-tight mt-0.5"
                 style={{ color: sync.stale ? staleColor : cssVars['--ht-text-muted'] }}
               >
                 {syncHint ?? `Updated ${sync.label}`}
@@ -298,7 +298,7 @@ const HealthActivityWidget = ({ settingsButton, userSettings }: IWidgetProps) =>
                 >
                   {tile.value == null ? 'No data' : tile.value}
                 </div>
-                <div className="text-[10px]" style={{ color: cssVars['--ht-text-muted'] }}>
+                <div className="text-xs text-center" style={{ color: cssVars['--ht-text-muted'] }}>
                   {tile.label}
                 </div>
                 <div
@@ -320,7 +320,7 @@ const HealthActivityWidget = ({ settingsButton, userSettings }: IWidgetProps) =>
         </div>
 
         <div
-          className="text-[11px] text-center leading-tight"
+          className="text-xs text-center leading-tight"
           style={{ color: cssVars['--ht-text-muted'] }}
         >
           {insight ? (

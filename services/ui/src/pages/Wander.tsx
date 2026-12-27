@@ -1323,7 +1323,7 @@ const Wander = () => {
           className="shrink-0"
         />
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
             <span className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-semibold text-slate-100">{member.name}</span>
             {member.name.toLowerCase() === currentUsername && (
               <span className="shrink-0 rounded bg-purple-500/20 px-1 text-xs font-bold uppercase text-purple-300">
