@@ -98,8 +98,17 @@ export default function PhotoBackupPanel() {
     // failing with "viewport ratio 0". `behavior: 'instant'` defeats the CSS
     // scroll-smooth so the panel is in place before the first assertion; the
     // effect runs after paint so layout is settled and the scroll target is
-    // accurate.
+    // accurate. Move <main>'s scrollTop directly as well, in case
+    // scrollIntoView's nearest-scrollable-ancestor walk picks a different
+    // container than the visible scroll region.
     el.scrollIntoView({ block: 'start', behavior: 'instant' });
+    const main = document.querySelector('main');
+    if (main) {
+      const { top: etop } = el.getBoundingClientRect();
+      const { top: mtop } = main.getBoundingClientRect();
+      (main as HTMLElement).scrollTop =
+        (main as HTMLElement).scrollTop + (etop - mtop);
+    }
   }, [shown, hash]);
 
   if (!available || !state) return null;
