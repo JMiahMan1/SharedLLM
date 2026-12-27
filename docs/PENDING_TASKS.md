@@ -59,8 +59,10 @@ provider defaults).
   and summing up. The complete list and order is in the plan under "A full mail
   client, like K-9 Mail". Android first. Owner: mail + gateway + ui.
 - MailCow overview for admins, third piece (requested 2026-12-23; the numbers
-  card and logs with filter are done, see FEATURE_MAP.md): history charts;
-  never the content of a mail.
+  card and logs with filter are done, see FEATURE_MAP.md): history charts —
+  DONE: hourly number-only snapshots kept 90 days in telemetry, admin-only
+  day/week/90-day route thinned to 200 points, charts on the overview with
+  Day/Week/90-day picker, "no history yet" and "not connected" states.
   Owner: mail + gateway + identity + ui + telemetry.
 - MailCow as one household integration, like the Audiobookshelf admin key
   (requested 2026-12-23; follows the mail setup work above):
