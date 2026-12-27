@@ -67,7 +67,7 @@ export function StepList({ group, steps, onChange, catalog, disabled = false, la
 
   return (
     <div className={`space-y-2 ${depth ? 'border-l border-white/10 pl-3' : ''}`}>
-      {label && <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</p>}
+      {label && <p className="text-xs font-black uppercase tracking-widest text-slate-400">{label}</p>}
       {steps.length === 0 && <p className="text-xs text-slate-500">None yet.</p>}
       {steps.map((step, i) => (
         <StepCard
@@ -130,7 +130,7 @@ function StepCard({ group, step, catalog, disabled, depth, onChange, onRemove, o
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
         >
-          <span className="text-[10px] uppercase tracking-wider text-slate-500">{spec?.label || (type === RAW ? 'Custom step' : type)}</span>
+          <span className="text-xs uppercase tracking-wider text-slate-500">{spec?.label || (type === RAW ? 'Custom step' : type)}</span>
           <span className="w-full truncate text-sm text-white">{title}</span>
         </button>
         {!disabled && (

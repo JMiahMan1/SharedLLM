@@ -71,7 +71,7 @@ export function TraceDetail({ trace, onBack }: { trace: Trace; onBack: () => voi
         {trace.error && <p className="mt-1 text-red-300" role="alert">{trace.error}</p>}
       </div>
       <section>
-        <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-400">Trigger</h4>
+        <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">Trigger</h4>
         <p className="text-sm text-slate-200">{trigger.description || 'Started by hand'}</p>
         {extra.length > 0 && (
           <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
@@ -85,7 +85,7 @@ export function TraceDetail({ trace, onBack }: { trace: Trace; onBack: () => voi
         )}
       </section>
       <section>
-        <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-400">Conditions</h4>
+        <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">Conditions</h4>
         <p className="text-sm text-slate-200">
           {trace.conditions?.passed === null || trace.conditions?.passed === undefined ? 'None checked'
             : trace.conditions.passed ? 'Passed' : 'Not met'}
@@ -93,13 +93,13 @@ export function TraceDetail({ trace, onBack }: { trace: Trace; onBack: () => voi
         </p>
       </section>
       <section>
-        <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-400">Steps</h4>
+        <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">Steps</h4>
         {trace.steps.length === 0 ? <p className="text-sm text-slate-500">No steps ran.</p> : (
           <ol className="space-y-1">
             {trace.steps.map((s) => (
               <li key={`${s.index}-${s.at}`} className="rounded-lg border border-white/5 px-3 py-2" style={{ marginLeft: `${Math.min(s.depth, 4) * 12}px` }}>
                 <p className="text-sm text-white">{s.alias || s.summary}</p>
-                <p className="text-[11px] text-slate-500">{s.kind} | {clock(s.at)}</p>
+                <p className="text-xs text-slate-500">{s.kind} | {clock(s.at)}</p>
                 {s.error && <p className="text-xs text-red-300">{s.error}</p>}
               </li>
             ))}

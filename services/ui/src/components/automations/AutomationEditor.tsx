@@ -262,7 +262,7 @@ function SceneEntities({ config, catalog, disabled, onChange }: {
   const setEntities = (next: Record<string, unknown>) => onChange({ ...config, entities: next });
   return (
     <div className="space-y-3">
-      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Sets</p>
+      <p className="text-xs font-black uppercase tracking-widest text-slate-400">Sets</p>
       {ids.map((entityId) => (
         <div key={entityId} className="space-y-2 rounded-xl border border-white/10 p-3">
           <div className="flex items-center justify-between gap-2">

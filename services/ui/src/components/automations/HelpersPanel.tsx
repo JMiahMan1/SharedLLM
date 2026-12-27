@@ -119,7 +119,7 @@ function HelperItem({ row, onEdit, onChanged }: { row: HelperRow; onEdit: () => 
         <Icon size={18} className="mt-0.5 shrink-0 text-sky-300" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-white">{row.name}</p>
-          <p className="truncate text-[11px] text-slate-500">{row.entity_id}</p>
+          <p className="truncate text-xs text-slate-500">{row.entity_id}</p>
           <p className="text-xs text-slate-300" data-testid="helper-value">{describeValue(row)}</p>
         </div>
         <button type="button" className="min-h-11 min-w-11 text-slate-300" aria-label={`Edit ${row.name}`} onClick={onEdit}>
