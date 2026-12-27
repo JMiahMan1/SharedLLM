@@ -36,6 +36,19 @@ const HISTORY = {
 
 const EMPTY_HISTORY = { status: 'SUCCESS', period: '90day', points: [] };
 
+// Period-specific history for the Day-switch test: day returns 2 points with a
+// distinctive mailboxes_used value (111 GiB) that 90-day does not have, so the
+// test proves the click triggered a real fetch with period=day.
+const DAY_HISTORY = {
+  status: 'SUCCESS',
+  period: 'day',
+  points: [
+    { at: '2026-05-06T08:00:00Z', mailboxes_used: 111_000_000_000, mailboxes_total: 100, mailboxes_active: 40, queue_waiting: 1, quarantine_held: 0, disk_used_percent: 20, disk_used: 100_000_000_000, disk_total: 500_000_000_000 },
+    { at: '2026-05-06T09:00:00Z', mailboxes_used: 112_000_000_000, mailboxes_total: 100, mailboxes_active: 45, queue_waiting: 2, quarantine_held: 1, disk_used_percent: 25, disk_used: 120_000_000_000, disk_total: 500_000_000_000 },
+  ],
+};
+const historyByPeriod = (period: string) => (period === 'day' ? DAY_HISTORY : HISTORY);
+
 const LOG_LINES = {
   postfix: [
     { time: '2026-12-23T10:11:12Z', level: 'info', text: 'postfix/smtpd: connect from unknown[203.0.113.9]' },
@@ -71,7 +84,11 @@ async function mock(page: Page, overview: unknown, history: unknown = HISTORY, l
       if ((logs as Record<string, unknown>)._configured === false) return route.fulfill({ json: { configured: false, kind, lines: [] } });
       return route.fulfill({ json: { configured: true, kind, ok: true, lines } });
     }
-    if (p === '/api/mail/mailcow/history') return route.fulfill({ json: history });
+    if (p === '/api/mail/mailcow/history') {
+      const period = new URL(req.url()).searchParams.get('period') || '90day';
+      const resolved = typeof history === 'function' ? (history as (p: string) => unknown)(period) : history;
+      return route.fulfill({ json: resolved });
+    }
     if (req.method() !== 'GET') return route.fulfill({ json: { status: 'SUCCESS' } });
     if (/\/api\/(health|info)\b/.test(p)) return route.fulfill({ json: { status: 'ok', version: 'e2e', git_sha: 'e2e' } });
     if (/\/api\/(config|calendar\/settings)\b/.test(p)) return route.fulfill({ json: { status: 'SUCCESS', settings: {}, config: {} } });
@@ -239,7 +256,7 @@ test('history charts show with Day/Week/90-day picker', async ({ page }, info) =
 });
 
 test('switching to Day shows hourly times', async ({ page }, info) => {
-  await mock(page, OVERVIEW, HISTORY);
+  await mock(page, OVERVIEW, historyByPeriod);
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/admin/integrations');
   const card = page.getByTestId('mailcow-overview-card');
@@ -247,12 +264,21 @@ test('switching to Day shows hourly times', async ({ page }, info) => {
   const chart = card.getByTestId('mailcow-history-mailboxes-used');
   await expect(chart).toBeVisible();
   const before = (await chart.locator('figcaption').innerText()).trim();
+  // 90-day view shows the 90-day data (46.6 GiB from the first point).
+  await expect(card).toContainText('46.6 GiB');
   await card.getByTestId('period-day').click();
   await expect(card.getByTestId('period-day')).toHaveAttribute('aria-checked', 'true');
   await expect(card.getByTestId('period-90day')).toHaveAttribute('aria-checked', 'false');
   await expect(chart).toBeVisible();
   await expect.poll(async () => (await chart.locator('figcaption').innerText()).trim()).not.toBe(before);
   await expect.poll(async () => (await chart.locator('figcaption').innerText())).toContain(':');
+  // Day view fetched period=day and shows the Day-only value (103 GiB), not the 90-day value.
+  await expect(card).toContainText('103 GiB');
+  await expect(card).not.toContainText('46.6 GiB');
+  // Switch back to 90-day: the 90-day value returns and the Day-only value is gone.
+  await card.getByTestId('period-90day').click();
+  await expect(card).toContainText('46.6 GiB');
+  await expect(card).not.toContainText('103 GiB');
   await enlargeText(page, 1.3);
   await look(page, info, 'mailcow-overview-card', '10-history-day');
 });

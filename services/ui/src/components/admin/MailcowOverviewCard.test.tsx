@@ -131,14 +131,12 @@ describe('MailcowOverviewCard', () => {
       http.get('/api/mail/mailcow/history', () => HttpResponse.json(okHistory)),
     );
     renderWithProviders(<MailcowOverviewCard />);
-    // Mailboxes used chart shows formatted size
-    expect(await screen.findByText('Mailboxes used')).toBeInTheDocument();
-    // Queue waiting chart
-    expect(await screen.findByText('Queue waiting')).toBeInTheDocument();
-    // Quarantine held chart
-    expect(await screen.findByText('Quarantine held')).toBeInTheDocument();
-    // Disk usage % chart
-    expect(await screen.findByText('Disk usage %')).toBeInTheDocument();
+    // Each chart is identified by its testid (the label text also appears in the
+    // HealthRangeChart figcaption, so text queries would match multiple elements).
+    expect(await screen.findByTestId('mailcow-history-mailboxes-used')).toBeInTheDocument();
+    expect(screen.getByTestId('mailcow-history-queue-waiting')).toBeInTheDocument();
+    expect(screen.getByTestId('mailcow-history-quarantine-held')).toBeInTheDocument();
+    expect(screen.getByTestId('mailcow-history-disk-usage-%')).toBeInTheDocument();
     // Period selector present
     expect(screen.getByTestId('period-day')).toBeInTheDocument();
     expect(screen.getByTestId('period-week')).toBeInTheDocument();
@@ -164,7 +162,7 @@ describe('MailcowOverviewCard', () => {
       http.get('/api/mail/mailcow/history', () => HttpResponse.json(okHistory)),
     );
     renderWithProviders(<MailcowOverviewCard />);
-    await screen.findByText('Mailboxes used');
+    await screen.findByTestId('mailcow-history-mailboxes-used');
     await userEvent.click(screen.getByTestId('period-day'));
     expect(screen.getByTestId('period-day')).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('period-90day')).toHaveAttribute('aria-checked', 'false');
