@@ -914,6 +914,7 @@ def test_webos_find_host_asks_nothing_when_hub_is_unreachable(monkeypatch, tmp_p
 
 def test_hub_entry_address_never_sends_secret_to_foreign_ha_url(monkeypatch):
     import aiohttp
+
     import services.common.hub_login as hub_login_module
 
     calls = []
