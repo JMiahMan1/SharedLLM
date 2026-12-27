@@ -14,7 +14,7 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import WritingVoice from '../../writing/WritingVoice';
+import WritingVoice from '../writing/WritingVoice';
 import {
   NOTE_HIGHLIGHT_COLORS,
   NOTE_TEXT_COLORS,
