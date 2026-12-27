@@ -111,6 +111,19 @@ async function look(page: Page, scope: string, where: string, zoom: number, info
     ...(await page.evaluate(findCutText, scope)),
     ...(await page.evaluate(findCollisions, scope)),
   ];
+  if (found.length) {
+    const diag = await page.evaluate(() => {
+      const out: string[] = [];
+      document.querySelectorAll('main *').forEach((el) => {
+        const fs = parseFloat(getComputedStyle(el).fontSize);
+        if (fs < 12 && el.children.length === 0 && el.textContent?.trim()) {
+          out.push(`${Math.round(fs)}px <${el.tagName.toLowerCase()} class="${(el.getAttribute('class') || '').slice(0, 100)}"> "${el.textContent.trim().slice(0, 30)}"`);
+        }
+      });
+      return out.slice(0, 25);
+    });
+    console.log('TINY-ELEMENTS:\n' + diag.join('\n'));
+  }
   await expectNoHorizontalOverflow(page);
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: size.width, height: 3600 });
