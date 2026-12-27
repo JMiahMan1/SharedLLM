@@ -1041,9 +1041,11 @@ async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -
                         _remember_if_safe(ip, hub_id)
                     # If the hub id mismatches, refuse the stored key.
                     return ip, key
-                # Non-hub candidate (remembered/ha/router): no hub id to compare;
-                # trust only when we have no conflicting stored id evidence.
-                return ip, stored_key
+                # Non-hub candidate (remembered/ha/router): gate through id check.
+                res_id = stored_id if ip == remembered else ""
+                key = _trusted_key(res_id)
+                _remember_if_safe(ip, res_id)
+                return ip, key
     # No candidate answered. Ask the hub to SSDP-scan now (every network it reaches)
     # and match the TV by its stable id only (never by name).
     rescanned = await _hub_rescan_entry_address(eid)
