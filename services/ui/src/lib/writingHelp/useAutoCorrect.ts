@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { checkSpelling, myWords, setAutoCorrectOn, autoCorrectOn, type Mistake } from '.';
-import { rangeOf, readEditor, type EditorText, place } from './editorText';
+import { rangeOf, readEditor, place } from './editorText';
 
 const PAUSE_MS = 500;
 
@@ -8,7 +8,8 @@ const PAUSE_MS = 500;
  *  never get auto-correction: prose only. */
 const FORBIDDEN_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
 
-function forbidden(root: HTMLElement): boolean {
+function forbidden(root: HTMLElement | null): boolean {
+  if (!root) return true;
   if (FORBIDDEN_TAGS.includes(root.tagName)) return true;
   let el: HTMLElement | null = root;
   while (el) {
@@ -101,7 +102,7 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, active:
     const mistake = spelling.find((m) => {
       if (!m.instead || m.instead.length !== 1) return false;
       if (undone.current.has(m.word)) return false;
-      if (!closeEnough(m.word, m.instead[0])) return false;
+      if (!closeEnough(m.word, m.instead[0]!)) return false;
       const wordRange = rangeOf(before, { start: m.start, end: m.end });
       if (!wordRange || wordRange.toString() !== m.word) return false;
       // Not the cursor's word: word doesn't touch the cursor position.
@@ -109,7 +110,8 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, active:
       return true;
     });
     if (!mistake) return;
-    const correction = mistake.instead[0];
+    const correction = mistake.instead?.[0];
+    if (!correction) return;
     if (undone.current.has(correction)) return;
     // Write as if typed: one undo brings the old word back.
     const wordRange = rangeOf(before, { start: mistake.start, end: mistake.end });
