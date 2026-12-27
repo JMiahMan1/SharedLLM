@@ -170,7 +170,7 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
                 </span>
               )}
               {source && (
-                <span className="text-xs sm:text-xs text-slate-500 uppercase tracking-wider shrink-0 border border-white/10 rounded px-1 py-0.5">
+                <span className="text-xs text-slate-500 uppercase tracking-wider shrink-0 border border-white/10 rounded px-1 py-0.5">
                   {SOURCE_LABELS[source] ?? source}
                 </span>
               )}
