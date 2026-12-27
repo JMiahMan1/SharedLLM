@@ -650,7 +650,7 @@ const MissionsPane = () => {
             onChange={(e) => setMissionSearch(e.target.value)}
             placeholder="Search missions or #id"
             aria-label="Search missions"
-            className="glass-input w-full min-h-11 text-base pl-9 sm:w-64"
+            className="glass-input w-full min-h-11 text-base pl-9 sm:w-64 sm:min-w-[22rem]"
           />
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter by status">
@@ -674,7 +674,7 @@ const MissionsPane = () => {
         Missions ({filteredMissions.length})
       </h4>
 
-      <div className="grid grid-cols-1 lg:grid lg:grid-cols-2 lg:gap-4">
+      <div className="grid grid-cols-1 pb-20 lg:pb-0 lg:grid lg:grid-cols-2 lg:gap-4">
         {isLoading ? (
           <p className="text-sm text-slate-500">Loading missions...</p>
         ) : missionsError ? (
