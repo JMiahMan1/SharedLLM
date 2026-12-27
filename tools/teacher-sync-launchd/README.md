@@ -1,9 +1,9 @@
 # teacher-sync-launchd
 
 The Mac side of the hands-off teacher pipeline (`docs/TEACHER_TRACES.md`, section 8):
-a launchd agent that, every 30 minutes and at login, syncs every opencode and
-Cline session touched since the last run to the Jarvis Trainer, flushes the
-upload queue, and reports a heartbeat.
+a launchd agent that, every 30 minutes and at login, syncs every opencode session
+touched since the last run to the Jarvis Trainer, flushes the upload queue, and
+reports a heartbeat.
 
 ```bash
 tools/teacher-sync-launchd/install.sh --gateway https://<jarvis> --key-file ~/.config/sharedllm/trainer-key
