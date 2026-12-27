@@ -19,7 +19,7 @@ from typing import Any
 import aiohttp
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from services.gateway.config import IDENTITY_SVC, INTERNAL_SECRET, MAIL_SVC
+from services.gateway.config import IDENTITY_SVC, INTERNAL_SECRET, MAIL_SVC, TELEMETRY_SVC
 from services.gateway.writing_help import improve_text
 
 log = logging.getLogger("gateway.mail_routes")
@@ -278,6 +278,48 @@ async def mailcow_overview(request: Request):
 async def mailcow_logs(request: Request, kind: str = "postfix", limit: int = 200):
     """MailCow log lines for admins; the mail service checks who may manage and redacts content."""
     return await _call("GET", f"/mailcow/logs?{urllib.parse.urlencode({'kind': kind, 'limit': limit})}", user=await _verified_user(request))
+
+
+@router.get("/mailcow/history")
+async def mailcow_history(request: Request, period: str = "day"):
+    """MailCow overview numbers history (admin only).
+
+    Proxies to the telemetry service, which enforces may_manage and returns
+    thinned day/week/90-day points. Numbers only: mailboxes, queue, quarantine,
+    disk. Never mail content, addresses or secrets.
+    """
+    user = await _verified_user(request)
+    from services.gateway.main import shared_http_client
+
+    headers = {"X-Internal-Secret": INTERNAL_SECRET, "X-User-Id": user}
+    try:
+        async with shared_http_client() as client, client.request(
+            "GET",
+            f"{TELEMETRY_SVC.rstrip('/')}/api/telemetry/mailcow/history",
+            params={"period": period},
+            headers=headers,
+            timeout=_TIMEOUT,
+        ) as resp:
+            status = resp.status
+            try:
+                body = await resp.json(content_type=None)
+            except Exception:
+                body = None
+    except Exception as err:
+        log.warning("telemetry unreachable for MailCow history (%s)", type(err).__name__)
+        raise HTTPException(status_code=503, detail=_UPSTREAM_DOWN) from None
+
+    if 200 <= status < 300:
+        return body if body is not None else {}
+
+    detail = _UPSTREAM_DOWN
+    if isinstance(body, dict):
+        detail = str(body.get("detail", detail))[:300]
+    return Response(
+        content=_json.dumps({"detail": detail}),
+        status_code=status if status >= 400 else 502,
+        media_type="application/json",
+    )
 
 
 @router.post("/mailcow/link")
