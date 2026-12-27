@@ -58,14 +58,15 @@ class FakeRedis:
     async def zrem(self, key, member):
         return 1 if self.zsets.get(key, {}).pop(member, None) is not None else 0
 
-    async def zrangebyscore(self, key, min_, max_, start=0, num=10):
+    async def zrangebyscore(self, key, min_, max_, start=0, num=None):
         lo = float("-inf") if min_ == "-inf" else float(min_)
         hi = float("inf") if max_ == "+inf" else float(max_)
         items = sorted(
             ((score, member) for member, score in self.zsets.get(key, {}).items() if lo <= score <= hi),
             key=lambda x: x[0],
         )
-        return [m for _, m in items[start:start + num]]
+        sliced = items[start:] if num is None else items[start : start + num]
+        return [m for _, m in sliced]
 
     async def zremrangebyscore(self, key, min_, max_):
         """Remove all members with score between min_ and max_ inclusive."""

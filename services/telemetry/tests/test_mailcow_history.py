@@ -78,10 +78,13 @@ def test_save_snapshot_stores_and_prunes(rc):
 def test_get_history_thins_to_200(rc):
     """More than 200 snapshots are thinned to at most 200 points."""
     now = time.time()
-    anyio.run(lambda: _seed(rc, 500, now - 400 * 86400))
+    # 500 hourly points inside the last 90-day window.
+    base = now - 500 * 3600
+    anyio.run(lambda: _seed(rc, 500, base))
 
     history = anyio.run(lambda: store.get_mailcow_history(rc, 90))
-    assert len(history) <= store.MAILCOW_MAX_POINTS
+    assert len(history) == store.MAILCOW_MAX_POINTS
+    assert history[-1]["at"] == base + 499 * 3600
 
 
 def test_get_history_returns_points_in_window(rc):
@@ -257,7 +260,10 @@ def test_route_403_when_not_admin(client, rc):
 
 
 def test_route_200_when_admin(client, rc):
-    """may_manage true means 200 with the history points."""
+    """may_manage true means 200 with the stored history points."""
+    now = time.time()
+    anyio.run(lambda: _seed(rc, 3, now - 2 * 3600))
+
     with patch.object(main, "_client", lambda: _make_fake_client(True)):
         resp = client.get(
             "/api/telemetry/mailcow/history?period=day",
@@ -267,4 +273,5 @@ def test_route_200_when_admin(client, rc):
     body = resp.json()
     assert body["status"] == "SUCCESS"
     assert body["period"] == "day"
-    assert "points" in body
+    assert len(body["points"]) == 3
+    assert any(p["mailboxes_used"] == 2 for p in body["points"])
