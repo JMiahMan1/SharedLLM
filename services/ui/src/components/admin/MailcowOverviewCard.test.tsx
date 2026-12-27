@@ -22,11 +22,24 @@ const okOverview = {
   },
 };
 
+const okHistory = {
+  status: 'SUCCESS',
+  period: '90day',
+  points: [
+    { at: 1766400000, mailboxes_used: 50, mailboxes_total: 100, mailboxes_active: 40, queue_waiting: 1, quarantine_held: 0, disk_used_percent: 20, disk_used: 1000, disk_total: 5000 },
+    { at: 1766436000, mailboxes_used: 60, mailboxes_total: 100, mailboxes_active: 45, queue_waiting: 2, quarantine_held: 1, disk_used_percent: 25, disk_used: 1200, disk_total: 5000 },
+    { at: 1766472000, mailboxes_used: 70, mailboxes_total: 100, mailboxes_active: 50, queue_waiting: 3, quarantine_held: 2, disk_used_percent: 30, disk_used: 1500, disk_total: 5000 },
+  ],
+};
+
+const emptyHistory = { status: 'SUCCESS', period: '90day', points: [] };
+
 describe('MailcowOverviewCard', () => {
   it('shows the numbers of every part when MailCow answers', async () => {
     server.use(
       http.get('/api/mail/mailcow/overview', () => HttpResponse.json(okOverview)),
       http.get('/api/mail/mailcow/logs', () => HttpResponse.json(okLogs)),
+      http.get('/api/mail/mailcow/history', () => HttpResponse.json(emptyHistory)),
     );
     renderWithProviders(<MailcowOverviewCard />);
     expect(await screen.findByText('3 (2 active)')).toBeInTheDocument();
@@ -55,6 +68,7 @@ describe('MailcowOverviewCard', () => {
         }),
       ),
       http.get('/api/mail/mailcow/logs', () => HttpResponse.json(okLogs)),
+      http.get('/api/mail/mailcow/history', () => HttpResponse.json(emptyHistory)),
     );
     renderWithProviders(<MailcowOverviewCard />);
     expect(await screen.findByText('Services unavailable')).toBeInTheDocument();
@@ -78,6 +92,7 @@ describe('MailcowOverviewCard', () => {
         return HttpResponse.json(okOverview);
       }),
       http.get('/api/mail/mailcow/logs', () => HttpResponse.json(okLogs)),
+      http.get('/api/mail/mailcow/history', () => HttpResponse.json(emptyHistory)),
     );
     renderWithProviders(<MailcowOverviewCard />);
     expect(await screen.findByText('Mail queue unavailable')).toBeInTheDocument();
@@ -91,9 +106,10 @@ describe('MailcowOverviewCard', () => {
     server.use(
       http.get('/api/mail/mailcow/overview', () => HttpResponse.json({ configured: false, parts: {} })),
       http.get('/api/mail/mailcow/logs', () => HttpResponse.json({ configured: false, kind: 'postfix', lines: [] })),
+      http.get('/api/mail/mailcow/history', () => HttpResponse.json(emptyHistory)),
     );
     renderWithProviders(<MailcowOverviewCard />);
-    expect(await screen.findByText('Connect MailCow first, then this shows its numbers.')).toBeInTheDocument();
+    expect(await screen.findByText('Connect MailCow first, then this shows its numbers and history.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
@@ -101,9 +117,56 @@ describe('MailcowOverviewCard', () => {
     server.use(
       http.get('/api/mail/mailcow/overview', () => HttpResponse.json({ detail: 'Only an admin or a parent can see the MailCow overview' }, { status: 403 })),
       http.get('/api/mail/mailcow/logs', () => HttpResponse.json({ configured: false, kind: 'postfix', lines: [] })),
+      http.get('/api/mail/mailcow/history', () => HttpResponse.json(emptyHistory)),
     );
     renderWithProviders(<MailcowOverviewCard />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Only an admin or a parent can see the MailCow overview');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('shows history charts when data exists', async () => {
+    server.use(
+      http.get('/api/mail/mailcow/overview', () => HttpResponse.json(okOverview)),
+      http.get('/api/mail/mailcow/logs', () => HttpResponse.json(okLogs)),
+      http.get('/api/mail/mailcow/history', () => HttpResponse.json(okHistory)),
+    );
+    renderWithProviders(<MailcowOverviewCard />);
+    // Mailboxes used chart shows formatted size
+    expect(await screen.findByText('Mailboxes used')).toBeInTheDocument();
+    // Queue waiting chart
+    expect(await screen.findByText('Queue waiting')).toBeInTheDocument();
+    // Quarantine held chart
+    expect(await screen.findByText('Quarantine held')).toBeInTheDocument();
+    // Disk usage % chart
+    expect(await screen.findByText('Disk usage %')).toBeInTheDocument();
+    // Period selector present
+    expect(screen.getByTestId('period-day')).toBeInTheDocument();
+    expect(screen.getByTestId('period-week')).toBeInTheDocument();
+    expect(screen.getByTestId('period-90day')).toBeInTheDocument();
+    // 90 days is selected by default
+    expect(screen.getByTestId('period-90day')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('shows "no history yet" when history is empty', async () => {
+    server.use(
+      http.get('/api/mail/mailcow/overview', () => HttpResponse.json(okOverview)),
+      http.get('/api/mail/mailcow/logs', () => HttpResponse.json(okLogs)),
+      http.get('/api/mail/mailcow/history', () => HttpResponse.json(emptyHistory)),
+    );
+    renderWithProviders(<MailcowOverviewCard />);
+    expect(await screen.findByText('No MailCow history yet. History is collected once an hour.')).toBeInTheDocument();
+  });
+
+  it('switches period when a different period button is clicked', async () => {
+    server.use(
+      http.get('/api/mail/mailcow/overview', () => HttpResponse.json(okOverview)),
+      http.get('/api/mail/mailcow/logs', () => HttpResponse.json(okLogs)),
+      http.get('/api/mail/mailcow/history', () => HttpResponse.json(okHistory)),
+    );
+    renderWithProviders(<MailcowOverviewCard />);
+    await screen.findByText('Mailboxes used');
+    await userEvent.click(screen.getByTestId('period-day'));
+    expect(screen.getByTestId('period-day')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('period-90day')).toHaveAttribute('aria-checked', 'false');
   });
 });

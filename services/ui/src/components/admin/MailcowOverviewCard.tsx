@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Activity, Loader2 } from 'lucide-react';
 import {
   getMailcowHistory,
@@ -11,7 +12,6 @@ import { HEADER_ACTION } from '../ui/PageHeader';
 import MailcowLogsSection from './MailcowLogsSection';
 
 const KEY = ['mail', 'mailcow-overview'];
-const HISTORY_KEY = ['mail', 'mailcow-history'];
 
 const bytes = (value: number | undefined): string => {
   if (value === undefined || Number.isNaN(value)) return '?';
@@ -35,6 +35,13 @@ const when = (unix: number | undefined): string => {
   const date = new Date(unix * 1000);
   if (Number.isNaN(date.getTime())) return 'never';
   return date.toLocaleString();
+};
+
+const shortDate = (unix: number | undefined): string => {
+  if (unix === undefined || Number.isNaN(unix) || unix <= 0) return '?';
+  const date = new Date(unix * 1000);
+  if (Number.isNaN(date.getTime())) return '?';
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 
 /** The heading row of the card: icon, title, and the Try again button when something went wrong. */
@@ -123,100 +130,216 @@ function Part({ name, part }: { name: string; part: MailcowOverviewPart | undefi
   );
 }
 
-/** One mini history bar chart for a single MailCow metric. */
+type Period = 'day' | 'week' | '90day';
+
+const PERIODS: Array<{ value: Period; label: string; days: number }> = [
+  { value: 'day', label: 'Day', days: 1 },
+  { value: 'week', label: 'Week', days: 7 },
+  { value: '90day', label: '90 days', days: 90 },
+];
+
+//: At most this many bars per chart on screen. Newest always included.
+const MAX_DISPLAY_POINTS = 48;
+
+/** Thin a series down to at most ``MAX_DISPLAY_POINTS`` for display.
+    The newest point is always kept. Intermediate points are averaged
+    per time bucket so the trend stays visible on small screens. */
+function thinForDisplay(points: MailcowHistoryPoint[], maxPoints: number): MailcowHistoryPoint[] {
+  if (points.length <= maxPoints) return points;
+  // Always keep the newest.
+  const newest = points[points.length - 1];
+  const older = points.slice(0, -1);
+  const bucketCount = maxPoints - 1;
+  const bucketSize = Math.max(1, Math.ceil(older.length / bucketCount));
+  const thinned: MailcowHistoryPoint[] = [];
+  for (let i = 0; i < older.length; i += bucketSize) {
+    const bucket = older.slice(i, i + bucketSize);
+    const avg = (key: keyof MailcowHistoryPoint) => {
+      const vals = bucket.map((p) => p[key]).filter((v): v is number => typeof v === 'number');
+      if (vals.length === 0) return undefined;
+      return vals.reduce((a, b) => a + b, 0) / vals.length;
+    };
+    thinned.push({
+      at: bucket[bucket.length - 1].at,
+      mailboxes_used: avg('mailboxes_used') ?? 0,
+      mailboxes_total: avg('mailboxes_total') ?? 0,
+      mailboxes_active: avg('mailboxes_active') ?? 0,
+      queue_waiting: avg('queue_waiting') ?? 0,
+      quarantine_held: avg('quarantine_held') ?? 0,
+      disk_used_percent: avg('disk_used_percent') ?? 0,
+      disk_used: avg('disk_used') ?? 0,
+      disk_total: avg('disk_total') ?? 0,
+    });
+  }
+  thinned.push(newest);
+  return thinned;
+}
+
+/** One mini history bar chart for a single MailCow metric.
+    Missing values (None) are drawn as gaps -- not as zero. */
 function HistoryChart({
   points,
   label,
   valueOf,
   format,
+  periodDays,
 }: {
   points: MailcowHistoryPoint[];
   label: string;
-  valueOf: (p: MailcowHistoryPoint) => number;
-  format: (v: number) => string;
+  valueOf: (p: MailcowHistoryPoint) => number | undefined | null;
+  format: (v: number | undefined | null) => string;
+  periodDays: number;
 }) {
-  if (points.length < 2) return null;
-  const max = Math.max(1, ...points.map(valueOf));
+  const display = thinForDisplay(points, MAX_DISPLAY_POINTS);
+  if (display.length < 2) return null;
+
+  const numeric = display.map((p) => valueOf(p)).filter((v): v is number => typeof v === 'number');
+  const max = numeric.length > 0 ? Math.max(1, ...numeric) : 1;
+  const min = numeric.length > 0 ? Math.min(...numeric) : 0;
+  const latest = valueOf(display[display.length - 1]);
+  const first = display[0];
+  const last = display[display.length - 1];
+
   return (
-    <figure className="mt-2" aria-label={`${label} history`} data-testid={`mailcow-history-${label.toLowerCase().replace(' ', '-')}`}>
+    <figure
+      className="mt-2 min-w-0"
+      aria-label={`${label} history over ${periodDays} day${periodDays === 1 ? '' : 's'}. Lowest ${format(min)}, highest ${format(max)}, latest ${format(latest)}.`}
+      data-testid={`mailcow-history-${label.toLowerCase().replace(' ', '-')}`}
+    >
       <h4 className="text-sm font-semibold text-white mb-1">{label}</h4>
       <div className="flex items-end gap-[2px] h-20 sm:h-24" role="group">
-        {points.map((p, i) => {
+        {display.map((p, i) => {
           const v = valueOf(p);
-          const pct = Math.max(2, Math.round((v / max) * 100));
+          const isGap = v === undefined || v === null;
+          const pct = isGap ? 0 : Math.max(2, Math.round((v / max) * 100));
           return (
             <div
               key={i}
               data-testid={`mailcow-bar-${label}-${i}`}
               className="flex-1 min-w-[3px] flex flex-col justify-end h-full"
-              title={format(v)}
+              title={isGap ? 'No data' : format(v)}
             >
-              <div
-                className="w-full rounded-sm bg-gradient-to-t from-sky-400/70 to-sky-300"
-                style={{ height: `${pct}%` }}
-              />
+              {isGap ? (
+                <div className="w-full bg-white/5 h-[2px] rounded-sm" />
+              ) : (
+                <div
+                  className="w-full rounded-sm bg-gradient-to-t from-sky-400/70 to-sky-300"
+                  style={{ height: `${pct}%` }}
+                />
+              )}
             </div>
           );
         })}
       </div>
-      <figcaption className="flex items-center justify-between mt-1 text-xs text-slate-400">
-        <span>{format(points[0] && valueOf(points[0]))}</span>
-        <span>{format(points[points.length - 1] && valueOf(points[points.length - 1]))}</span>
+      <figcaption className="flex items-center justify-between mt-1 text-xs text-slate-400 min-w-0">
+        <span className="truncate">{shortDate(first.at)}</span>
+        <span className="truncate">{shortDate(last.at)}</span>
       </figcaption>
     </figure>
   );
 }
 
 /** The history section: shows a chart per metric, or "no history yet" when empty. */
-function HistorySection({ points }: { points: MailcowHistoryPoint[] }) {
+function HistorySection({
+  points,
+  periodDays,
+}: {
+  points: MailcowHistoryPoint[];
+  periodDays: number;
+}) {
   if (points.length === 0) {
     return (
-      <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 text-sm">
+      <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 text-sm min-w-0">
         <p className="text-slate-300">No MailCow history yet. History is collected once an hour.</p>
       </div>
     );
   }
   return (
-    <section className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3" aria-label="MailCow history charts">
+    <section className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 min-w-0" aria-label="MailCow history charts">
       <h3 className="text-sm font-semibold text-white mb-2">History</h3>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 min-w-0">
         <HistoryChart
           points={points}
           label="Mailboxes used"
           valueOf={(p) => p.mailboxes_used}
-          format={(v) => String(v)}
+          format={(v) => (v === undefined || v === null ? '?' : size(v))}
+          periodDays={periodDays}
         />
         <HistoryChart
           points={points}
           label="Queue waiting"
           valueOf={(p) => p.queue_waiting}
-          format={(v) => String(v)}
+          format={(v) => (v === undefined || v === null ? '?' : String(v))}
+          periodDays={periodDays}
         />
         <HistoryChart
           points={points}
           label="Quarantine held"
           valueOf={(p) => p.quarantine_held}
-          format={(v) => String(v)}
+          format={(v) => (v === undefined || v === null ? '?' : String(v))}
+          periodDays={periodDays}
         />
         <HistoryChart
           points={points}
           label="Disk usage %"
           valueOf={(p) => p.disk_used_percent}
-          format={(v) => `${v}%`}
+          format={(v) => (v === undefined || v === null ? '?' : `${v}%`)}
+          periodDays={periodDays}
         />
       </div>
     </section>
   );
 }
 
+/** Period selector: Day / Week / 90 days. */
+function PeriodSelector({
+  period,
+  onChange,
+}: {
+  period: Period;
+  onChange: (p: Period) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 min-w-0">
+      <label className="text-xs text-slate-400 shrink-0">History</label>
+      <div className="flex border border-white/10 rounded-lg bg-white/5" role="group" aria-label="History period">
+        {PERIODS.map((p) => (
+          <button
+            key={p.value}
+            type="button"
+            role="radio"
+            aria-checked={period === p.value}
+            onClick={() => onChange(p.value)}
+            data-testid={`period-${p.value}`}
+            className={`px-3 py-1.5 text-xs font-medium shrink-0 ${
+              period === p.value
+                ? 'bg-white/20 text-white'
+                : 'text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Admin: the numbers from the household's connected MailCow, one failing part never hides the rest. */
 export default function MailcowOverviewCard() {
   const qc = useQueryClient();
+  const [period, setPeriod] = useState<Period>('90day');
   const overview = useQuery({ queryKey: KEY, queryFn: getMailcowOverview, retry: false });
-  const history = useQuery({ queryKey: HISTORY_KEY, queryFn: () => getMailcowHistory('90day'), retry: false });
+  const history = useQuery({
+    queryKey: [...KEY, 'history', period],
+    queryFn: () => getMailcowHistory(period),
+    retry: false,
+  });
   const retry = () => void qc.invalidateQueries({ queryKey: KEY });
   const partFailed = !!overview.data?.configured
     && Object.values(overview.data.parts).some((part) => part && !part.ok);
+
+  const periodInfo = PERIODS.find((p) => p.value === period)!;
 
   return (
     <section className="glass-panel rounded-2xl border border-white/10 p-4 sm:p-5" aria-label="MailCow overview" data-testid="mailcow-overview-card">
@@ -244,7 +367,10 @@ export default function MailcowOverviewCard() {
               <Part name="Disk" part={overview.data.parts.disk} />
               <Part name="Version" part={overview.data.parts.version} />
             </dl>
-            <HistorySection points={history.data ?? []} />
+            <div className="mt-3 flex items-start justify-between gap-3 min-w-0">
+              <PeriodSelector period={period} onChange={setPeriod} />
+            </div>
+            <HistorySection points={history.data?.points ?? []} periodDays={periodInfo.days} />
           </>
         )}
       </div>
