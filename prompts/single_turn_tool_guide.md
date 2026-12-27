@@ -343,18 +343,24 @@ Send a completion or progress notice to the current user.
   to send a notice to someone else unless you are an admin.
 
 ### DelegateCuratorRequest
-Offload strictly **non-private** software development, test fixes, UI features,
-open-source/homelab engineering, hardware-flashing scripts, or public research
-to **Alpaca Curator** (`privacy="dev"`, free hosted models with automated
-review), or check Curator job status/lists.
-- Fields: `tool`, `operation` (`"submit"`, `"status"`, or `"list"`).
-- For `operation="submit"` (admin only):
-  - Required: `worktree` (e.g. `"SharedLLM"` or `"/app/data/curator/worktrees/SharedLLM"`),
-    `brief` (self-contained non-private task + verification steps), and
-    `is_non_private_confirmed: true`.
-  - Optional: `kind` (`"backend_agentic"`, `"frontend_ui"`, `"review"`, `"research"`),
-    `priority` (1-9, default 2).
-- For `operation="status"`: `job_id`.
+Work with **Alpaca Curator** (`privacy="dev"`, free hosted models with automated
+checks, AI review, and landing) for strictly **non-private** software
+development, test fixes, UI features, open-source/homelab engineering,
+hardware-flashing scripts, or public research.
+- Fields: `tool`, `operation` (`"health"`, `"list"`, `"status"`, `"events"`,
+  `"review"`, `"submit"`, `"message"`, `"continue"`, or `"cancel"`).
+- Read-only inspection (no mutations):
+  - `operation="health"`: Curator health, active/queued job overview, and provider status.
+  - `operation="list"`: recent jobs (optional `state`, `limit`).
+  - `operation="status"` / `"events"` / `"review"`: inspect one `job_id` (events filter heartbeats by default; `review` returns diff files, comments, AI findings, and landing status).
+- Admin job control:
+  - `operation="submit"`: required `worktree` (e.g. `"SharedLLM"` or `"/app/data/curator/worktrees/SharedLLM"`),
+    `brief` (at most 3 concrete non-private points + verification command), and
+    `is_non_private_confirmed: true`. Optional: `title`, `kind`
+    (`"backend_agentic"`, `"frontend_ui"`, `"review"`, `"research"`), `priority` (1-9, default 2), `harness` (`"opencode"` or `"pi"`).
+  - `operation="message"`: steer a running job (`job_id`, `text`, optional `delivery`: `"queue"` or `"steer"`).
+  - `operation="continue"`: continue a finished/rejected job (`job_id`, `brief`, `is_non_private_confirmed: true`).
+  - `operation="cancel"`: cancel a duplicate or invalid job (`job_id`, optional `reason`). Do NOT cancel a working Curator job just to redo its work by hand.
 - **Hard privacy firewall (enforced in code AND required by policy):**
   - Use `DelegateCuratorRequest` ONLY when the work has ZERO private, personal,
     household, or secret data.
