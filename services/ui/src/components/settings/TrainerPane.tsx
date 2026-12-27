@@ -492,12 +492,12 @@ function WrittenWorks() {
         </label>
         <label className={`${label} md:col-span-2`}>
           Edit instruction
-          <input
+          <textarea
             value={imagePrompt}
             onChange={(event) => setImagePrompt(event.target.value)}
             placeholder="make it a watercolour painting, keeping the faces the same"
             className={field}
-          />
+          ></textarea>
         </label>
       </div>
       <button
