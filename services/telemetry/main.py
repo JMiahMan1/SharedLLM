@@ -24,7 +24,8 @@ from typing import Any
 
 import aiohttp
 import redis.asyncio as redis
-from fastapi import HTTPException
+import urllib.parse
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from services.common import jarvis_use, notice_links
@@ -33,6 +34,7 @@ from services.telemetry import app_catalog, collector_health, guardian, llm, not
 from services.telemetry.alpaca import is_busy
 from services.telemetry.config import (
     BUSY_DEFER_SECONDS,
+    IDENTITY_SVC,
     INTERNAL_SECRET,
     JOB_LOCK_TTL_SECONDS,
     MAIL_SVC,
@@ -1319,18 +1321,54 @@ def create_app():
 
     @application.get("/api/telemetry/mailcow/history")
     async def mailcow_history(
+        request: Request,
         period: str = Query(default="day"), _: bool = Depends(require_internal)
     ):
         """MailCow overview numbers for one day, week or 90 days.
 
         Thinned to at most 200 points. Numbers only: mailboxes used, queue,
         quarantine, disk. Never mail content, addresses or secrets.
+        Admin-only: only users with may_manage may view.
         """
         period_days = {"day": 1, "week": 7, "90day": 90}.get(period)
         if period_days is None:
             raise HTTPException(
                 status_code=422, detail="period must be one of: day, week, 90day"
             )
+
+        # Admin-only: only users with may_manage may view MailCow history.
+        user = request.headers.get("X-User-Id", "")
+        if user:
+            async with aiohttp.ClientSession() as session:
+                headers = {"X-Internal-Secret": INTERNAL_SECRET}
+                try:
+                    async with session.get(
+                        f"{IDENTITY_SVC.rstrip('/')}/internal/mail/mailcow/{urllib.parse.quote(user, safe='')}",
+                        headers=headers,
+                        timeout=aiohttp.ClientTimeout(total=10),
+                    ) as resp:
+                        if resp.status == 200:
+                            try:
+                                household = await resp.json(content_type=None)
+                            except Exception:
+                                household = {}
+                            if not isinstance(household, dict) or not household.get(
+                                "may_manage"
+                            ):
+                                raise HTTPException(
+                                    status_code=403,
+                                    detail="Only an admin or a parent can view MailCow history",
+                                )
+                except HTTPException:
+                    raise
+                except Exception:
+                    log.warning(
+                        "could not verify MailCow admin status for %s", user
+                    )
+                    raise HTTPException(
+                        status_code=503, detail="Could not verify admin status"
+                    ) from None
+
         rc = _redis()
         history = await get_mailcow_history(rc, period_days)
         return {"status": "SUCCESS", "period": period, "points": history}
