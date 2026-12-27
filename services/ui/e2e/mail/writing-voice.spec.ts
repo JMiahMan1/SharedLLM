@@ -59,7 +59,7 @@ for (const zoom of [1, 1.3]) {
     await dialog.getByRole('button', { name: 'Learn from my sent mail' }).click();
     await expect(dialog.getByLabel(/Your description/)).toHaveValue('You usually keep messages short and friendly.');
     await expect(dialog.getByText('Draft ready. Read it, change it if you like, then press Save.')).toBeVisible();
-    // Learning fills a draft only — it must not switch on or save by itself.
+    // Learning fills a draft only - it must not switch on or save by itself.
     await expect(useSwitch).toHaveAttribute('aria-checked', 'false');
     expect(saved, 'a draft is not saved by itself').toEqual([]);
 
