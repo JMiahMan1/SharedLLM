@@ -31,7 +31,7 @@ router = APIRouter(prefix="/api/writing", tags=["writing-voice"])
 _TIMEOUT = aiohttp.ClientTimeout(total=35)
 _MAX_DESC = 800
 _MAX_MESSAGES = 30
-_MIN_USABLE = 5
+_MIN_USABLE_WORDS = 150
 # Only this much of the cleaned sent-mail sample is given to the model.
 _MAX_SAMPLE_CHARS = 12000
 #: So that somebody who writes long mail is learned from many of them, too.
@@ -298,17 +298,41 @@ async def _gather_sent_samples(user: str) -> list[str]:
     return samples
 
 
+_XML_TAG = re.compile(r"<[^>]+>")
+_WS = re.compile(r"\s+")
+
+
+def _strip_xml(text: str) -> str:
+    """Strip XML tags from garbled decoded ZIP content (.docx/.odt read as text)."""
+    return _WS.sub(" ", _XML_TAG.sub(" ", text)).strip()
+
+
+def _office_text(text: str, filename: str) -> str:
+    """Best-effort plain text from a .docx/.odt file that was read as decoded text."""
+    lower = filename.lower()
+    if lower.endswith(".docx"):
+        return _strip_xml(text)
+    if lower.endswith(".odt"):
+        return _strip_xml(text)
+    return text
+
+
 async def _gather_document_samples(user: str, workspace_id: str, file_paths: list[str]) -> list[str]:
     """Read the person's chosen documents and clean them for learning."""
     samples: list[str] = []
-    total = 0
+    total_words = 0
     for path in file_paths[:_MAX_MESSAGES]:
         try:
             detail = await _workspace_call(
                 "POST",
                 "/files/read",
                 user=user,
-                json={"workspace_id": workspace_id, "relative_path": path, "max_bytes": 200000},
+                json={
+                    "workspace_id": workspace_id,
+                    "relative_path": path,
+                    "max_bytes": 200000,
+                    "user_context": {"user": user},
+                },
             )
         except HTTPException:
             continue
@@ -317,12 +341,23 @@ async def _gather_document_samples(user: str, workspace_id: str, file_paths: lis
         text = str(detail.get("content") or detail.get("text") or "").strip()
         if not text:
             continue
+        text = _office_text(text, path)
         cleaned = _own_words(text)
-        if len(re.findall(r"\w+", re.sub(r"\[\w+\]", "", cleaned))) < 5:
+        if not cleaned:
             continue
-        samples.append(cleaned)
-        total += len(cleaned)
-        if len(samples) >= _MAX_MESSAGES or total >= _MAX_SAMPLE_CHARS:
+        # Each paragraph is one sample; count total words across all of them.
+        for para in re.split(r"\n\s*\n", cleaned):
+            para = para.strip()
+            if not para:
+                continue
+            words = len(re.findall(r"\w+", re.sub(r"\[\w+\]", "", para)))
+            if words < 5:
+                continue
+            samples.append(para)
+            total_words += words
+            if len(samples) >= _MAX_MESSAGES or total_words >= _MAX_SAMPLE_CHARS:
+                break
+        if len(samples) >= _MAX_MESSAGES or total_words >= _MAX_SAMPLE_CHARS:
             break
     return samples
 async def learn_writing_voice(request: Request):
@@ -345,10 +380,12 @@ async def learn_writing_voice(request: Request):
         )
 
     samples = await _gather_sent_samples(username)
-    if len(samples) < _MIN_USABLE:
+    total_words = sum(len(re.findall(r"\w+", re.sub(r"\[\w+\]", "", s))) for s in samples)
+    if total_words < _MIN_USABLE_WORDS:
+        missing = _MIN_USABLE_WORDS - total_words
         raise HTTPException(
             status_code=422,
-            detail="There are not enough sent messages to learn from yet. Write a few more messages first.",
+            detail=f"Not enough sent messages to learn from yet ({total_words} of {_MIN_USABLE_WORDS} words). Write a few more messages first.",
         )
 
     # Bound the sample size given to the model.
@@ -467,10 +504,12 @@ async def learn_writing_voice_from_documents(request: Request):
         )
 
     samples = await _gather_document_samples(username, workspace_id, file_paths)
-    if len(samples) < _MIN_USABLE:
+    total_words = sum(len(re.findall(r"\w+", re.sub(r"\[\w+\]", "", s))) for s in samples)
+    if total_words < _MIN_USABLE_WORDS:
+        missing = _MIN_USABLE_WORDS - total_words
         raise HTTPException(
             status_code=422,
-            detail="There are not enough usable words in those documents yet. Add more writing first.",
+            detail=f"Not enough usable words in those documents yet ({total_words} of {_MIN_USABLE_WORDS}). Add about {missing} more words of your own writing, or choose more documents.",
         )
 
     # Bound the sample size given to the model.
