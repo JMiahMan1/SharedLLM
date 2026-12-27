@@ -542,7 +542,7 @@ export default function Curator() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link to="/admin" className="inline-flex min-h-11 items-center px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10">Back to Admin</Link>
+          <Link to="/admin" className="inline-flex min-h-[44px] items-center px-3 py-3 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10">Back to Admin</Link>
           <button
             type="button"
             onClick={() => {
@@ -552,7 +552,7 @@ export default function Curator() {
               void queryClient.invalidateQueries({ queryKey: ['curator-operator-models', activeSessionId] });
               void queryClient.invalidateQueries({ queryKey: ['curator-operator-confirmations'] });
             }}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10 min-h-11"
+            className="inline-flex items-center gap-2 px-3 py-3 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10 min-h-[44px]"
           >
             <RefreshCw size={14} /> Refresh
           </button>
@@ -625,7 +625,7 @@ export default function Curator() {
                 type="button"
                 disabled={sendMutation.isPending || !messageText.trim() || !activeSessionId}
                 onClick={() => sendMutation.mutate()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-xl min-h-[44px] bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm disabled:opacity-50"
               >
                 {sendMutation.isPending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
                 Send message
@@ -713,7 +713,7 @@ export default function Curator() {
             <h2 className="text-lg font-bold text-white flex items-center gap-2"><Clock3 size={18} className="text-indigo-300" /> Per-job view</h2>
             <p className="text-xs text-slate-500 mt-1">Inspect jobs, events, progress, and review status via Curator operator tools.</p>
           </div>
-          <Link to="/workspaces" className="inline-flex items-center gap-2 text-sm text-indigo-300 hover:text-indigo-200 min-h-11">
+          <Link to="/workspaces" className="inline-flex items-center gap-2 text-sm text-indigo-300 hover:text-indigo-200 min-h-[44px] py-3">
             Open Workspaces <ExternalLink size={14} />
           </Link>
         </div>
@@ -730,7 +730,7 @@ export default function Curator() {
             type="button"
             disabled={jobBusy || !jobIdInput.trim()}
             onClick={() => void loadJob(jobIdInput)}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl min-h-[44px] bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
           >
             {jobBusy ? <Loader2 size={14} className="animate-spin" /> : <ChevronDown size={14} />} Load job
           </button>
@@ -738,7 +738,7 @@ export default function Curator() {
             type="button"
             disabled={jobBusy}
             onClick={() => void loadJobsList()}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-white/5 border border-white/10 text-slate-200 font-bold text-sm disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl min-h-[44px] bg-white/5 border border-white/10 text-slate-200 font-bold text-sm disabled:opacity-50"
           >
             List jobs
           </button>
