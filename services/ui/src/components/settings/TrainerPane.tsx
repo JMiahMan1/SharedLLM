@@ -50,7 +50,11 @@ export default function TrainerPane() {
   });
 
   const catalogSummary = useMemo(
-    () => (catalogQuery.data ? summariseCatalog(catalogQuery.data) : null),
+    () => {
+      const d = catalogQuery.data;
+      if (!d || Array.isArray(d) || !d.counts) return null;
+      return summariseCatalog(d);
+    },
     [catalogQuery.data],
   );
 
@@ -118,7 +122,7 @@ export default function TrainerPane() {
           <Stat label="Cases" value={curriculumQuery.data?.summary.total ?? '-'} />
         </div>
 
-        {curriculumQuery.data ? (
+        {curriculumQuery.data?.summary?.by_bucket ? (
           <div className="mt-4 flex flex-wrap gap-2">
             {Object.entries(curriculumQuery.data.summary.by_bucket).map(([bucket, count]) => (
               <span
@@ -150,7 +154,7 @@ export default function TrainerPane() {
                     on ? current.filter((item) => item !== bucket) : [...current, bucket],
                   )
                 }
-                className={`min-h-9 rounded-lg px-3 text-xs font-black uppercase tracking-wider ${
+                className={`min-h-11 rounded-lg px-3 text-xs font-black uppercase tracking-wider ${
                   on ? 'bg-indigo-600/40 text-white' : 'border border-white/10 text-slate-500 hover:text-white'
                 }`}
               >
@@ -166,7 +170,7 @@ export default function TrainerPane() {
               max={200}
               value={limit}
               onChange={(event) => setLimit(Math.max(1, Number(event.target.value) || 1))}
-              className="w-20 rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-white"
+              className="min-h-11 w-20 rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-base text-white"
             />
           </label>
         </div>
@@ -189,17 +193,17 @@ export default function TrainerPane() {
         </div>
       </section>
 
-      {report ? (
+      {report && !Array.isArray(report) && report.totals && report.by_bucket ? (
         <section className="rounded-2xl border border-white/10 bg-white/5 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-lg font-black uppercase tracking-tight text-white">Last report</h3>
             <span className="text-xs font-black uppercase tracking-widest text-slate-500">
-              {report.model || 'no model recorded'} | {passRateLabel(report.totals.pass_rate)} of{' '}
-              {report.totals.cases} cases
+              {report.model || 'no model recorded'} | {passRateLabel(report.totals?.pass_rate ?? 0)} of{' '}
+              {report.totals?.cases ?? 0} cases
             </span>
           </div>
           <div className="mt-4 space-y-2">
-            {bucketBars(report.by_bucket).map((bar) => (
+            {bucketBars(report.by_bucket ?? {}).map((bar) => (
               <div key={bar.bucket} className="flex items-center gap-3">
                 <span className="w-28 text-xs font-black uppercase tracking-wider text-slate-400">
                   {bar.bucket}
@@ -223,14 +227,14 @@ export default function TrainerPane() {
             ))}
           </div>
           <ul className="mt-4 space-y-2">
-            {report.cases
+            {(report.cases ?? [])
               .filter((item) => !item.passed)
               .slice(0, 5)
               .map((item) => (
                 <li key={item.id} className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3">
                   <p className="text-xs font-bold text-rose-200">{item.title}</p>
                   <p className="mt-1 text-xs text-slate-400">
-                    {(item.error || item.failed_checks.join('; ')).slice(0, 240)}
+                    {(item.error || (item.failed_checks ?? []).join('; ')).slice(0, 240)}
                   </p>
                 </li>
               ))}
@@ -403,7 +407,7 @@ function WrittenWorks() {
     onError: (error) => toast.error(errorText(error, 'The image could not be edited')),
   });
 
-  const field = 'mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-2 text-sm font-normal text-white';
+  const field = 'mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-2 text-base font-normal text-white';
   const label = 'text-xs font-black uppercase tracking-widest text-slate-500';
 
   return (
@@ -491,7 +495,7 @@ function WrittenWorks() {
           <input
             value={imagePrompt}
             onChange={(event) => setImagePrompt(event.target.value)}
-            placeholder="make it a watercolour painting, keeping the faces the same"
+            placeholder="Describe the edit"
             className={field}
           />
         </label>

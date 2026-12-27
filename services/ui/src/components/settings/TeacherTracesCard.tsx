@@ -231,8 +231,8 @@ export default function TeacherTracesCard() {
       </div>
 
       {tracesQuery.data && tracesQuery.data.length === 0 ? (
-        <p className="mt-4 text-sm text-slate-400" data-testid="teacher-empty">
-          No traces here yet. On the Mac, run <code className="text-slate-300">scripts/collect_teacher_traces.py</code>{' '}
+        <p className="mt-4 [overflow-wrap:anywhere] text-sm text-slate-400" data-testid="teacher-empty">
+          No traces here yet. On the Mac, run <code className="[overflow-wrap:anywhere] text-slate-300">scripts/collect_teacher_traces.py</code>{' '}
           (see docs/TEACHER_TRACES.md) or enable the opencode trainer-sync plugin.
         </p>
       ) : null}
@@ -269,7 +269,7 @@ export default function TeacherTracesCard() {
 function Stat({ label, value, testId }: { label: string; value: number | string; testId?: string }) {
   return (
     <div className="min-w-0 rounded-xl border border-white/10 bg-black/20 p-3" data-testid={testId}>
-      <p className="text-xs font-black uppercase tracking-widest text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">{label}</p>
+      <p className="min-w-0 text-xs font-black uppercase tracking-wide text-slate-500 [overflow-wrap:normal]">{label}</p>
       <p className="mt-1 text-2xl font-black text-white">{value}</p>
     </div>
   );
