@@ -310,7 +310,7 @@ function PeriodSelector({
 }) {
   return (
     <div className="flex items-center gap-2 min-w-0">
-      <label className="text-xs text-slate-400 shrink-0">History</label>
+      <span className="text-xs text-slate-400 shrink-0">History</span>
       <div className="flex border border-white/10 rounded-lg bg-white/5" role="group" aria-label="History period">
         {PERIODS.map((p) => (
           <button
