@@ -1,16 +1,15 @@
-from __future__ import annotations
 """Tests for MailCow overview history storage and the admin-only history route."""
-
-from unittest.mock import patch
+from __future__ import annotations
 
 import json
 import time
+from unittest.mock import patch
 
 import anyio
 import pytest
+from fakes import FakeRedis
 from fastapi.testclient import TestClient
 
-from fakes import FakeRedis
 from services.telemetry import main, store
 from services.telemetry.config import INTERNAL_SECRET as EXPECTED_SECRET
 
