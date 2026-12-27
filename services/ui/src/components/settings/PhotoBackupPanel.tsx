@@ -93,22 +93,34 @@ export default function PhotoBackupPanel() {
     const el = section.current;
     if (!el) return;
     // Scroll the panel into the viewport inside the app shell's scrolling
-    // <main>. <main> carries scroll-smooth, so scrollIntoView() animates and
-    // under CI load the panel can still be settling when the test asserts it,
-    // failing with "viewport ratio 0". `behavior: 'instant'` defeats the CSS
-    // scroll-smooth so the panel is in place before the first assertion; the
-    // effect runs after paint so layout is settled and the scroll target is
-    // accurate. Move <main>'s scrollTop directly as well, in case
-    // scrollIntoView's nearest-scrollable-ancestor walk picks a different
-    // container than the visible scroll region.
-    el.scrollIntoView({ block: 'start', behavior: 'instant' });
-    const main = document.querySelector('main');
-    if (main) {
-      const { top: etop } = el.getBoundingClientRect();
-      const { top: mtop } = main.getBoundingClientRect();
-      (main as HTMLElement).scrollTop =
-        (main as HTMLElement).scrollTop + (etop - mtop);
-    }
+    // <main>. <main> carries scroll-smooth, so `behavior: 'instant'` defeats
+    // the CSS smooth scrolling and the panel is in place before the first
+    // assertion. Moving <main>'s scrollTop directly as well covers the case
+    // where scrollIntoView's nearest-scrollable-ancestor walk picks a
+    // different container than the visible scroll region.
+    // The panels above this one load their data asynchronously and grow
+    // after this effect has run, which pushes the panel below the fold; the
+    // deep link would then point at something nobody can see. So while the
+    // hash still aims here, watch the page's content height and scroll back
+    // into view whenever the layout has moved the panel out of sight.
+    const scrollInto = () => {
+      const { top, bottom } = el.getBoundingClientRect();
+      if (top < window.innerHeight && bottom > 0) return; // already in view
+      el.scrollIntoView({ block: 'start', behavior: 'instant' });
+      const main = document.querySelector('main');
+      if (main) {
+        const { top: etop } = el.getBoundingClientRect();
+        const { top: mtop } = main.getBoundingClientRect();
+        (main as HTMLElement).scrollTop =
+          (main as HTMLElement).scrollTop + (etop - mtop);
+      }
+    };
+    scrollInto();
+    if (typeof ResizeObserver === 'undefined') return;
+    const content = document.querySelector('main')?.firstElementChild;
+    const observer = new ResizeObserver(() => scrollInto());
+    if (content) observer.observe(content);
+    return () => observer.disconnect();
   }, [shown, hash]);
 
   if (!available || !state) return null;
