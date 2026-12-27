@@ -384,17 +384,39 @@ async def _mailcow_numbers(client: aiohttp.ClientSession) -> dict[str, Any] | No
     if not isinstance(body, dict) or not body.get("configured"):
         return None
     parts = body.get("parts") or {}
-    mailboxes = parts.get("mailboxes", {}) or {}
-    data = mailboxes.get("data") or {}
-    disk = parts.get("disk", {}) or {}
-    queue = parts.get("queue", {}) or {}
-    quarantine = parts.get("quarantine", {}) or {}
+    mailboxes_part = parts.get("mailboxes", {}) or {}
+    mailboxes_data = mailboxes_part.get("data") or {}
+    disk_data = (parts.get("disk", {}) or {}).get("data") or {}
+    queue_data = (parts.get("queue", {}) or {}).get("data") or {}
+    quarantine_data = (parts.get("quarantine", {}) or {}).get("data") or {}
 
     def _num(value: Any) -> int | None:
         if value is None or value == "":
             return None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+        s = str(value).strip().replace(",", "")
+        # Accept a leading number (handles "11G", "40G", "28%").
+        sign = ""
+        if s and s[0] in "+-":
+            sign, s = s[0], s[1:]
+        digits = ""
+        dot = False
+        for ch in s:
+            if ch.isdigit():
+                digits += ch
+            elif ch == "." and not dot:
+                dot = True
+                digits += ch
+            elif digits:
+                break
+        if not digits:
+            return None
         try:
-            return int(float(value))
+            return int(float(sign + digits))
         except (TypeError, ValueError):
             return None
 
@@ -409,14 +431,14 @@ async def _mailcow_numbers(client: aiohttp.ClientSession) -> dict[str, Any] | No
 
     return {
         "at": utcnow_iso(),
-        "mailboxes_used": _num(data.get("used_bytes")),
-        "mailboxes_total": _num(data.get("total")),
-        "mailboxes_active": _num(data.get("active")),
-        "queue_waiting": _num(queue.get("waiting")),
-        "quarantine_held": _num(quarantine.get("held")),
-        "disk_used_percent": _pct(disk.get("used_percent")),
-        "disk_used": _num(disk.get("used")),
-        "disk_total": _num(disk.get("total")),
+        "mailboxes_used": _num(mailboxes_data.get("used_bytes")),
+        "mailboxes_total": _num(mailboxes_data.get("total")),
+        "mailboxes_active": _num(mailboxes_data.get("active")),
+        "queue_waiting": _num(queue_data.get("waiting")),
+        "quarantine_held": _num(quarantine_data.get("held")),
+        "disk_used_percent": _pct(disk_data.get("used_percent")),
+        "disk_used": _num(disk_data.get("used")),
+        "disk_total": _num(disk_data.get("total")),
     }
 
 
