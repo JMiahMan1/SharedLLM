@@ -1378,7 +1378,7 @@ def create_app():
                 except Exception:
                     raise HTTPException(
                         status_code=503, detail="Could not verify admin status"
-                    )
+                    ) from None
                 if not isinstance(household, dict) or not household.get("may_manage"):
                     raise HTTPException(
                         status_code=403,

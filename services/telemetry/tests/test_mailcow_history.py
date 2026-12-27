@@ -1,6 +1,5 @@
-"""Tests for MailCow overview history storage and the admin-only history route."""
-
 from __future__ import annotations
+"""Tests for MailCow overview history storage and the admin-only history route."""
 
 from unittest.mock import patch
 
@@ -73,7 +72,7 @@ def test_save_snapshot_stores_and_prunes(rc):
 
     members = rc.zsets.get(store.MAILCOW_PREFIX, {})
     assert len(members) == 1
-    stored = json.loads(list(members.keys())[0])
+    stored = json.loads(next(iter(members.keys())))
     assert stored["mailboxes_used"] == 2
 
 
@@ -94,7 +93,7 @@ def test_get_history_returns_points_in_window(rc):
     old_score = now - 10 * 86400    # 10 days ago: outside 2-day window
     recent_scores = [now - i * 3600 for i in range(3)]  # last 3 hours: inside window
 
-    for score in [old_score] + recent_scores:
+    for score in [old_score, *recent_scores]:
         anyio.run(lambda s=score: rc.zadd(store.MAILCOW_PREFIX, {
             json.dumps({"at": s, "mailboxes_used": 1, "mailboxes_total": 10}, sort_keys=True): s
         }))
@@ -126,7 +125,7 @@ def test_save_snapshot_stores_none_for_missing(rc):
 
     members = rc.zsets.get(store.MAILCOW_PREFIX, {})
     assert len(members) == 1
-    stored = json.loads(list(members.keys())[0])
+    stored = json.loads(next(iter(members.keys())))
     assert stored["mailboxes_used"] is None
     assert stored["queue_waiting"] is None
     assert stored["disk_used_percent"] is None
