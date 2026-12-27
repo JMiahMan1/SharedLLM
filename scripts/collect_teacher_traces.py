@@ -167,49 +167,6 @@ def opencode_traces(conn: sqlite3.Connection, session: dict[str, Any], local_pro
     return traces.opencode_tasks(session, rows, local_providers=local_providers)
 
 
-def cline_sessions(
-    cline_dir: pathlib.Path,
-    *,
-    session_ids: list[str],
-    since: str | None,
-    until: str | None,
-    updated_after_ms: int | None = None,
-) -> Iterator[pathlib.Path]:
-    if not cline_dir.is_dir():
-        return
-    start, stop = _epoch_ms(since), _epoch_ms(until, end=True)
-    for folder in sorted(p for p in cline_dir.iterdir() if p.is_dir()):
-        if session_ids and folder.name not in session_ids:
-            continue
-        meta_path = folder / f"{folder.name}.json"
-        messages_path = folder / f"{folder.name}.messages.json"
-        if not meta_path.is_file() or not messages_path.is_file():
-            continue
-        if updated_after_ms is not None and messages_path.stat().st_mtime * 1000 < updated_after_ms:
-            continue
-        if start is not None or stop is not None:
-            started = _cline_started_ms(meta_path)
-            if started is None or (start is not None and started < start) or (stop is not None and started >= stop):
-                continue
-        yield folder
-
-
-def _cline_started_ms(meta_path: pathlib.Path) -> int | None:
-    try:
-        value = json.loads(meta_path.read_text(encoding="utf-8")).get("started_at")
-        return int(dt.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp() * 1000)
-    except (OSError, ValueError, TypeError):
-        return None
-
-
-def cline_traces(folder: pathlib.Path, local_providers: list[str]) -> list[dict[str, Any]]:
-    meta = json.loads((folder / f"{folder.name}.json").read_text(encoding="utf-8"))
-    data = json.loads((folder / f"{folder.name}.messages.json").read_text(encoding="utf-8"))
-    messages = data.get("messages") if isinstance(data, dict) else data
-    meta.setdefault("session_id", folder.name)
-    return traces.cline_tasks(meta, list(messages or []), local_providers=local_providers)
-
-
 # ---------------------------------------------------------------------------
 # Scrubbing config
 # ---------------------------------------------------------------------------
@@ -458,17 +415,6 @@ def collect_raw(
                 conn.close()
         elif args.source == "opencode":
             raise CollectError(f"No opencode database at {db}")
-    if args.source in ("cline", "all"):
-        cline_dir = pathlib.Path(args.cline_dir).expanduser()
-        if not cline_dir.is_dir() and args.source == "cline":
-            raise CollectError(f"No Cline sessions at {cline_dir}")
-        for folder in cline_sessions(
-            cline_dir, session_ids=args.session or [], since=args.since, until=args.until,
-            updated_after_ms=updated_after_ms,
-        ):
-            if folder.name in excluded:
-                continue
-            found += cline_traces(folder, local)
     if args.limit:
         found = found[: args.limit]
     return found
@@ -709,14 +655,13 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--source", choices=("opencode", "cline", "all"), default="all")
+        p.add_argument("--source", choices=("opencode", "all"), default="all")
         p.add_argument("--session", action="append", help="a session id (repeatable)")
         p.add_argument("--since", help="sessions active on or after YYYY-MM-DD (UTC)")
         p.add_argument("--until", help="sessions started on or before YYYY-MM-DD (UTC)")
         p.add_argument("--limit", type=int, default=0, help="at most this many tasks")
         p.add_argument("--include-subagents", action="store_true", help="opencode child sessions too")
         p.add_argument("--opencode-db", default=str(DEFAULT_OPENCODE_DB))
-        p.add_argument("--cline-dir", default=str(DEFAULT_CLINE_DIR))
         p.add_argument("--names-file", help=f"extra household names, one per line (default {DEFAULT_NAMES_FILE} when it exists)")
         p.add_argument("--no-names", action="store_true", help="scrub without a household names file")
         p.add_argument("--env-file", action="append", help="mask every value in this .env file (repeatable)")
