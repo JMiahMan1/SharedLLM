@@ -1,14 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, Loader2 } from 'lucide-react';
 import {
+  getMailcowHistory,
   getMailcowOverview,
   mailErrorText,
+  type MailcowHistoryPoint,
   type MailcowOverviewPart,
 } from '../../lib/mail';
 import { HEADER_ACTION } from '../ui/PageHeader';
 import MailcowLogsSection from './MailcowLogsSection';
 
 const KEY = ['mail', 'mailcow-overview'];
+const HISTORY_KEY = ['mail', 'mailcow-history'];
 
 const bytes = (value: number | undefined): string => {
   if (value === undefined || Number.isNaN(value)) return '?';
@@ -120,10 +123,97 @@ function Part({ name, part }: { name: string; part: MailcowOverviewPart | undefi
   );
 }
 
+/** One mini history bar chart for a single MailCow metric. */
+function HistoryChart({
+  points,
+  label,
+  valueOf,
+  format,
+}: {
+  points: MailcowHistoryPoint[];
+  label: string;
+  valueOf: (p: MailcowHistoryPoint) => number;
+  format: (v: number) => string;
+}) {
+  if (points.length < 2) return null;
+  const max = Math.max(1, ...points.map(valueOf));
+  return (
+    <figure className="mt-2" aria-label={`${label} history`} data-testid={`mailcow-history-${label.toLowerCase().replace(' ', '-')}`}>
+      <h4 className="text-sm font-semibold text-white mb-1">{label}</h4>
+      <div className="flex items-end gap-[2px] h-20 sm:h-24" role="group">
+        {points.map((p, i) => {
+          const v = valueOf(p);
+          const pct = Math.max(2, Math.round((v / max) * 100));
+          return (
+            <div
+              key={i}
+              data-testid={`mailcow-bar-${label}-${i}`}
+              className="flex-1 min-w-[3px] flex flex-col justify-end h-full"
+              title={format(v)}
+            >
+              <div
+                className="w-full rounded-sm bg-gradient-to-t from-sky-400/70 to-sky-300"
+                style={{ height: `${pct}%` }}
+              />
+            </div>
+          );
+        })}
+      </div>
+      <figcaption className="flex items-center justify-between mt-1 text-xs text-slate-400">
+        <span>{format(points[0] && valueOf(points[0]))}</span>
+        <span>{format(points[points.length - 1] && valueOf(points[points.length - 1]))}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The history section: shows a chart per metric, or "no history yet" when empty. */
+function HistorySection({ points }: { points: MailcowHistoryPoint[] }) {
+  if (points.length === 0) {
+    return (
+      <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 text-sm">
+        <p className="text-slate-300">No MailCow history yet. History is collected once an hour.</p>
+      </div>
+    );
+  }
+  return (
+    <section className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3" aria-label="MailCow history charts">
+      <h3 className="text-sm font-semibold text-white mb-2">History</h3>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <HistoryChart
+          points={points}
+          label="Mailboxes used"
+          valueOf={(p) => p.mailboxes_used}
+          format={(v) => String(v)}
+        />
+        <HistoryChart
+          points={points}
+          label="Queue waiting"
+          valueOf={(p) => p.queue_waiting}
+          format={(v) => String(v)}
+        />
+        <HistoryChart
+          points={points}
+          label="Quarantine held"
+          valueOf={(p) => p.quarantine_held}
+          format={(v) => String(v)}
+        />
+        <HistoryChart
+          points={points}
+          label="Disk usage %"
+          valueOf={(p) => p.disk_used_percent}
+          format={(v) => `${v}%`}
+        />
+      </div>
+    </section>
+  );
+}
+
 /** Admin: the numbers from the household's connected MailCow, one failing part never hides the rest. */
 export default function MailcowOverviewCard() {
   const qc = useQueryClient();
   const overview = useQuery({ queryKey: KEY, queryFn: getMailcowOverview, retry: false });
+  const history = useQuery({ queryKey: HISTORY_KEY, queryFn: () => getMailcowHistory('90day'), retry: false });
   const retry = () => void qc.invalidateQueries({ queryKey: KEY });
   const partFailed = !!overview.data?.configured
     && Object.values(overview.data.parts).some((part) => part && !part.ok);
@@ -132,27 +222,30 @@ export default function MailcowOverviewCard() {
     <section className="glass-panel rounded-2xl border border-white/10 p-4 sm:p-5" aria-label="MailCow overview" data-testid="mailcow-overview-card">
       <Head failed={partFailed || !!overview.error} onRetry={retry} />
       <div aria-live="polite" className="mt-3 text-sm">
-        {overview.isPending && (
+        {(overview.isPending || history.isPending) && (
           <p className="flex items-center gap-2 text-slate-300">
-            <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden /> Counting
+            <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden /> Loading
           </p>
         )}
         {overview.error && (
           <p className="break-words text-red-300" role="alert">{mailErrorText(overview.error, 'Could not load the MailCow overview')}</p>
         )}
         {overview.data && !overview.data.configured && (
-          <p className="text-slate-300">Connect MailCow first, then this shows its numbers.</p>
+          <p className="text-slate-300">Connect MailCow first, then this shows its numbers and history.</p>
         )}
         {overview.data?.configured && (
-          <dl className="mt-2 grid gap-4 sm:grid-cols-2">
-            <Part name="Mailboxes" part={overview.data.parts.mailboxes} />
-            <Part name="Domains" part={overview.data.parts.domains} />
-            <Part name="Mail queue" part={overview.data.parts.queue} />
-            <Part name="Quarantine" part={overview.data.parts.quarantine} />
-            <Part name="Services" part={overview.data.parts.services} />
-            <Part name="Disk" part={overview.data.parts.disk} />
-            <Part name="Version" part={overview.data.parts.version} />
-          </dl>
+          <>
+            <dl className="mt-2 grid gap-4 sm:grid-cols-2">
+              <Part name="Mailboxes" part={overview.data.parts.mailboxes} />
+              <Part name="Domains" part={overview.data.parts.domains} />
+              <Part name="Mail queue" part={overview.data.parts.queue} />
+              <Part name="Quarantine" part={overview.data.parts.quarantine} />
+              <Part name="Services" part={overview.data.parts.services} />
+              <Part name="Disk" part={overview.data.parts.disk} />
+              <Part name="Version" part={overview.data.parts.version} />
+            </dl>
+            <HistorySection points={history.data ?? []} />
+          </>
         )}
       </div>
       <MailcowLogsSection configured={overview.data?.configured === true} />
