@@ -1245,15 +1245,13 @@ async def show_via_webos_app(screen: dict[str, Any], url: str, ha_url: str, ha_t
     eid = screen.get("entity_id") or ""
     if _webos_is_missing_cached(eid):
         return {"ok": False, "detail": "LG webOS games app not installed on this TV"}
-    key = str((_webos_store().get(eid) or {}).get("client_key") or "") or None
-    if key is None:
-        # The first pairing question belongs to the browser method: asked there once, not twice in a row.
-        return {"ok": False, "detail": "This TV has not allowed Jarvis yet"}
     host, trusted_key = await _webos_find_host(screen, ha_url, ha_token)
     if not host:
         return {"ok": False, "detail": f"{screen.get('name') or 'The LG TV'} did not answer on the network. Is it on?"}
-    if trusted_key is None:
-        # Stable id mismatch: never send the stored pairing key to a different TV.
+    key = str((_webos_store().get(eid) or {}).get("client_key") or "") or None
+    if key is None or trusted_key is None:
+        # No stored key, or the resolved id did not match: never send a pairing key
+        # to a different/unknown TV. The first pairing question belongs to the browser method.
         return {"ok": False, "detail": "This TV has not allowed Jarvis yet"}
     client = WebOsClient(host, client_key=trusted_key, connect_timeout=5)
     try:
