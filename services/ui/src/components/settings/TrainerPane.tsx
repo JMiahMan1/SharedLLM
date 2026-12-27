@@ -495,7 +495,7 @@ function WrittenWorks() {
           <input
             value={imagePrompt}
             onChange={(event) => setImagePrompt(event.target.value)}
-            placeholder="Describe the edit"
+            placeholder="make it a watercolour painting, keeping the faces the same"
             className={field}
           />
         </label>
