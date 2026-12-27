@@ -279,16 +279,16 @@ export async function getMailcowOverview(): Promise<MailcowOverview> {
 }
 
 export interface MailcowHistoryPoint {
-  /** Epoch seconds when the snapshot was taken. */
-  t: number;
-  mailboxes_used: number;
-  mailboxes_total: number;
-  mailboxes_active: number;
-  queue_waiting: number;
-  quarantine_held: number;
-  disk_used: number;
-  disk_total: number;
-  disk_used_percent: number;
+  /** ISO text when the snapshot was taken. */
+  at: string;
+  mailboxes_used: number | undefined;
+  mailboxes_total: number | undefined;
+  mailboxes_active: number | undefined;
+  queue_waiting: number | undefined;
+  quarantine_held: number | undefined;
+  disk_used: number | undefined;
+  disk_total: number | undefined;
+  disk_used_percent: number | undefined;
 }
 
 export async function getMailcowHistory(period: 'day' | 'week' | '90day' = 'day'): Promise<MailcowHistoryPoint[]> {

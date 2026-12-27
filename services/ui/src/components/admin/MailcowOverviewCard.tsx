@@ -37,10 +37,13 @@ const when = (unix: number | undefined): string => {
   return date.toLocaleString();
 };
 
-const shortDate = (unix: number | undefined): string => {
-  if (unix === undefined || Number.isNaN(unix) || unix <= 0) return '?';
-  const date = new Date(unix * 1000);
+const shortDate = (iso: string | undefined, periodDays: number): string => {
+  if (!iso) return '?';
+  const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '?';
+  if (periodDays === 1) {
+    return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  }
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 
@@ -161,14 +164,14 @@ function thinForDisplay(points: MailcowHistoryPoint[], maxPoints: number): Mailc
     };
     thinned.push({
       at: bucket[bucket.length - 1].at,
-      mailboxes_used: avg('mailboxes_used') ?? 0,
-      mailboxes_total: avg('mailboxes_total') ?? 0,
-      mailboxes_active: avg('mailboxes_active') ?? 0,
-      queue_waiting: avg('queue_waiting') ?? 0,
-      quarantine_held: avg('quarantine_held') ?? 0,
-      disk_used_percent: avg('disk_used_percent') ?? 0,
-      disk_used: avg('disk_used') ?? 0,
-      disk_total: avg('disk_total') ?? 0,
+      mailboxes_used: avg('mailboxes_used'),
+      mailboxes_total: avg('mailboxes_total'),
+      mailboxes_active: avg('mailboxes_active'),
+      queue_waiting: avg('queue_waiting'),
+      quarantine_held: avg('quarantine_held'),
+      disk_used_percent: avg('disk_used_percent'),
+      disk_used: avg('disk_used'),
+      disk_total: avg('disk_total'),
     });
   }
   thinned.push(newest);
@@ -232,8 +235,8 @@ function HistoryChart({
         })}
       </div>
       <figcaption className="flex items-center justify-between mt-1 text-xs text-slate-400 min-w-0">
-        <span className="truncate">{shortDate(first.at)}</span>
-        <span className="truncate">{shortDate(last.at)}</span>
+        <span>{shortDate(first.at, periodDays)}</span>
+        <span>{shortDate(last.at, periodDays)}</span>
       </figcaption>
     </figure>
   );
@@ -311,7 +314,7 @@ function PeriodSelector({
             aria-checked={period === p.value}
             onClick={() => onChange(p.value)}
             data-testid={`period-${p.value}`}
-            className={`px-3 py-1.5 text-xs font-medium shrink-0 ${
+            className={`px-3 py-1.5 min-h-11 text-xs font-medium shrink-0 ${
               period === p.value
                 ? 'bg-white/20 text-white'
                 : 'text-slate-300 hover:bg-white/10'
