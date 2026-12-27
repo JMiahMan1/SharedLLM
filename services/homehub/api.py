@@ -530,21 +530,24 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
         ``options["mac"]`` for Wake-on-LAN), without sending any key or secret in the answer.
         Returns ``{"host": "<ip>"}`` or ``{"error": "..."}``.
         """
-        principal(request)
+        admin(request)
         token = bearer(request.headers.get("authorization")) or request.headers.get("x-internal-secret")
         p = auth.authenticate(token)
         if p is None:
             raise HTTPException(401, detail="Unauthorized")
         hub = runtime.hub
-        entry = hub.config_entries.get(entity_id)
+        ent = hub.entities.get(entity_id)
+        if not ent or ent.config_entry_id is None:
+            return {"error": f"entity '{entity_id}' not found"}
+        entry = hub.config_entries.get(ent.config_entry_id or "")
         if not entry or entry.disabled_by:
-            return {"error": f"entry '{entity_id}' not found or disabled"}
+            return {"error": f"entry '{ent.config_entry_id}' not found or disabled"}
         for source_key in ("data", "options"):
             src = getattr(entry, source_key, None) or {}
             host = str(src.get("host") or "")
             if host:
                 return {"host": host}
-        return {"error": f"no host known for entry '{entity_id}'"}
+        return {"error": f"no host known for entry '{ent.config_entry_id}'"}
 
     @app.get("/hub/entry_address/{entity_id}")
     async def entry_address_get(entity_id: str, request: Request) -> dict[str, Any]:
