@@ -3,6 +3,7 @@ import { FileType2, Loader2 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { api } from '../../../services/api';
 import SpellingCard from '../../writing/SpellingCard';
+import { WritingVoice } from '../../writing/WritingVoice';
 import { WritingHelpAnswer, WritingHelpButtons } from '../../writing/EditorWritingHelp';
 import { useSpelling } from '../../../lib/writingHelp/useSpelling';
 import { useEditorImprove } from '../../../lib/writingHelp/useEditorImprove';
@@ -351,6 +352,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         <FileType2 size={14} className="text-indigo-400" />
         <span className="text-xs text-slate-400">Markdown ({readOnly ? 'read-only rich editor' : 'rich editor'})</span>
         {!readOnly && <WritingHelpButtons spelling={spelling} improve={improve} />}
+        {!readOnly && <WritingVoice />}
       </div>
       {!readOnly && <WordProcessorToolbar onExec={exec} save={{ run: () => void save(), dirty, saving }} />}
       <WritingHelpAnswer improve={improve} />
