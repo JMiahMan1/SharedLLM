@@ -113,11 +113,17 @@ export default function PhotoBackupPanel() {
     if (typeof ResizeObserver === 'undefined') return;
     const content = document.querySelector('main')?.firstElementChild;
     if (!content) return;
-    // Single observation: scroll into view once, then disconnect so a later
-    // refetch never yanks the reader who has scrolled back to this panel.
+    // Keep observing until the panel's rect stops changing, then disconnect
+    // so a later refetch never yanks the reader who has scrolled back here.
+    let lastRect: DOMRect | null = null;
     const observer = new ResizeObserver(() => {
+      const rect = el.getBoundingClientRect();
       scrollInto();
-      observer.disconnect();
+      if (lastRect && lastRect.top === rect.top && lastRect.bottom === rect.bottom) {
+        observer.disconnect();
+        return;
+      }
+      lastRect = rect;
     });
     observer.observe(content);
     return () => {
