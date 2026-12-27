@@ -542,7 +542,7 @@ export default function Curator() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link to="/admin" className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10">Back to Admin</Link>
+          <Link to="/admin" className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10 min-h-11">Back to Admin</Link>
           <button
             type="button"
             onClick={() => {
@@ -552,7 +552,7 @@ export default function Curator() {
               void queryClient.invalidateQueries({ queryKey: ['curator-operator-models', activeSessionId] });
               void queryClient.invalidateQueries({ queryKey: ['curator-operator-confirmations'] });
             }}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10"
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10 min-h-11"
           >
             <RefreshCw size={14} /> Refresh
           </button>
@@ -713,7 +713,7 @@ export default function Curator() {
             <h2 className="text-lg font-bold text-white flex items-center gap-2"><Clock3 size={18} className="text-indigo-300" /> Per-job view</h2>
             <p className="text-xs text-slate-500 mt-1">Inspect jobs, events, progress, and review status via Curator operator tools.</p>
           </div>
-          <Link to="/workspaces" className="inline-flex items-center gap-2 text-sm text-indigo-300 hover:text-indigo-200">
+          <Link to="/workspaces" className="inline-flex items-center gap-2 text-sm text-indigo-300 hover:text-indigo-200 min-h-11">
             Open Workspaces <ExternalLink size={14} />
           </Link>
         </div>

@@ -101,7 +101,7 @@ export const JarvisLabAdmin = () => {
         <p className="text-slate-400">You don't have permission to view this page.</p>
         <button
           onClick={() => navigate('/lab')}
-          className="glass-button px-6 py-3 text-xs font-black uppercase tracking-widest"
+          className="glass-button px-6 py-3 text-xs font-black uppercase tracking-widest min-h-11"
         >
           Go to Jarvis Lab
         </button>
