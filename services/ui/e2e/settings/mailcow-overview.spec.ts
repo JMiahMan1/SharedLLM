@@ -233,7 +233,7 @@ test('history charts show with Day/Week/90-day picker', async ({ page }, info) =
   await expect(card.getByTestId('mailcow-history-mailboxes-used')).toBeVisible();
   await expect(card.getByTestId('mailcow-history-queue-waiting')).toBeVisible();
   await expect(card.getByTestId('mailcow-history-quarantine-held')).toBeVisible();
-  await expect(card.getByTestId('mailcow-history-disk-usage-')).toBeVisible();
+  await expect(card.getByTestId('mailcow-history-disk-usage-%')).toBeVisible();
   await expect(card.getByTestId('period-90day')).toHaveAttribute('aria-checked', 'true');
   await look(page, info, 'mailcow-overview-card', '9-history');
 });
