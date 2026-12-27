@@ -123,7 +123,7 @@ const Modal: FC<ModalProps> = ({ isOpen, onClose, title, children, size, fullScr
               <button
                 onClick={onClose}
                 aria-label="Close dialog"
-                className="flex h-11 w-11 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 transition-all hover:bg-white/5 hover:text-white"
+                className="flex items-center justify-center h-9 w-9 shrink-0 text-slate-400 hover:text-white hover:bg-white/5 rounded-xl transition-all pointer-coarse:h-11 pointer-coarse:w-11"
               >
                 <X size={22} />
               </button>
