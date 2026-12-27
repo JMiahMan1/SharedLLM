@@ -96,7 +96,7 @@ test.describe('WritingVoice dialog functional (hermetic-mobile, hermetic-small-p
       learnMailButton.click(),
     ]);
     expect(mailRequest.method()).toBe('POST');
-    await expect(page.getByText(/Draft ready and switched on/)).toBeVisible();
+    await expect(page.getByText(/Draft ready/)).toBeVisible();
 
     await page.screenshot({ path: '.tmp/writing-voice-dialog-functional.png', fullPage: true });
   });

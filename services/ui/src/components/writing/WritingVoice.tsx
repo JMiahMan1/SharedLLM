@@ -108,8 +108,8 @@ export default function WritingVoice({ workspaceId, documentPaths }: { workspace
     setNotice(null);
     try {
       const result = await learnWritingVoice();
-      setVoice({ enabled: true, description: (result.draft || '').slice(0, MAX) }); // Kept only with Save.
-      setNotice('Draft ready and switched on. Read it, change it if you like, then press Save.');
+      setVoice((v) => ({ ...v, description: (result.draft || '').slice(0, MAX) })); // Kept only with Save.
+      setNotice('Draft ready. Read it, change it if you like, then press Save.');
     } catch (err) {
       setError(writingVoiceError(err, 'Could not learn from your sent mail.'));
     } finally {
@@ -123,8 +123,8 @@ export default function WritingVoice({ workspaceId, documentPaths }: { workspace
     setNotice(null);
     try {
       const result = await learnWritingVoiceFromDocuments(payload);
-      setVoice({ enabled: true, description: (result.draft || '').slice(0, MAX) }); // Kept only with Save.
-      setNotice('Draft ready from your documents and switched on. Read it, change it if you like, then press Save.');
+      setVoice((v) => ({ ...v, description: (result.draft || '').slice(0, MAX) })); // Kept only with Save.
+      setNotice('Draft ready from your documents. Read it, change it if you like, then press Save.');
     } catch (err) {
       setError(writingVoiceError(err, 'Could not learn from your documents.'));
     } finally {
