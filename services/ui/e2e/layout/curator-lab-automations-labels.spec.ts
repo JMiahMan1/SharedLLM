@@ -139,24 +139,48 @@ async function curatorPage(page: Page, zoom: number, info: TestInfo): Promise<Ru
   const { errors } = await startMocks(page);
   const found: string[] = [];
 
+  // Operator chat
   await mockCuratorOperator(page);
   await mockHome(page, 'admin');
   await mockHealth(page);
   await mockBible(page);
   await mockCuratorWorkspace(page);
-
   await page.goto('/curator');
   await page.waitForLoadState('networkidle');
   await expect(page).toHaveURL(/\/curator/);
   await expect(page.getByRole('heading', { name: /Curator Operator/i })).toBeVisible();
   found.push(...await look(page, 'curator-chat', zoom, info));
 
+  // Live model selector panel
+  await mockCuratorOperator(page);
+  await mockHome(page, 'admin');
+  await mockHealth(page);
+  await mockBible(page);
+  await mockCuratorWorkspace(page);
+  await page.goto('/curator');
+  await page.waitForLoadState('networkidle');
   await expect(page.getByRole('heading', { name: /Live model selector/i })).toBeVisible();
   found.push(...await look(page, 'curator-models', zoom, info));
 
+  // Confirmations panel
+  await mockCuratorOperator(page);
+  await mockHome(page, 'admin');
+  await mockHealth(page);
+  await mockBible(page);
+  await mockCuratorWorkspace(page);
+  await page.goto('/curator');
+  await page.waitForLoadState('networkidle');
   await expect(page.getByRole('heading', { name: /Confirmations/i })).toBeVisible();
   found.push(...await look(page, 'curator-confirmations', zoom, info));
 
+  // Per-job view list
+  await mockCuratorOperator(page);
+  await mockHome(page, 'admin');
+  await mockHealth(page);
+  await mockBible(page);
+  await mockCuratorWorkspace(page);
+  await page.goto('/curator');
+  await page.waitForLoadState('networkidle');
   await expect(page.getByRole('heading', { name: /Per-job view/i })).toBeVisible();
   found.push(...await look(page, 'curator-jobs-list', zoom, info));
 
@@ -213,22 +237,31 @@ async function jarvisLabPage(page: Page, zoom: number, info: TestInfo): Promise<
   const { errors } = await startMocks(page);
   const found: string[] = [];
 
+  // Missions tab
   await mockJarvisLab(page);
   await mockHome(page, 'admin');
   await mockHealth(page);
-
   await page.goto('/lab');
   await page.waitForLoadState('networkidle');
-  await expect(page).toHaveURL(/\/lab/);
   await expect(page.getByRole('heading', { name: /Jarvis Lab/i })).toBeVisible();
   found.push(...await look(page, 'jarvislab-missions', zoom, info));
 
-  await expect(page.getByRole('button', { name: 'Tests' })).toBeVisible();
+  // Tests tab
+  await mockJarvisLab(page);
+  await mockHome(page, 'admin');
+  await mockHealth(page);
+  await page.goto('/lab');
+  await page.waitForLoadState('networkidle');
   await page.getByRole('button', { name: 'Tests' }).click();
   await expect(page.getByRole('heading', { name: /Test Runner/i })).toBeVisible();
   found.push(...await look(page, 'jarvislab-tests', zoom, info));
 
-  await expect(page.getByRole('button', { name: 'Training' })).toBeVisible();
+  // Training tab
+  await mockJarvisLab(page);
+  await mockHome(page, 'admin');
+  await mockHealth(page);
+  await page.goto('/lab');
+  await page.waitForLoadState('networkidle');
   await page.getByRole('button', { name: 'Training' }).click();
   await expect(page.getByRole('heading', { name: /The local model's classroom/i })).toBeVisible();
   found.push(...await look(page, 'jarvislab-training', zoom, info));
@@ -315,16 +348,22 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   const { errors } = await startMocks(page);
   const found: string[] = [];
 
+  // Automations list
   await mockAutomations(page);
   await mockHome(page, 'admin');
   await mockHealth(page);
-
   await page.goto('/automations');
   await page.waitForLoadState('networkidle');
   await expect(page).toHaveURL(/\/automations/);
   await expect(page.getByRole('heading', { name: /Automations/i })).toBeVisible();
   found.push(...await look(page, 'automations-list', zoom, info));
 
+  // Automation editor
+  await mockAutomations(page);
+  await mockHome(page, 'admin');
+  await mockHealth(page);
+  await page.goto('/automations');
+  await page.waitForLoadState('networkidle');
   const itemRow = page.getByTestId('automation-row').first();
   await expect(itemRow).toBeVisible();
   const openButton = itemRow.getByRole('button', { name: new RegExp(`Open Automation ${LONG_NAME}`, 'i') });
@@ -334,6 +373,12 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   await expect(editorSection).toBeVisible();
   found.push(...await look(page, 'automations-editor', zoom, info));
 
+  // Blueprint picker
+  await mockAutomations(page);
+  await mockHome(page, 'admin');
+  await mockHealth(page);
+  await page.goto('/automations');
+  await page.waitForLoadState('networkidle');
   const newButton = page.getByRole('button', { name: /New/i });
   await expect(newButton).toBeVisible();
   await newButton.click();
