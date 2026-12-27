@@ -19,7 +19,7 @@ import aiohttp
 from fastapi import APIRouter, HTTPException, Request
 
 from services.gateway import local_ai
-from services.gateway.config import IDENTITY_SVC, INTERNAL_SECRET
+from services.gateway.config import IDENTITY_SVC, INTERNAL_SECRET, WORKSPACE_RUNTIME_SVC
 from services.gateway.llm_providers import get_provider, strip_thinking_blocks
 from services.gateway.messaging import PRIORITY_LOW
 from services.gateway.writing_help import _names
@@ -102,6 +102,33 @@ async def _mail_call(method: str, path: str, *, user: str, params: dict | None =
     if 200 <= status < 300:
         return body if body is not None else {}
     detail = "The mail service did not answer as expected"
+    if isinstance(body, dict) and body.get("detail"):
+        detail = str(body.get("detail"))[:300]
+    raise HTTPException(status_code=status if status >= 400 else 502, detail=detail)
+
+
+async def _workspace_call(method: str, path: str, *, user: str, json: dict | None = None) -> Any:
+    """Call the workspace runtime service for one person's files."""
+    headers = {"X-Internal-Secret": INTERNAL_SECRET, "X-User-Id": user}
+    try:
+        async with shared_http_client() as client, client.request(
+            method,
+            f"{WORKSPACE_RUNTIME_SVC.rstrip('/')}{path}",
+            json=json,
+            headers=headers,
+            timeout=_TIMEOUT,
+        ) as resp:
+            status = resp.status
+            try:
+                body = await resp.json(content_type=None)
+            except Exception:
+                body = None
+    except Exception as err:
+        log.warning("workspace runtime unreachable for writing voice learn (%s)", type(err).__name__)
+        raise HTTPException(status_code=503, detail="The workspace service did not answer") from None
+    if 200 <= status < 300:
+        return body if body is not None else {}
+    detail = "The workspace service did not answer as expected"
     if isinstance(body, dict) and body.get("detail"):
         detail = str(body.get("detail"))[:300]
     raise HTTPException(status_code=status if status >= 400 else 502, detail=detail)
@@ -271,7 +298,33 @@ async def _gather_sent_samples(user: str) -> list[str]:
     return samples
 
 
-@router.post("/voice/learn")
+async def _gather_document_samples(user: str, workspace_id: str, file_paths: list[str]) -> list[str]:
+    """Read the person's chosen documents and clean them for learning."""
+    samples: list[str] = []
+    total = 0
+    for path in file_paths[:_MAX_MESSAGES]:
+        try:
+            detail = await _workspace_call(
+                "POST",
+                "/files/read",
+                user=user,
+                json={"workspace_id": workspace_id, "relative_path": path, "max_bytes": 200000},
+            )
+        except HTTPException:
+            continue
+        if not isinstance(detail, dict):
+            continue
+        text = str(detail.get("content") or detail.get("text") or "").strip()
+        if not text:
+            continue
+        cleaned = _own_words(text)
+        if len(re.findall(r"\w+", re.sub(r"\[\w+\]", "", cleaned))) < 5:
+            continue
+        samples.append(cleaned)
+        total += len(cleaned)
+        if len(samples) >= _MAX_MESSAGES or total >= _MAX_SAMPLE_CHARS:
+            break
+    return samples
 async def learn_writing_voice(request: Request):
     """Draft a writing-voice description from the person's own sent mail.
 
@@ -346,6 +399,128 @@ async def learn_writing_voice(request: Request):
         )
     except Exception as exc:
         log.warning("writing voice learn LLM call failed: %s", type(exc).__name__)
+        detail = str(exc).strip()
+        transient = (
+            isinstance(exc, TimeoutError)
+            or re.search(r"\bHTTP\s+(?:429|502|503|504)\b", detail) is not None
+            or any(
+                token in detail.lower()
+                for token in (
+                    "benchmark_busy",
+                    "queue_timeout",
+                    "no slots available",
+                    "no llama-server slots",
+                    "temporarily unavailable",
+                    "waiting for model",
+                    "model is currently loading",
+                )
+            )
+        )
+        from services.gateway.llm_providers import SlotBusyError
+
+        if isinstance(exc, SlotBusyError) or transient:
+            raise HTTPException(status_code=503, detail="The model is busy or unavailable right now. Try again.") from exc
+        raise HTTPException(status_code=503, detail="The model is not available right now. Try again.") from exc
+
+    draft_text = strip_thinking_blocks(draft or "").strip()
+    if not draft_text:
+        raise HTTPException(status_code=503, detail="The model did not answer. Try again.")
+
+    # Hard cap: keep it within the stored description limit.
+    if len(draft_text) > _MAX_DESC:
+        draft_text = draft_text[:_MAX_DESC].rstrip()
+
+    return {"ok": True, "draft": draft_text, "samples_used": len(samples)}
+
+
+# --- learn from documents ------------------------------------------------------
+
+@router.post("/voice/learn-documents")
+async def learn_writing_voice_from_documents(request: Request):
+    """Draft a writing-voice description from documents the person chose.
+
+    The draft is only returned; it is saved when the person chooses Save.
+    """
+    from services.gateway import main as gateway
+    from services.gateway.main import get_assistant_model, get_llm_settings
+
+    ident = await gateway._acting_identity(request)
+    username = _refuse_shared_default(ident)
+
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    workspace_id = payload.get("workspace_id")
+    file_paths = payload.get("file_paths")
+    if not workspace_id or not isinstance(file_paths, list) or not file_paths:
+        raise HTTPException(status_code=400, detail="Provide workspace_id and a non-empty file_paths list")
+
+    settings = await get_llm_settings()
+    # Writing help stays on the local model: text never leaves to a cloud model.
+    if not local_ai.uses_local_llm(settings):
+        raise HTTPException(
+            status_code=503,
+            detail="Choose a local model in Admin > LLM Settings before learning your writing voice.",
+        )
+
+    samples = await _gather_document_samples(username, workspace_id, file_paths)
+    if len(samples) < _MIN_USABLE:
+        raise HTTPException(
+            status_code=422,
+            detail="There are not enough usable words in those documents yet. Add more writing first.",
+        )
+
+    # Bound the sample size given to the model.
+    sample_text = ""
+    for s in samples:
+        if sample_text:
+            sample_text += "\n\n---\n\n"
+        sample_text += s
+        if len(sample_text) >= _MAX_SAMPLE_CHARS:
+            sample_text = sample_text[:_MAX_SAMPLE_CHARS]
+            break
+
+    provider = await get_provider(settings)
+    model = await get_assistant_model()
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You describe how a person writes, based on examples of their own documents. "
+                "Describe only writing style: greeting, closing, sentence length, humour, formality, "
+                "and favourite turns of phrase. Do not include any facts, names, numbers, addresses, "
+                "links, or personal details. Do not judge the writing. Do not give advice. "
+                "Write a short plain-text description in second person (e.g. 'You usually...'). "
+                "Return only the description, no headings, no bullets, no analysis."
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                "These are examples of my documents. [name], [number] and [link] stand for what was taken out. "
+                "Describe my writing style in at most 120 words:\n\n" + sample_text
+            ),
+        },
+    ]
+
+    try:
+        draft = await provider.generate(
+            model=model,
+            messages=messages,
+            options={
+                "temperature": 0.2,
+                "num_predict": 400,
+                "priority": PRIORITY_LOW,
+                "queue_timeout": 60.0,
+                "request_source": "shared-llm/writing-voice-learn-documents",
+            },
+        )
+    except Exception as exc:
+        log.warning("writing voice learn-documents LLM call failed: %s", type(exc).__name__)
         detail = str(exc).strip()
         transient = (
             isinstance(exc, TimeoutError)
