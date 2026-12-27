@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import userEvent from '@testing-library/user-event';
@@ -29,6 +29,17 @@ const okHistory = {
     { at: '2026-05-06T08:00:00Z', mailboxes_used: 50, mailboxes_total: 100, mailboxes_active: 40, queue_waiting: 1, quarantine_held: 0, disk_used_percent: 20, disk_used: 1000, disk_total: 5000 },
     { at: '2026-05-06T09:00:00Z', mailboxes_used: 60, mailboxes_total: 100, mailboxes_active: 45, queue_waiting: 2, quarantine_held: 1, disk_used_percent: 25, disk_used: 1200, disk_total: 5000 },
     { at: '2026-05-06T10:00:00Z', mailboxes_used: 70, mailboxes_total: 100, mailboxes_active: 50, queue_waiting: 3, quarantine_held: 2, disk_used_percent: 30, disk_used: 1500, disk_total: 5000 },
+  ],
+};
+
+// Day history has a distinctive value (111) so the test can prove the period
+// was passed through and the data was refetched, not just reformatted.
+const dayHistory = {
+  status: 'SUCCESS',
+  period: 'day',
+  points: [
+    { at: '2026-05-06T08:00:00Z', mailboxes_used: 111, mailboxes_total: 100, mailboxes_active: 40, queue_waiting: 1, quarantine_held: 0, disk_used_percent: 20, disk_used: 1000, disk_total: 5000 },
+    { at: '2026-05-06T09:00:00Z', mailboxes_used: 112, mailboxes_total: 100, mailboxes_active: 45, queue_waiting: 2, quarantine_held: 1, disk_used_percent: 25, disk_used: 1200, disk_total: 5000 },
   ],
 };
 
@@ -159,12 +170,24 @@ describe('MailcowOverviewCard', () => {
     server.use(
       http.get('/api/mail/mailcow/overview', () => HttpResponse.json(okOverview)),
       http.get('/api/mail/mailcow/logs', () => HttpResponse.json(okLogs)),
-      http.get('/api/mail/mailcow/history', () => HttpResponse.json(okHistory)),
+      http.get('/api/mail/mailcow/history', ({ request }) => {
+        const url = new URL(request.url);
+        const period = url.searchParams.get('period') || '90day';
+        return HttpResponse.json(period === 'day' ? dayHistory : okHistory);
+      }),
     );
     renderWithProviders(<MailcowOverviewCard />);
-    await screen.findByTestId('mailcow-history-mailboxes-used');
+    // 90-day shows 3 bars (one per point); the chart testid confirms it rendered.
+    const mailboxesChart = await screen.findByTestId('mailcow-history-mailboxes-used');
+    expect(mailboxesChart.querySelectorAll('[data-testid^="health-range-bar-"]')).toHaveLength(3);
     await userEvent.click(screen.getByTestId('period-day'));
     expect(screen.getByTestId('period-day')).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('period-90day')).toHaveAttribute('aria-checked', 'false');
+    // Day refetched with period=day: 2 bars (dayHistory has 2 points), proving the
+    // period was passed through and the data was refetched, not just reformatted.
+    await vi.waitFor(() => {
+      const chart = screen.getByTestId('mailcow-history-mailboxes-used');
+      expect(chart.querySelectorAll('[data-testid^="health-range-bar-"]')).toHaveLength(2);
+    });
   });
 });
