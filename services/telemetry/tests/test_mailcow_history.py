@@ -130,6 +130,63 @@ def test_save_snapshot_stores_none_for_missing(rc):
     assert stored["disk_used_percent"] is None
 
 
+def test_mailcow_numbers_maps_real_parts_body():
+    """A real overview parts body maps to non-None snapshot numbers."""
+    body = {
+        "configured": True,
+        "url": "https://mail.example.com",
+        "parts": {
+            "mailboxes": {
+                "ok": True,
+                "data": {"total": 3, "active": 2, "used_bytes": 99, "last_sign_ins": {}},
+            },
+            "domains": {"ok": True, "data": {"total": 2, "active": 1}},
+            "queue": {"ok": True, "data": {"waiting": 2}},
+            "quarantine": {"ok": True, "data": {"held": 3}},
+            "services": {"ok": True, "data": {"postfix-mailcow": "running"}},
+            "disk": {
+                "ok": True,
+                "data": {"disk": "/dev/vda1", "used": "11G", "total": "40G", "used_percent": "28%"},
+            },
+            "version": {"ok": True, "data": "2026-11"},
+        },
+    }
+
+    class _Resp:
+        status = 200
+
+        async def json(self, content_type=None):
+            return body
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _Client:
+        def get(self, url, *, headers):
+            return _Resp()
+
+    async def _run():
+        async def _admins(_client):
+            return ["admin"]
+
+        with patch.object(main.notices, "admins", _admins):
+            return await main._mailcow_numbers(_Client())
+
+    snap = anyio.run(_run)
+    assert snap is not None
+    assert snap["mailboxes_used"] == 99
+    assert snap["mailboxes_total"] == 3
+    assert snap["mailboxes_active"] == 2
+    assert snap["queue_waiting"] == 2
+    assert snap["quarantine_held"] == 3
+    assert snap["disk_used_percent"] == 28.0
+    assert snap["disk_used"] == 11
+    assert snap["disk_total"] == 40
+
+
 # --- route fakes ------------------------------------------------------------
 
 class _FakeResponse:
