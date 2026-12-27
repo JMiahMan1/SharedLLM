@@ -407,7 +407,7 @@ function WrittenWorks() {
     onError: (error) => toast.error(errorText(error, 'The image could not be edited')),
   });
 
-  const field = 'mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-2 text-base font-normal text-white';
+  const field = 'mt-1 min-h-11 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-2 text-base font-normal text-white';
   const label = 'text-xs font-black uppercase tracking-widest text-slate-500';
 
   return (

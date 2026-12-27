@@ -193,7 +193,7 @@ export default function TeacherTracesCard() {
           <select
             value={format}
             onChange={(event) => setFormat(event.target.value as 'openai' | 'sharegpt')}
-            className="rounded-lg border border-white/10 bg-black/30 px-2 py-2 text-white"
+            className="min-h-11 rounded-lg border border-white/10 bg-black/30 px-2 py-2 text-base text-white"
           >
             <option value="openai">OpenAI messages</option>
             <option value="sharegpt">ShareGPT</option>
