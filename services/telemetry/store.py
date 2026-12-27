@@ -1378,7 +1378,9 @@ async def get_mailcow_history(rc, period_days: int) -> list[dict[str, Any]]:
     out.sort(key=lambda item: item.get("at", ""))
     if len(out) > MAILCOW_MAX_POINTS:
         step = len(out) / MAILCOW_MAX_POINTS
-        out = [out[int(i * step)] for i in range(MAILCOW_MAX_POINTS)]
+        thinned = [out[int(i * step)] for i in range(MAILCOW_MAX_POINTS - 1)]
+        thinned.append(out[-1])
+        out = thinned
     return out
 
 

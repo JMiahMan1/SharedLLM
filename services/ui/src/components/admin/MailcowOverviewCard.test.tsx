@@ -26,9 +26,9 @@ const okHistory = {
   status: 'SUCCESS',
   period: '90day',
   points: [
-    { at: 1766400000, mailboxes_used: 50, mailboxes_total: 100, mailboxes_active: 40, queue_waiting: 1, quarantine_held: 0, disk_used_percent: 20, disk_used: 1000, disk_total: 5000 },
-    { at: 1766436000, mailboxes_used: 60, mailboxes_total: 100, mailboxes_active: 45, queue_waiting: 2, quarantine_held: 1, disk_used_percent: 25, disk_used: 1200, disk_total: 5000 },
-    { at: 1766472000, mailboxes_used: 70, mailboxes_total: 100, mailboxes_active: 50, queue_waiting: 3, quarantine_held: 2, disk_used_percent: 30, disk_used: 1500, disk_total: 5000 },
+    { at: '2026-05-06T08:00:00Z', mailboxes_used: 50, mailboxes_total: 100, mailboxes_active: 40, queue_waiting: 1, quarantine_held: 0, disk_used_percent: 20, disk_used: 1000, disk_total: 5000 },
+    { at: '2026-05-06T09:00:00Z', mailboxes_used: 60, mailboxes_total: 100, mailboxes_active: 45, queue_waiting: 2, quarantine_held: 1, disk_used_percent: 25, disk_used: 1200, disk_total: 5000 },
+    { at: '2026-05-06T10:00:00Z', mailboxes_used: 70, mailboxes_total: 100, mailboxes_active: 50, queue_waiting: 3, quarantine_held: 2, disk_used_percent: 30, disk_used: 1500, disk_total: 5000 },
   ],
 };
 
