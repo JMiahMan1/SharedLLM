@@ -384,11 +384,15 @@ async function mockAutomations(page: Page): Promise<void> {
   await page.route('**/api/homehub/automations/catalog', async (route) => {
     await route.fulfill({
       json: {
-        triggers: [],
+        triggers: [
+          { type: 'event', label: 'Event', fields: [{ name: 'event_type', label: 'Event type', kind: 'text' }] },
+        ],
         conditions: [],
-        actions: [{ type: 'turn_on', label: 'Turn on', fields: [] }],
+        actions: [
+          { type: 'turn_on', label: 'Turn on', fields: [] },
+        ],
         services: [{ domain: 'light', services: { turn_on: { name: 'turn_on', fields: [] } } }],
-        entities: [],
+        entities: [{ entity_id: 'light.long_name_test', name: `Light ${LONG_NAME}`, domain: 'light' }],
       },
     });
   });

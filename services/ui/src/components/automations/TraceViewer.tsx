@@ -45,7 +45,7 @@ export default function TraceViewer({ item, onClose }: { item: AutomationItem; o
                 <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left" onClick={() => setOpen(t)}>
                   <span className="min-w-0">
                     <span className="block text-sm text-white">{clock(t.started)}</span>
-                    <span className="block truncate text-xs text-slate-500">{t.trigger?.description || 'Run'}</span>
+                    <span className="block break-words [overflow-wrap:anywhere] text-xs text-slate-500">{t.trigger?.description || 'Run'}</span>
                   </span>
                   <span className={`shrink-0 text-xs ${RESULT_TONES[t.result] ?? 'text-slate-300'}`}>{TRACE_RESULT_LABELS[t.result] ?? t.result}</span>
                 </button>

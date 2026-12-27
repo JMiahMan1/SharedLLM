@@ -107,7 +107,7 @@ export function EntityPicker({
         <div className="flex flex-wrap gap-1.5">
           {value.map((id) => (
             <span key={id} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-white/10 bg-white/5 pl-2.5 text-xs text-slate-200">
-              <span className="max-w-[14rem] truncate">{byId.get(id)?.name || id}</span>
+              <span className="max-w-[14rem] break-words [overflow-wrap:anywhere]">{byId.get(id)?.name || id}</span>
               {!disabled && (
                 <button
                   type="button"
@@ -170,7 +170,7 @@ export function JsonBox({ value, onChange, label, rows = 4, disabled }: {
   return (
     <Field label={label}>
       <textarea
-        className={`${INPUT} font-mono text-xs`}
+        className={`${INPUT} font-mono text-base`}
         rows={rows}
         value={text}
         disabled={disabled}
