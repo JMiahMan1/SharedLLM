@@ -524,11 +524,55 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
             raise HTTPException(401, detail="Unauthorized")
         return p
 
+    def _stable_ids_for_entity(ent: Any) -> set[str]:
+        """Stable ids that identify the physical device (never a name)."""
+        ids: set[str] = set()
+        uid = str(getattr(ent, "unique_id", "") or "").strip()
+        if uid:
+            ids.add(uid.lower())
+            ids.add(uid.lower().replace("-", "").replace(":", "").replace(" ", ""))
+        dev = runtime.hub.devices.get(getattr(ent, "device_id", "") or "")
+        if dev is not None:
+            for ident in (dev.identifiers or []):
+                if isinstance(ident, (list, tuple)) and len(ident) >= 2:
+                    val = str(ident[1] or "").strip().lower()
+                    if val:
+                        ids.add(val)
+                        ids.add(val.replace("-", "").replace(":", "").replace(" ", ""))
+            serial = str(getattr(dev, "serial_number", "") or "").strip().lower()
+            if serial:
+                ids.add(serial)
+        return {i for i in ids if i}
+
+    def _finding_matches_entity(finding: dict[str, Any], stable_ids: set[str]) -> bool:
+        """True when an SSDP/discovery finding belongs to the same device (by stable id, never name)."""
+        if not stable_ids:
+            return False
+        candidates: list[str] = []
+        for key in ("id",):
+            v = str(finding.get(key) or "").strip().lower()
+            if v:
+                candidates.append(v)
+        for v in (finding.get("ids") or []):
+            s = str(v or "").strip().lower()
+            if s:
+                candidates.append(s)
+        props = finding.get("props") or {}
+        for key in ("uuid", "serial"):
+            s = str(props.get(key) or "").strip().lower()
+            if s:
+                candidates.append(s)
+        for cand in candidates:
+            norm = cand.replace("-", "").replace(":", "").replace(" ", "")
+            if cand in stable_ids or norm in stable_ids:
+                return True
+        return False
+
     async def get_entry_address(request: Request, entity_id: str) -> dict[str, Any]:
         """Internal, authenticated way to ask the hub for the current address of an entity's entry.
         Looks first at ``entry.data["host"]`` or ``entry.options["host"]`` (the LG driver keeps
         ``options["mac"]`` for Wake-on-LAN), without sending any key or secret in the answer.
-        Returns ``{"host": "<ip>"}``.
+        Returns ``{"host": "<ip>", "id": "<stable id>"}``.
         """
         p = principal(request)
         if not p.is_admin:
@@ -540,16 +584,47 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
         entry = hub.config_entries.get(ent.config_entry_id or "")
         if not entry or entry.disabled_by:
             raise HTTPException(404, detail=f"entry '{ent.config_entry_id}' not found or disabled")
+        stable_id = str(getattr(ent, "unique_id", "") or "")
         for source_key in ("data", "options"):
             src = getattr(entry, source_key, None) or {}
             host = str(src.get("host") or "")
             if host:
-                return {"host": host}
+                return {"host": host, "id": stable_id}
         raise HTTPException(404, detail=f"no host known for entry '{ent.config_entry_id}'")
 
     @app.get("/hub/entry_address/{entity_id}")
     async def entry_address_get(entity_id: str, request: Request) -> dict[str, Any]:
         return await get_entry_address(request, entity_id)
+
+    @app.post("/hub/rescan_entry_address/{entity_id}")
+    async def rescan_entry_address(entity_id: str, request: Request) -> dict[str, Any]:
+        """Trigger the existing SSDP discovery and return the current address for
+        the entity's device, matched by stable id only (never by name).
+
+        Internal, authenticated. Returns ``{"host": "<ip>", "id": "<stable id>"}``
+        when a discovered device with a matching stable id is found.
+        """
+        p = principal(request)
+        if not p.is_admin:
+            raise HTTPException(403, detail="Admin required")
+        hub = runtime.hub
+        ent = hub.entities.get(entity_id)
+        if not ent or ent.config_entry_id is None:
+            raise HTTPException(404, detail=f"entity '{entity_id}' not found")
+        stable_ids = _stable_ids_for_entity(ent)
+        stable_id = str(getattr(ent, "unique_id", "") or "")
+        discovery = getattr(runtime, "discovery", None)
+        if discovery is None:
+            raise HTTPException(503, detail="discovery not available")
+        # Run the existing SSDP discovery now (every network the hub reaches).
+        await discovery.scan(reason=f"rescan for {entity_id}")
+        for finding in (discovery.findings or {}).values():
+            if not _finding_matches_entity(finding, stable_ids):
+                continue
+            host = str(finding.get("host") or "").strip()
+            if host:
+                return {"host": host, "id": stable_id}
+        raise HTTPException(404, detail=f"no discovered device matching '{entity_id}'")
 
     @app.middleware("http")
     async def _limited_users(request: Request, call_next: Any) -> Response:
