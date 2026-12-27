@@ -49,6 +49,9 @@ class FakeRedis:
         return self.sets.get(key, set())
 
     async def zadd(self, key, mapping):
+        for member, score in mapping.items():
+            if not isinstance(score, (int, float)):
+                raise ValueError(f"score for {member!r} is not a number: {score!r}")
         self.zsets.setdefault(key, {}).update(mapping)
         return len(mapping)
 

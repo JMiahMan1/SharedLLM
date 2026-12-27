@@ -1355,7 +1355,7 @@ async def save_mailcow_snapshot(rc, snapshot: dict[str, Any]) -> None:
     never mail content, addresses or secrets. Kept for 90 days.
     """
     now = _time.time()
-    score = snapshot.get("at", now)
+    score = now
     cutoff = now - MAILCOW_TTL_SECONDS
     await rc.zadd(MAILCOW_PREFIX, {json.dumps(snapshot, sort_keys=True): score})
     await rc.zremrangebyscore(MAILCOW_PREFIX, 0, cutoff)
