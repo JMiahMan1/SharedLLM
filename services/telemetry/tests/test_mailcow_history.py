@@ -134,23 +134,64 @@ def test_save_snapshot_stores_none_for_missing(rc):
 
 
 def test_mailcow_numbers_maps_real_parts_body():
-    """A real overview parts body maps to non-None snapshot numbers."""
+    """A real overview parts body built from the mail client's actual output maps to non-None numbers.
+
+    The fixture is produced by the real MailcowClient (with webfetch mocked) and
+    transformed exactly as services/mail/setup_routes.py does, so this test fails
+    if the client's real payload keys drift from what _mailcow_numbers reads.
+    """
+    from services.mail import mailcow, webfetch
+
+    # Realistic MailCow API responses (the raw shapes the client's get() returns).
+    MAILBOXES = [
+        {"username": "a@example.com", "active": "1", "quota_used": 50_000_000_000, "last_imap_login": 1_766_400_000},
+        {"username": "b@example.com", "active": "1", "quota_used": 30_000_000_000, "last_imap_login": 1_766_300_000},
+        {"username": "c@example.com", "active": "0", "quota_used": 19_000_000_000, "last_imap_login": 0},
+    ]
+    QUEUE = [{"id": 1}, {"id": 2}]
+    QUARANTINE = [{"id": 1}, {"id": 2}, {"id": 3}]
+    VMAIL = {"disk": "/dev/vda1", "used": "11G", "total": "40G", "used_percent": "28%"}
+
+    def fake_fetch(method, url, *, headers=None, body=None, context=None, any_port=False, redirects=0, max_body=8 * 1024 * 1024):
+        path = url.split("/api/v1/get/")[-1] if "/api/v1/get/" in url else url
+        if path == "mailbox/all":
+            data = MAILBOXES
+        elif path == "mailq/all":
+            data = QUEUE
+        elif path == "quarantine/all":
+            data = QUARANTINE
+        elif path == "status/vmail":
+            data = VMAIL
+        else:
+            data = {}
+        return webfetch.WebAnswer(status=200, url=url, body=json.dumps(data).encode())
+
+    with patch("services.mail.webfetch.fetch", fake_fetch):
+        client = mailcow.MailcowClient(mailcow.MailcowConnection(
+            url="https://mail.example.com", auth="key", secret="fake-key"
+        ))
+        boxes = client.mailboxes()
+        queue_rows = client.mail_queue()
+        quarantine_rows = client.quarantine()
+        disk_data = client.vmail()
+
+    # Build the overview parts body exactly as services/mail/setup_routes.py does.
+    sign_ins = {str(row.get("username") or "").lower(): mailcow.last_sign_in(row) for row in boxes}
     body = {
         "configured": True,
         "url": "https://mail.example.com",
         "parts": {
-            "mailboxes": {
-                "ok": True,
-                "data": {"total": 3, "active": 2, "used_bytes": 99, "last_sign_ins": {}},
-            },
-            "domains": {"ok": True, "data": {"total": 2, "active": 1}},
-            "queue": {"ok": True, "data": {"waiting": 2}},
-            "quarantine": {"ok": True, "data": {"held": 3}},
+            "mailboxes": {"ok": True, "data": {
+                "total": len(boxes),
+                "active": sum(mailcow.is_active(row) for row in boxes),
+                "used_bytes": sum(int(row.get("quota_used") or 0) for row in boxes),
+                "last_sign_ins": sign_ins,
+            }},
+            "domains": {"ok": True, "data": {"total": 1, "active": 1}},
+            "queue": {"ok": True, "data": {"waiting": len(queue_rows)}},
+            "quarantine": {"ok": True, "data": {"held": len(quarantine_rows)}},
             "services": {"ok": True, "data": {"postfix-mailcow": "running"}},
-            "disk": {
-                "ok": True,
-                "data": {"disk": "/dev/vda1", "used": "11G", "total": "40G", "used_percent": "28%"},
-            },
+            "disk": {"ok": True, "data": disk_data},
             "version": {"ok": True, "data": "2026-11"},
         },
     }
@@ -180,11 +221,14 @@ def test_mailcow_numbers_maps_real_parts_body():
 
     snap = anyio.run(_run)
     assert snap is not None
-    assert snap["mailboxes_used"] == 99
+    # 3 mailboxes, 2 active, used_bytes = 50G + 30G + 19G = 99G
     assert snap["mailboxes_total"] == 3
     assert snap["mailboxes_active"] == 2
+    assert snap["mailboxes_used"] == 99_000_000_000
+    # queue has 2 entries, quarantine has 3
     assert snap["queue_waiting"] == 2
     assert snap["quarantine_held"] == 3
+    # disk from vmail(): "11G" used, "40G" total, "28%"
     assert snap["disk_used_percent"] == 28.0
     assert snap["disk_used"] == 11
     assert snap["disk_total"] == 40

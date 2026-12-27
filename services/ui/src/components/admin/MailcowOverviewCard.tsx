@@ -180,7 +180,8 @@ function thinForDisplay(points: MailcowHistoryPoint[], maxPoints: number): Mailc
 }
 
 /** One mini history chart for a single MailCow metric, rendered with the app's
-    existing HealthRangeChart. Missing values are shown as 0 with a "No data" label. */
+    existing HealthRangeChart. Buckets whose value is missing (a failed part) are
+    skipped so a gap is not drawn as a plunge to zero. */
 function HistoryChart({
   points,
   label,
@@ -197,15 +198,19 @@ function HistoryChart({
   const display = thinForDisplay(points, MAX_DISPLAY_POINTS);
   if (display.length < 2) return null;
 
-  const buckets = display.map((p, i) => {
-    const raw = valueOf(p);
-    return {
-      key: String(p.at ?? i),
-      label: shortDate(p.at, periodDays),
-      value: typeof raw === 'number' && Number.isFinite(raw) ? raw : 0,
-      missing: raw === undefined || raw === null,
-    };
-  });
+  const buckets = display
+    .map((p, i) => {
+      const raw = valueOf(p);
+      if (raw === undefined || raw === null || !Number.isFinite(raw)) return null;
+      return {
+        key: String(p.at ?? i),
+        label: shortDate(p.at, periodDays),
+        value: raw,
+      };
+    })
+    .filter((b): b is NonNullable<typeof b> => b !== null);
+
+  if (buckets.length < 2) return null;
 
   return (
     <div
