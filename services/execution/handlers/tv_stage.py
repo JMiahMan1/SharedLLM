@@ -1056,7 +1056,11 @@ async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -
                 elif ip == remembered:
                     candidate_id = stored_id
                 else:
-                    candidate_id = ""
+                    # Router/HA candidate: obtain the TV's own stable id from the
+                    # hub rescan/SSDP finding so _accept never receives an empty
+                    # candidate_id for a non-remembered address.
+                    rescan = await _hub_rescan_entry_address(eid)
+                    candidate_id = rescan.get("id", "").strip() if rescan else ""
                 return _accept(ip, candidate_id, paired_address=ip == remembered)
     # No candidate answered. Ask the hub to SSDP-scan now (every network it reaches)
     # and match the TV by its stable id only (never by name).
