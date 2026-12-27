@@ -56,20 +56,24 @@ test('writing voice dialog opens and shows learn-from-documents controls', async
   await page.goto('/workspaces?select=ws1');
   await page.waitForLoadState('networkidle');
 
+  const fileEntry = page.getByText('sample.md', { exact: true }).filter({ visible: true }).first();
+
   // The deep-link either shows the workspace list (sample.md visible directly) or opens
   // the IDE panel directly (tablet-portrait shows both at once, with sample.md hidden
-  // behind the panel). When the IDE panel is open, switch to its file tree via the
-  // "Explorer" tab (fallback: "Browse Files") so sample.md becomes clickable inside it.
+  // behind the drawer). Open the IDE fully via "Open SharedLLM", then switch to its file
+  // tree via "Explorer" so sample.md becomes clickable inside the IDE.
   if (await page.locator('[data-testid="workspace-ide"]').isVisible().catch(() => false)) {
-    const explorer = page.getByRole('button', { name: 'Explorer', exact: true });
-    const browseFiles = page.getByRole('button', { name: /browse files/i }).first();
-    if (await explorer.isVisible().catch(() => false)) {
-      await explorer.click();
-    } else if (await browseFiles.isVisible().catch(() => false)) {
-      await browseFiles.click();
+    const openWorkspace = page.getByRole('button', { name: /open sharedllm/i }).first();
+    if (await openWorkspace.isVisible().catch(() => false)) {
+      await openWorkspace.click();
+    }
+    if (!(await fileEntry.isVisible().catch(() => false))) {
+      const explorer = page.getByRole('button', { name: 'Explorer', exact: true });
+      if (await explorer.isVisible().catch(() => false)) {
+        await explorer.click();
+      }
     }
   }
-  const fileEntry = page.getByText('sample.md', { exact: true }).filter({ visible: true }).first();
   await expect(fileEntry).toBeVisible({ timeout: 10000 });
   await fileEntry.click();
 
