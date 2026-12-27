@@ -799,8 +799,10 @@ def test_webos_app_never_coming_to_the_front_is_a_failure_so_the_browser_tries(m
 
 def test_show_via_webos_app_reports_did_not_answer_when_no_host(monkeypatch, tmp_path):
     """When _webos_find_host returns no host, show_via_webos_app says the TV did not answer."""
+    # ruff: noqa: F401,F821
     import aiowebostv
 
+    # ruff: noqa: F401,F821
     monkeypatch.setitem(sys.modules, "aiowebostv", types.SimpleNamespace(WebOsClient=None))
 
     async def host_returns_none(*_a, **_k):
@@ -823,8 +825,10 @@ def test_show_via_webos_app_reports_did_not_answer_when_no_host(monkeypatch, tmp
 
 def test_show_via_webos_app_reports_not_allowed_when_host_found_but_key_mismatch(monkeypatch, tmp_path):
     """When _webos_find_host returns a host but trusted_key is None (id mismatch), show_via_webos_app says has not allowed Jarvis yet."""
+    # ruff: noqa: F401,F821
     import types as _types
 
+    # ruff: noqa: F401,F821
     monkeypatch.setitem(sys.modules, "aiowebostv", types.SimpleNamespace(WebOsClient=None))
 
     async def host_returns_with_key(*_a, **_k):
