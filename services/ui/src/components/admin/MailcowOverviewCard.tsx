@@ -10,6 +10,7 @@ import {
 } from '../../lib/mail';
 import { HEADER_ACTION } from '../ui/PageHeader';
 import MailcowLogsSection from './MailcowLogsSection';
+import HealthRangeChart from '../health/HealthRangeChart';
 
 const KEY = ['mail', 'mailcow-overview'];
 
@@ -178,8 +179,8 @@ function thinForDisplay(points: MailcowHistoryPoint[], maxPoints: number): Mailc
   return thinned;
 }
 
-/** One mini history bar chart for a single MailCow metric.
-    Missing values (None) are drawn as gaps -- not as zero. */
+/** One mini history chart for a single MailCow metric, rendered with the app's
+    existing HealthRangeChart. Missing values are shown as 0 with a "No data" label. */
 function HistoryChart({
   points,
   label,
@@ -196,49 +197,29 @@ function HistoryChart({
   const display = thinForDisplay(points, MAX_DISPLAY_POINTS);
   if (display.length < 2) return null;
 
-  const numeric = display.map((p) => valueOf(p)).filter((v): v is number => typeof v === 'number');
-  const max = numeric.length > 0 ? Math.max(1, ...numeric) : 1;
-  const min = numeric.length > 0 ? Math.min(...numeric) : 0;
-  const latest = valueOf(display[display.length - 1]);
-  const first = display[0];
-  const last = display[display.length - 1];
+  const buckets = display.map((p, i) => {
+    const raw = valueOf(p);
+    return {
+      key: String(p.at ?? i),
+      label: shortDate(p.at, periodDays),
+      value: typeof raw === 'number' && Number.isFinite(raw) ? raw : 0,
+      missing: raw === undefined || raw === null,
+    };
+  });
 
   return (
-    <figure
+    <div
       className="mt-2 min-w-0"
-      aria-label={`${label} history over ${periodDays} day${periodDays === 1 ? '' : 's'}. Lowest ${format(min)}, highest ${format(max)}, latest ${format(latest)}.`}
       data-testid={`mailcow-history-${label.toLowerCase().replace(/\s+/g, '-')}`}
     >
       <h4 className="text-sm font-semibold text-white mb-1">{label}</h4>
-      <div className="flex items-end gap-[2px] h-20 sm:h-24" role="group">
-        {display.map((p, i) => {
-          const v = valueOf(p);
-          const isGap = v === undefined || v === null;
-          const pct = isGap ? 0 : Math.max(2, Math.round((v / max) * 100));
-          return (
-            <div
-              key={i}
-              data-testid={`mailcow-bar-${label}-${i}`}
-              className="flex-1 min-w-[3px] flex flex-col justify-end h-full"
-              title={isGap ? 'No data' : format(v)}
-            >
-              {isGap ? (
-                <div className="w-full bg-white/5 h-[2px] rounded-sm" />
-              ) : (
-                <div
-                  className="w-full rounded-sm bg-gradient-to-t from-sky-400/70 to-sky-300"
-                  style={{ height: `${pct}%` }}
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <figcaption className="flex items-center justify-between mt-1 text-xs text-slate-400 min-w-0">
-        <span>{shortDate(first.at, periodDays)}</span>
-        <span>{shortDate(last.at, periodDays)}</span>
-      </figcaption>
-    </figure>
+      <HealthRangeChart
+        buckets={buckets}
+        formatValue={(v) => format(v)}
+        label={label}
+        accent="sky"
+      />
+    </div>
   );
 }
 
@@ -246,10 +227,21 @@ function HistoryChart({
 function HistorySection({
   points,
   periodDays,
+  isPending,
 }: {
   points: MailcowHistoryPoint[];
   periodDays: number;
+  isPending: boolean;
 }) {
+  if (isPending && points.length === 0) {
+    return (
+      <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 text-sm min-w-0">
+        <p className="flex items-center gap-2 text-slate-300">
+          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden /> Loading history…
+        </p>
+      </div>
+    );
+  }
   if (points.length === 0) {
     return (
       <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 text-sm min-w-0">
@@ -259,7 +251,14 @@ function HistorySection({
   }
   return (
     <section className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 min-w-0" aria-label="MailCow history charts">
-      <h3 className="text-sm font-semibold text-white mb-2">History</h3>
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <h3 className="text-sm font-semibold text-white">History</h3>
+        {isPending && (
+          <span className="flex items-center gap-1.5 text-xs text-slate-400">
+            <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden /> Updating…
+          </span>
+        )}
+      </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 min-w-0">
         <HistoryChart
           points={points}
@@ -348,7 +347,7 @@ export default function MailcowOverviewCard() {
     <section className="glass-panel rounded-2xl border border-white/10 p-4 sm:p-5" aria-label="MailCow overview" data-testid="mailcow-overview-card">
       <Head failed={partFailed || !!overview.error} onRetry={retry} />
       <div aria-live="polite" className="mt-3 text-sm">
-        {(overview.isPending || history.isPending) && (
+        {overview.isPending && (
           <p className="flex items-center gap-2 text-slate-300">
             <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden /> Loading
           </p>
@@ -373,7 +372,11 @@ export default function MailcowOverviewCard() {
             <div className="mt-3 flex items-start justify-between gap-3 min-w-0">
               <PeriodSelector period={period} onChange={setPeriod} />
             </div>
-            <HistorySection points={history.data?.points ?? []} periodDays={periodInfo.days} />
+            <HistorySection
+              points={history.data?.points ?? []}
+              periodDays={periodInfo.days}
+              isPending={history.isPending}
+            />
           </>
         )}
       </div>
