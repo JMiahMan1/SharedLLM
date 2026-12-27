@@ -511,14 +511,13 @@ class OllamaProvider(BaseLLMProvider):
 CLOUD_PROVIDER_DEFAULT_URLS: dict[str, str] = {
     "openrouter": "https://openrouter.ai/api/v1/chat/completions",
     "openai": "https://api.openai.com/v1/chat/completions",
-    "cline_pass": "https://api.cline.bot/api/v1/chat/completions",
 }
 
 
 class OpenAICompatibleProvider(BaseLLMProvider):
     """Generic OpenAI-compatible chat-completions client.
 
-    Backs OpenRouter, OpenAI, ClinePass and any other endpoint that speaks
+    Backs OpenRouter, OpenAI and any other endpoint that speaks
     the /v1/chat/completions contract. Provider-specific headers (e.g. the
     OpenRouter HTTP-Referer attribution) are only added when provider_name
     matches.
@@ -540,12 +539,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
     @staticmethod
     def _unwrap_envelope(data: Any) -> Any:
-        """Unwrap a {"data": {...}} completion envelope.
-
-        ClinePass returns non-streaming completions nested one level deep
-        ({"data": {"choices": [...]}}) instead of the flat OpenAI shape, while
-        its streaming SSE is flat. Unwrap the envelope so both parse alike.
-        """
+        """Unwrap a {"data": {...}} completion envelope if needed."""
         if isinstance(data, dict) and "choices" not in data:
             inner = data.get("data")
             if isinstance(inner, dict) and "choices" in inner:
@@ -674,12 +668,11 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
 
 # Context window used for a cloud provider when no per-provider override is set.
-# ClinePass serves 128K-context models, so a mission on it gets the full window
+# OpenRouter serves 128K-context models, so a mission on it gets the full window
 # instead of the local model's conservative VRAM cap.
 CLOUD_PROVIDER_DEFAULT_CTX: dict[str, int] = {
     "openrouter": 131072,
     "openai": 128000,
-    "cline_pass": 131072,
 }
 DEFAULT_CLOUD_CTX = 131072
 
