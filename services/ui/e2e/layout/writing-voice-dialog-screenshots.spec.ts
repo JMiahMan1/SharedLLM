@@ -54,27 +54,15 @@ async function mockApis(page: Page) {
 test('writing voice dialog opens and shows learn-from-documents controls', async ({ page }) => {
   await mockApis(page);
   await page.goto('/workspaces?select=ws1');
+  await page.waitForLoadState('networkidle');
 
-    // Open the workspace IDE (deep-link may race the list load).
-    const openWorkspace = page.getByRole('button', { name: /open sharedllm/i }).first();
-    const fileEntry = page.getByText('sample.md', { exact: true }).first();
-    const browseFiles = page.getByRole('button', { name: /browse files/i }).first();
-    await expect
-      .poll(async () => (await openWorkspace.isVisible().catch(() => false)) || (await fileEntry.isVisible().catch(() => false)) || (await browseFiles.isVisible().catch(() => false)) || (await page.locator('[data-testid="workspace-ide"]').isVisible().catch(() => false)))
-      .toBe(true);
-    const ideOpen = await page.locator('[data-testid="workspace-ide"]').isVisible().catch(() => false);
-    if (!ideOpen && !await fileEntry.isVisible().catch(() => false) && !await browseFiles.isVisible().catch(() => false)) {
-      await openWorkspace.click();
-    }
-    // If the file tree is not shown yet, open it from the welcome screen.
-    if (!await fileEntry.isVisible().catch(() => false)) {
-      if (await browseFiles.isVisible().catch(() => false)) {
-        await browseFiles.click();
-      }
-    }
-
-    await expect(fileEntry).toBeVisible();
-    await fileEntry.click();
+  const fileEntry = page.getByText('sample.md', { exact: true }).first();
+  // The deep-link either shows the workspace list (sample.md in the file list) or opens
+  // the IDE panel directly (sample.md in the explorer tree). Wait for sample.md and open
+  // the editor directly instead of clicking through "Open SharedLLM", which is blocked by
+  // the IDE panel's overlay intercepting pointer events.
+  await expect(fileEntry).toBeVisible({ timeout: 10000 });
+  await fileEntry.click();
 
     // Switch to the rich editor view where WritingVoice is shown.
     const richButton = page.getByRole('button', { name: 'Rich', exact: true });
