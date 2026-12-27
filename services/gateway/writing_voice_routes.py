@@ -415,11 +415,10 @@ async def learn_writing_voice(request: Request):
         )
 
     samples = await _gather_sent_samples(username)
-    total_words = sum(len(re.findall(r"\w+", re.sub(r"\[\w+\]", "", s))) for s in samples)
-    if total_words < _MIN_USABLE:
+    if len(samples) < _MIN_USABLE:
         raise HTTPException(
             status_code=422,
-            detail=f"Not enough sent messages to learn from yet ({total_words} of {_MIN_USABLE} words). Write a few more messages first.",
+            detail="There are not enough sent messages to learn from yet. Write a few more messages first.",
         )
 
     # Bound the sample size given to the model.
