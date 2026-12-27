@@ -12,7 +12,7 @@ import type {
 const cardClass = 'rounded-xl border border-white/10 bg-white/5 p-3';
 const inputClass =
   'w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm pointer-coarse:min-h-11';
-const labelClass = 'flex flex-col gap-1 text-[10px] text-slate-400';
+const labelClass = 'flex flex-col gap-1 text-xs text-slate-400';
 const buttonClass =
   'inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-11 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 text-xs transition-colors disabled:opacity-50';
 
@@ -57,7 +57,7 @@ export function HarvestForecastPanel({
         <h3 id="pantry-forecast-heading" className="text-sm font-semibold text-slate-200 inline-flex items-center gap-2">
           <Sprout size={16} /> Coming Ready Soon
         </h3>
-        <span className="text-[10px] text-slate-400">
+        <span className="text-xs text-slate-400">
           {weatherUsed ? 'Tuned with growing degree days' : 'From days-to-maturity (no weather data)'}
         </span>
       </div>
@@ -71,26 +71,26 @@ export function HarvestForecastPanel({
             <li key={item.plant_id} className="rounded-lg border border-white/10 bg-slate-950/40 p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium text-white">{item.nickname || item.common_name}</span>
-                {item.nickname && <span className="text-[11px] text-slate-400">{item.common_name}</span>}
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+                {item.nickname && <span className="text-xs text-slate-400">{item.common_name}</span>}
+                <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
                   {dayLabel(item.days_until_ready)}
                 </span>
                 {item.gdd_adjusted && (
                   <span
-                    className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300"
+                    className="text-xs px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300"
                     title={`Growing degree days above ${item.gdd_base_f}°F (${item.gdd_shift_days > 0 ? '+' : ''}${item.gdd_shift_days} days vs. plain maturity)`}
                   >
                     GDD
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-400 mt-1">
+              <p className="text-xs text-slate-400 mt-1">
                 Est. {shortDate(item.estimated_ready_date)} | window to {shortDate(item.harvest_window_end)}
                 {item.blanching_minutes ? ` | blanch ${item.blanching_minutes} min to freeze` : ''}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {item.preservation_methods.map((method) => (
-                  <span key={method} className="text-[10px] px-2 py-0.5 rounded-full bg-white/5 text-slate-300">
+                  <span key={method} className="text-xs px-2 py-0.5 rounded-full bg-white/5 text-slate-300">
                     {methodName(method)}
                   </span>
                 ))}
@@ -121,11 +121,11 @@ function SafetyCallout({ safety }: { safety: PreservationCrop['safety'] }) {
             : 'border-white/15 bg-white/5 text-slate-300'
       }`}
     >
-      <p className="text-[11px] font-semibold inline-flex items-center gap-1.5">
+      <p className="text-xs font-semibold inline-flex items-center gap-1.5">
         <Icon size={13} /> {safety.title}
       </p>
-      <p className="text-[11px] mt-1 leading-relaxed">{safety.message}</p>
-      <p className="text-[10px] mt-1 opacity-80">{safety.source}</p>
+      <p className="text-xs mt-1 leading-relaxed">{safety.message}</p>
+      <p className="text-xs mt-1 opacity-80">{safety.source}</p>
     </div>
   );
 }
@@ -135,13 +135,13 @@ export function PreservationCropCard({ crop }: { crop: PreservationCrop }) {
     <li className="rounded-lg border border-white/10 bg-slate-950/40 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium text-white">{crop.common_name}</span>
-        <span className="text-[10px] text-slate-400">
+        <span className="text-xs text-slate-400">
           {crop.plant_count} plant{crop.plant_count === 1 ? '' : 's'}
         </span>
       </div>
       <ul className="mt-2 space-y-1">
         {crop.methods.map((method) => (
-          <li key={method.method} className="text-[11px] text-slate-300">
+          <li key={method.method} className="text-xs text-slate-300">
             <span className="text-white">{method.label}</span>
             {method.blanching_minutes ? ` | blanch ${method.blanching_minutes} min` : ''}
             {method.storage ? ` | ${method.storage}` : ''}
@@ -150,7 +150,7 @@ export function PreservationCropCard({ crop }: { crop: PreservationCrop }) {
         ))}
       </ul>
       {crop.herb_preservation_tips && (
-        <p className="text-[11px] text-slate-400 mt-1">{crop.herb_preservation_tips}</p>
+        <p className="text-xs text-slate-400 mt-1">{crop.herb_preservation_tips}</p>
       )}
       <SafetyCallout safety={crop.safety} />
     </li>
@@ -162,16 +162,16 @@ export function ComboCard({ combo }: { combo: PreservationCombo }) {
     <li className="rounded-lg border border-white/10 bg-slate-950/40 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium text-white">{combo.label}</span>
-        <span className={`text-[10px] px-2 py-0.5 rounded-full ${combo.ready ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/5 text-slate-300'}`}>
+        <span className={`text-xs px-2 py-0.5 rounded-full ${combo.ready ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/5 text-slate-300'}`}>
           {combo.ready ? 'You have everything' : `${combo.matched_count} of ${combo.required_count} main crops`}
         </span>
-        <span className="text-[10px] text-slate-400">{combo.method_label}</span>
+        <span className="text-xs text-slate-400">{combo.method_label}</span>
       </div>
-      <p className="text-[11px] text-slate-400 mt-1">
+      <p className="text-xs text-slate-400 mt-1">
         {combo.matched_crops.join(' + ')}
         {combo.missing_crops.length > 0 ? ` | missing ${combo.missing_crops.join(', ')}` : ''}
       </p>
-      {combo.note && <p className="text-[11px] text-slate-400 mt-1">{combo.note}</p>}
+      {combo.note && <p className="text-xs text-slate-400 mt-1">{combo.note}</p>}
       {combo.ready && <SafetyCallout safety={combo.safety} />}
     </li>
   );
@@ -184,7 +184,7 @@ export function GoalProgressBar({ goal }: { goal: PantryGoalProgress }) {
     <li className="rounded-lg border border-white/10 bg-slate-950/40 p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="text-sm text-white">{goal.item}</span>
-        <span className="text-[11px] text-slate-300">
+        <span className="text-xs text-slate-300">
           {goal.qty_put_up} / {goal.target_qty} {goal.unit} put up ({goal.percent_complete}%)
         </span>
       </div>
@@ -198,7 +198,7 @@ export function GoalProgressBar({ goal }: { goal: PantryGoalProgress }) {
       >
         <div className="h-full rounded-full bg-emerald-500" style={{ width: `${goal.percent_complete}%` }} />
       </div>
-      <p className="text-[10px] text-slate-400 mt-1">
+      <p className="text-xs text-slate-400 mt-1">
         {goal.qty_remaining} {goal.unit} left | {goal.batch_count} batch{goal.batch_count === 1 ? '' : 'es'}
         {goal.unit_mismatch ? ` | ignoring batches in ${goal.mismatched_units.join(', ')}` : ''}
       </p>
@@ -221,12 +221,12 @@ export function BatchCard({
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium text-white">{batch.label}</span>
         {batch.use_first && (
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200">
+          <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200">
             {batch.past_use_by ? 'Past use-by' : 'Use first'}
           </span>
         )}
       </div>
-      <p className="text-[11px] text-slate-400 mt-1">
+      <p className="text-xs text-slate-400 mt-1">
         {batch.qty_remaining} of {batch.qty_initial} {batch.unit} left | {batch.method_label || methodName(batch.method)}
         {batch.storage_location ? ` | ${batch.storage_location}` : ''}
         {batch.use_by_date ? ` | use by ${shortDate(batch.use_by_date)}` : ''}
@@ -487,7 +487,7 @@ export function PantryTab({
         )}
         {(advice?.combos.length ?? 0) > 0 && (
           <div className="mt-3">
-            <h4 className="text-[11px] font-semibold text-slate-300 mb-2">Combo ideas from what you are growing</h4>
+            <h4 className="text-xs font-semibold text-slate-300 mb-2">Combo ideas from what you are growing</h4>
             <ul className="space-y-2">
               {advice?.combos.map((combo) => <ComboCard key={combo.key} combo={combo} />)}
             </ul>
@@ -512,7 +512,7 @@ export function PantryTab({
         )}
 
         {useFirst.length > 0 && (
-          <p className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2 py-1 mb-2">
+          <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2 py-1 mb-2">
             Use first: {useFirst.map((batch) => batch.label).join(', ')}
           </p>
         )}
