@@ -244,8 +244,15 @@ test('switching to Day shows hourly times', async ({ page }, info) => {
   await page.goto('/admin/integrations');
   const card = page.getByTestId('mailcow-overview-card');
   await card.scrollIntoViewIfNeeded();
+  const chart = card.getByTestId('mailcow-history-mailboxes-used');
+  await expect(chart).toBeVisible();
+  const before = (await chart.locator('figcaption').innerText()).trim();
   await card.getByTestId('period-day').click();
   await expect(card.getByTestId('period-day')).toHaveAttribute('aria-checked', 'true');
+  await expect(card.getByTestId('period-90day')).toHaveAttribute('aria-checked', 'false');
+  await expect(chart).toBeVisible();
+  await expect.poll(async () => (await chart.locator('figcaption').innerText()).trim()).not.toBe(before);
+  await expect.poll(async () => (await chart.locator('figcaption').innerText())).toContain(':');
   await enlargeText(page, 1.3);
   await look(page, info, 'mailcow-overview-card', '10-history-day');
 });
@@ -267,5 +274,9 @@ test('not connected state shows no history section', async ({ page }, info) => {
   const card = page.getByTestId('mailcow-overview-card');
   await card.scrollIntoViewIfNeeded();
   await expect(card.getByText('Connect MailCow first, then this shows its numbers and history.')).toBeVisible();
+  await expect(card.getByRole('heading', { name: 'History' })).toHaveCount(0);
+  await expect(card.getByRole('group', { name: 'History period' })).toHaveCount(0);
+  await expect(card.getByTestId('mailcow-history-mailboxes-used')).toHaveCount(0);
+  await expect(card.getByTestId('mailcow-history-disk-usage-%')).toHaveCount(0);
   await look(page, info, 'mailcow-overview-card', '12-not-connected');
 });
