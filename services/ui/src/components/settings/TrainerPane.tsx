@@ -105,7 +105,7 @@ export default function TrainerPane() {
           </div>
           <button
             onClick={() => queryClient.invalidateQueries({ queryKey: ['trainer'] })}
-            className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 px-4 text-[10px] font-black uppercase tracking-widest text-slate-300 hover:text-white"
+            className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 px-4 text-xs font-black uppercase tracking-widest text-slate-300 hover:text-white"
           >
             <RefreshCcw size={14} /> Refresh
           </button>
@@ -123,7 +123,7 @@ export default function TrainerPane() {
             {Object.entries(curriculumQuery.data.summary.by_bucket).map(([bucket, count]) => (
               <span
                 key={bucket}
-                className="rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400"
+                className="rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-xs font-black uppercase tracking-wider text-slate-400"
               >
                 {bucket} | {count}
               </span>
@@ -150,7 +150,7 @@ export default function TrainerPane() {
                     on ? current.filter((item) => item !== bucket) : [...current, bucket],
                   )
                 }
-                className={`min-h-9 rounded-lg px-3 text-[10px] font-black uppercase tracking-wider ${
+                className={`min-h-9 rounded-lg px-3 text-xs font-black uppercase tracking-wider ${
                   on ? 'bg-indigo-600/40 text-white' : 'border border-white/10 text-slate-500 hover:text-white'
                 }`}
               >
@@ -158,7 +158,7 @@ export default function TrainerPane() {
               </button>
             );
           })}
-          <label className="ml-auto flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-slate-500">
+          <label className="ml-auto flex items-center gap-2 text-xs font-black uppercase tracking-widest text-slate-500">
             Cases
             <input
               type="number"
@@ -175,14 +175,14 @@ export default function TrainerPane() {
           <button
             disabled={busy}
             onClick={() => runEval.mutate()}
-            className="flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-[10px] font-black uppercase tracking-widest text-white disabled:opacity-40"
+            className="flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-black uppercase tracking-widest text-white disabled:opacity-40"
           >
             <Play size={14} /> Evaluate
           </button>
           <button
             disabled={busy}
             onClick={() => runCycle.mutate()}
-            className="flex min-h-11 items-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-4 text-[10px] font-black uppercase tracking-widest text-purple-300 disabled:opacity-40"
+            className="flex min-h-11 items-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-4 text-xs font-black uppercase tracking-widest text-purple-300 disabled:opacity-40"
           >
             <FlaskConical size={14} /> Dream + evaluate + propose
           </button>
@@ -193,7 +193,7 @@ export default function TrainerPane() {
         <section className="rounded-2xl border border-white/10 bg-white/5 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-lg font-black uppercase tracking-tight text-white">Last report</h3>
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+            <span className="text-xs font-black uppercase tracking-widest text-slate-500">
               {report.model || 'no model recorded'} | {passRateLabel(report.totals.pass_rate)} of{' '}
               {report.totals.cases} cases
             </span>
@@ -201,7 +201,7 @@ export default function TrainerPane() {
           <div className="mt-4 space-y-2">
             {bucketBars(report.by_bucket).map((bar) => (
               <div key={bar.bucket} className="flex items-center gap-3">
-                <span className="w-28 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                <span className="w-28 text-xs font-black uppercase tracking-wider text-slate-400">
                   {bar.bucket}
                 </span>
                 <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
@@ -216,7 +216,7 @@ export default function TrainerPane() {
                     style={{ width: `${bar.passRate}%` }}
                   />
                 </div>
-                <span className="w-16 text-right text-[10px] font-black text-slate-400">
+                <span className="w-16 text-right text-xs font-black text-slate-400">
                   {bar.passed}/{bar.cases}
                 </span>
               </div>
@@ -229,7 +229,7 @@ export default function TrainerPane() {
               .map((item) => (
                 <li key={item.id} className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3">
                   <p className="text-xs font-bold text-rose-200">{item.title}</p>
-                  <p className="mt-1 text-[11px] text-slate-400">
+                  <p className="mt-1 text-xs text-slate-400">
                     {(item.error || item.failed_checks.join('; ')).slice(0, 240)}
                   </p>
                 </li>
@@ -253,12 +253,12 @@ export default function TrainerPane() {
             <li key={proposal.id} className={`rounded-xl border p-3 ${proposalTone(proposal.kind)}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-black uppercase tracking-wider">{proposal.title}</span>
-                <span className="text-[10px] font-black uppercase tracking-widest opacity-70">
+                <span className="text-xs font-black uppercase tracking-widest opacity-70">
                   {proposal.kind} | p{proposal.priority}
                 </span>
               </div>
-              <p className="mt-1 text-[11px] text-slate-300">{proposal.detail}</p>
-              <p className="mt-1 text-[11px] italic text-slate-400">{proposal.action}</p>
+              <p className="mt-1 text-xs text-slate-300">{proposal.detail}</p>
+              <p className="mt-1 text-xs italic text-slate-400">{proposal.action}</p>
             </li>
           ))}
         </ul>
@@ -274,7 +274,7 @@ export default function TrainerPane() {
 function Stat({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-      <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">{label}</p>
+      <p className="text-xs font-black uppercase tracking-widest text-slate-500">{label}</p>
       <p className="mt-1 text-2xl font-black text-white">{value}</p>
     </div>
   );
@@ -312,7 +312,7 @@ function HostCard({
           </p>
         </div>
         <span
-          className={`rounded-xl border px-3 py-2 text-[10px] font-black uppercase tracking-widest ${
+          className={`rounded-xl border px-3 py-2 text-xs font-black uppercase tracking-widest ${
             verdict.ready
               ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
               : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
@@ -329,7 +329,7 @@ function HostCard({
         <Stat label="LoRA" value={hardware?.lora?.total ?? 0} />
       </div>
 
-      <p className="mt-3 text-[11px] text-slate-400">
+      <p className="mt-3 text-xs text-slate-400">
         Trainer model: <span className="font-bold text-slate-200">{models?.chosen || 'not configured'}</span>
         {models?.trainer_model_missing ? (
           <span className="text-amber-300">
@@ -341,12 +341,12 @@ function HostCard({
         {hardware?.context_length ? ` | ${hardware.context_length} token context` : ''}
         {hardware?.base_url ? ` | ${hardware.base_url}` : ''}
       </p>
-      <p className="mt-1 text-[11px] text-slate-400">
+      <p className="mt-1 text-xs text-slate-400">
         Benchmark: <span className="text-slate-300">{benchmarkLine(benchmarks)}</span>
         {benchmarks?.chosen_model ? ` | ${benchmarks.chosen_model}` : ''}
       </p>
       {[...(hardware?.errors ?? []), modelsError, benchmarksError].filter(Boolean).length ? (
-        <ul className="mt-2 list-disc pl-5 text-[11px] text-amber-300">
+        <ul className="mt-2 list-disc pl-5 text-xs text-amber-300">
           {[...(hardware?.errors ?? []), modelsError, benchmarksError].filter(Boolean).map((error) => (
             <li key={error}>{error}</li>
           ))}
@@ -404,7 +404,7 @@ function WrittenWorks() {
   });
 
   const field = 'mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-2 text-sm font-normal text-white';
-  const label = 'text-[10px] font-black uppercase tracking-widest text-slate-500';
+  const label = 'text-xs font-black uppercase tracking-widest text-slate-500';
 
   return (
     <section className="rounded-2xl border border-white/10 bg-white/5 p-5">
@@ -454,7 +454,7 @@ function WrittenWorks() {
           <button
             disabled={draft.isPending || !chosen || !passage.trim()}
             onClick={() => draft.mutate()}
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-[10px] font-black uppercase tracking-widest text-white disabled:opacity-40"
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-black uppercase tracking-widest text-white disabled:opacity-40"
           >
             <Sparkles size={14} /> Draft sermon
           </button>
@@ -467,7 +467,7 @@ function WrittenWorks() {
             {drafted.title} | {drafted.words} words | {drafted.path}
           </p>
           {drafted.notes.length ? (
-            <ul className="mt-1 list-disc pl-5 text-[11px] text-amber-300">
+            <ul className="mt-1 list-disc pl-5 text-xs text-amber-300">
               {drafted.notes.map((note) => (
                 <li key={note}>{note}</li>
               ))}
@@ -499,7 +499,7 @@ function WrittenWorks() {
       <button
         disabled={illustrate.isPending || !chosen || !imagePath.trim() || !imagePrompt.trim()}
         onClick={() => illustrate.mutate()}
-        className="mt-3 flex min-h-11 items-center gap-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 text-[10px] font-black uppercase tracking-widest text-cyan-300 disabled:opacity-40"
+        className="mt-3 flex min-h-11 items-center gap-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 text-xs font-black uppercase tracking-widest text-cyan-300 disabled:opacity-40"
       >
         <ImageIcon size={14} /> Edit image in workspace
       </button>

@@ -35,10 +35,10 @@ export default function BlueprintForm({ config, catalog, disabled, onChange }: {
   return (
     <div className="space-y-3 rounded-xl border border-sky-500/20 bg-sky-500/5 p-3" data-testid="blueprint-form">
       <div className="min-w-0">
-        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Blueprint</p>
+        <p className="text-xs font-black uppercase tracking-widest text-slate-400">Blueprint</p>
         <p className="break-words text-sm font-semibold text-white">{blueprint.data?.name || path}</p>
         {blueprint.data?.description && <p className="mt-1 break-words text-xs text-slate-400">{blueprint.data.description}</p>}
-        <p className="mt-1 text-[11px] text-slate-500">
+        <p className="mt-1 text-xs text-slate-500">
           Its triggers, conditions and actions come from the blueprint. Inputs left empty use the blueprint's default.
         </p>
       </div>
@@ -110,7 +110,7 @@ export function BlueprintInputField({ input, value, catalog, disabled, onChange 
     case 'boolean':
       return (
         <div className="flex min-h-11 items-center justify-between gap-3">
-          <span className="text-xs text-slate-400">{label}{hint ? <span className="block text-[11px] text-slate-500">{hint}</span> : null}</span>
+          <span className="text-xs text-slate-400">{label}{hint ? <span className="block text-xs text-slate-500">{hint}</span> : null}</span>
           <Toggle checked={value === undefined ? input.default === true : value === true} disabled={disabled} ariaLabel={input.label}
             onChange={(v) => onChange(v)} />
         </div>

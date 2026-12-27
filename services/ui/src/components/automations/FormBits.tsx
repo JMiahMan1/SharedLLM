@@ -18,7 +18,7 @@ export function Field({ label, hint, children, group = false }: { label: string;
     <>
       <span className="mb-1 block">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-[11px] text-slate-500">{hint}</span>}
+      {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
     </>
   );
   if (group) return <div className="block text-xs text-slate-400" role="group" aria-label={label}>{body}</div>;
@@ -146,7 +146,7 @@ export function EntityPicker({
                 onClick={() => pick(e.entity_id)}
               >
                 <span className="text-sm text-white">{e.name || e.entity_id}</span>
-                <span className="text-[11px] text-slate-500">{e.entity_id}{e.area ? ` | ${e.area}` : ''}</span>
+                <span className="text-xs text-slate-500">{e.entity_id}{e.area ? ` | ${e.area}` : ''}</span>
               </button>
             </li>
           ))}
@@ -187,7 +187,7 @@ export function JsonBox({ value, onChange, label, rows = 4, disabled }: {
           }
         }}
       />
-      {error && <span className="mt-1 block text-[11px] text-amber-300">{error}</span>}
+      {error && <span className="mt-1 block text-xs text-amber-300">{error}</span>}
     </Field>
   );
 }
