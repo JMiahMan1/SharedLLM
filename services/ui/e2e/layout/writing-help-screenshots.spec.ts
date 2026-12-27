@@ -58,22 +58,9 @@ test('workspace document: My way of writing opens, learns from documents, and sh
 
   const fileEntry = page.getByText('sample.md', { exact: true }).first();
 
-  // The deep-link may open the IDE panel directly (empty launchpad with "Browse Files")
-  // or show the workspace list ("Open SharedLLM"). Click whichever entry point is on top;
-  // opening the IDE from the list can also land on the empty launchpad, so browse files
-  // again if it reappears.
-  const browseFiles = page.getByRole('button', { name: /browse files/i }).first();
-  const openWorkspace = page.getByRole('button', { name: /open sharedllm/i }).first();
-  if (await browseFiles.isVisible().catch(() => false)) {
-    await browseFiles.click();
-  } else {
-    await expect(openWorkspace).toBeVisible({ timeout: 10000 });
-    await openWorkspace.click();
-    if (await browseFiles.isVisible().catch(() => false)) {
-      await browseFiles.click();
-    }
-  }
-  // Open the markdown file in the workspace editor.
+  // The deep-link either shows the workspace list (sample.md in the file list) or opens
+  // the IDE panel directly (sample.md in the explorer file tree). Either way sample.md is
+  // visible and clickable; wait for it and open the editor.
   await expect(fileEntry).toBeVisible({ timeout: 10000 });
   await fileEntry.click();
 
