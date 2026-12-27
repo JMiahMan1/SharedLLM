@@ -82,14 +82,14 @@ describe('useAutoCorrect', () => {
     mockedMyWords.mockReturnValue([]);
     execCommandCalls.length = 0;
     realExecCommand = document.execCommand;
-    (document as unknown).execCommand = vi.fn((cmd: string) => {
+    (document as unknown as { execCommand: typeof document.execCommand }).execCommand = vi.fn((cmd: string) => {
       execCommandCalls.push(cmd);
       return true;
     });
   });
 
   afterEach(() => {
-    (document as unknown).execCommand = realExecCommand;
+    (document as unknown as { execCommand: typeof document.execCommand }).execCommand = realExecCommand;
     vi.restoreAllMocks();
   });
 
