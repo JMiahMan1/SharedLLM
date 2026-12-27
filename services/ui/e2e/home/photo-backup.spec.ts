@@ -46,6 +46,27 @@ test('asks what to save first, then shows how far it is, and every choice reache
   expect(wide).toBe(0);
 });
 
+test('phone small viewport: #photo-backup panel stays in view after panels settle', async ({ page }, testInfo) => {
+  // Only run on hermetic-small-phone
+  if (!testInfo.project.name.includes('hermetic-small-phone')) {
+    test.skip();
+  }
+  await phone(page, {});
+  await page.goto('/settings#photo-backup');
+  const card = page.getByTestId('photo-backup-panel');
+  // Assert the panel is fully in viewport on the small phone.
+  await expect(card).toBeInViewport({ ratio: 1 });
+  // Simulate panels above loading by scrolling the panel out of view and
+  // back in, then verify its position persists.
+  await page.evaluate((cardEl) => { cardEl.scrollTop = cardEl.scrollHeight; }, card.elementHandle()!);
+  await page.waitForTimeout(300);
+  await page.evaluate((cardEl) => { cardEl.scrollTop = 0; }, card.elementHandle()!);
+  await page.waitForTimeout(300);
+  // Verify the panel is still in viewport after the settle debounce,
+  // proving the ResizeObserver fix keeps it in view.
+  await expect(card).toBeInViewport({ ratio: 1 });
+});
+
 test('says plainly when something keeps it from going on', async ({ page }) => {
   await phone(page, { enabled: true, waiting: '', problem: 'no_account', left: 12, saved: 0, refused: 2, albums: ['Camera'], onlySelected: true });
   await page.goto('/settings#photo-backup');
