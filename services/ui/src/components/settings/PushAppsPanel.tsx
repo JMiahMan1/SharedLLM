@@ -73,8 +73,8 @@ export default function PushAppsPanel() {
             className="flex items-center justify-between gap-3 p-3 min-h-[44px] rounded-xl bg-white/5"
           >
             <div className="min-w-0">
-              <p className="text-white text-sm font-medium truncate">{label}</p>
-              {label !== registration.app && <p className="text-xs text-slate-400 truncate">{registration.app}</p>}
+              <p className="text-white text-sm font-medium min-w-0 break-words [overflow-wrap:anywhere]">{label}</p>
+              {label !== registration.app && <p className="text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">{registration.app}</p>}
             </div>
             <button
               type="button"

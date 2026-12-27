@@ -177,8 +177,9 @@ const MEDIA_STATUS = { status: 'SUCCESS', message: 'ok', service: 'media', detai
   ],
 } };
 
-const TIMERS = [
-  { id: 't1', type: 'timer', title: 'Pasta', expires_at: iso(7), duration_sec: 600, active: true, emoji: '🍝', scope: 'user', sound: 'egg_timer' },
+/** Made when the page asks: a long run outlives a timer that was started with the file, and it left the board. */
+const timers = () => [
+  { id: 't1', type: 'timer', title: 'Pasta', expires_at: new Date(Date.now() + 7 * 60_000).toISOString(), duration_sec: 600, active: true, emoji: '🍝', scope: 'user', sound: 'egg_timer' },
   { id: 't2', type: 'alarm', title: 'Pick up Jordan from the long practice at the far field', expires_at: iso(95), active: true,
     scope: 'household', target_devices: ['media_player.kitchen'] },
   { id: 't3', type: 'reminder', title: LONG_WORD, expires_at: iso(240), active: false, paused_at: iso(-2), duration_sec: 14_400, scope: 'family' },
@@ -270,7 +271,7 @@ export async function mockDashboard(page: Page): Promise<void> {
       case '/api/workspaces': return json(WORKSPACES);
       case '/api/raven/missions': return json(MISSIONS);
       case '/api/entities': return json({ entities: DEVICES.map(({ entity_id, friendly_name, state, domain }) => ({ entity_id, friendly_name, state, domain })) });
-      case '/api/communication/timers': return json(TIMERS);
+      case '/api/communication/timers': return json(timers());
       case '/api/communication/timers/devices': return json(TIMER_DEVICES);
       case '/api/telemetry/enroll': return json({ enrollments: ENROLLMENTS });
       case '/api/telemetry/summary/sensor.dryer_power': return json(telemetrySummary('sensor.dryer_power', 400));

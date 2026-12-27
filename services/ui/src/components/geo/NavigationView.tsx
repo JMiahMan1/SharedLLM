@@ -324,7 +324,7 @@ export default function NavigationView({
           {position && !arrived && !rerouting && (followingStep || nextStep?.lanes?.length) && (
             <div className="flex min-h-11 items-center gap-2 bg-[#0a3d25] px-4 py-2 text-[#ecfdf5]" data-testid="nav-then">
               {followingStep && (
-                <p className="min-w-0 flex-1 truncate text-sm">
+                <p className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-sm">
                   <span className="mr-2 font-semibold">Then</span>
                   {followingStep.text}
                 </p>

@@ -113,11 +113,11 @@ export const NetworkPanel: FC = () => {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-bold text-white">Home network</h2>
-                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${pill.cls}`}>
+                <span className={`rounded-full border px-2 py-0.5 text-xs font-bold uppercase tracking-wider ${pill.cls}`}>
                   {pill.text}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 truncate">
+              <p className="text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">
                 {s.router?.model ? `${s.router.model} | OpenWrt ${s.router.version ?? ''} | up ${formatUptime(s.router.uptime)}` : 'Router monitoring'}
                 {s.checked_at ? ` | checked ${relativeTime(s.checked_at)}` : ''}
               </p>
@@ -178,7 +178,7 @@ export const NetworkPanel: FC = () => {
               <li key={`${e.time}-${e.tag}`} className="rounded-xl border border-white/5 bg-white/5 p-3">
                 <p className="text-sm font-medium text-white">{e.title}</p>
                 <p className="mt-0.5 text-xs text-slate-400">{e.body}</p>
-                <p className="mt-1 text-[10px] text-slate-500">{relativeTime(e.time)}</p>
+                <p className="mt-1 text-xs text-slate-500">{relativeTime(e.time)}</p>
               </li>
             ))}
           </ul>
@@ -196,26 +196,26 @@ export const NetworkPanel: FC = () => {
             <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
               <FileText size={15} className="text-purple-300" /> OpenWrt config preview
             </h3>
-            <p className="mt-0.5 text-[11px] text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500">
               Dry-run: the diff and the safety guard for a proposed /etc/config change. Nothing is applied.
             </p>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <input className="glass-input min-h-11 px-3 text-sm" aria-label="Config file name" value={fileName}
+            <input className="glass-input text-base min-h-11 px-3" aria-label="Config file name" value={fileName}
               onChange={(e) => setFileName(e.target.value)} placeholder="network" />
-            <input className="glass-input min-h-11 px-3 text-sm" aria-label="Router name" value={routerName}
+            <input className="glass-input text-base min-h-11 px-3" aria-label="Router name" value={routerName}
               onChange={(e) => setRouterName(e.target.value)} placeholder="router" autoComplete="off" />
           </div>
           <label className="block text-xs font-medium text-slate-400">
             Current config (optional)
             <textarea value={currentText} onChange={(e) => setCurrentText(e.target.value)} aria-label="Current config"
-              rows={5} spellCheck={false} className="glass-input mt-1 max-h-48 w-full resize-y p-2 font-mono text-[11px] text-slate-200"
+              rows={5} spellCheck={false} className="glass-input text-base mt-1 max-h-48 w-full resize-y p-2 font-mono text-slate-200"
               placeholder="Paste the file as it is on the router" />
           </label>
           <label className="block text-xs font-medium text-slate-400">
             Proposed config
             <textarea value={proposedText} onChange={(e) => setProposedText(e.target.value)} aria-label="Proposed config"
-              rows={8} required spellCheck={false} className="glass-input mt-1 max-h-64 w-full resize-y p-2 font-mono text-[11px] text-slate-200"
+              rows={8} required spellCheck={false} className="glass-input text-base mt-1 max-h-64 w-full resize-y p-2 font-mono text-slate-200"
               placeholder="Paste the proposed file (the whole file, not a patch)" />
           </label>
           <button type="button" onClick={() => preview.mutate()} disabled={preview.isPending || !proposedText.trim()}
@@ -237,13 +237,13 @@ export const NetworkPanel: FC = () => {
                 </ul>
               )}
               {previewResult.diff.trim() ? (
-                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre rounded-lg bg-black/40 p-2 font-mono text-[11px] leading-relaxed text-slate-200">
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre rounded-lg bg-black/40 p-2 font-mono text-xs leading-relaxed text-slate-200">
                   {previewResult.diff}
                 </pre>
-              ) : (previewResult.ok && <p className="mt-1 text-[11px] text-slate-500">No changes.</p>)}
+              ) : (previewResult.ok && <p className="mt-1 text-xs text-slate-500">No changes.</p>)}
             </div>
           ) : (
-            <p className="text-[11px] text-slate-500">Nothing applied - this is a dry run.</p>
+            <p className="text-xs text-slate-500">Nothing applied - this is a dry run.</p>
           )}
         </section>
       )}
@@ -274,9 +274,9 @@ export const NetworkPanel: FC = () => {
             onChange={(e) => setLogQuery(e.target.value)}
             aria-label="Search the log"
             placeholder="Search the log"
-            className="glass-input mb-3 w-full min-h-11 px-3 text-sm"
+            className="glass-input text-base mb-3 w-full min-h-11 px-3"
           />
-          <div className="max-h-80 overflow-y-auto rounded-xl bg-black/20 p-2 font-mono text-[11px] leading-relaxed">
+          <div className="max-h-80 overflow-y-auto rounded-xl bg-black/20 p-2 font-mono text-xs leading-relaxed">
             {log?.lines.length ? log.lines.map((l) => (
               <div key={l.id} className={l.level === 'err' || l.level === 'crit' ? 'text-rose-300' : l.level === 'warning' ? 'text-amber-300' : 'text-slate-300'}>
                 <span className="text-slate-500">{new Date(l.time * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>{' '}
@@ -292,7 +292,7 @@ export const NetworkPanel: FC = () => {
 
 const Stat: FC<{ icon: React.ElementType; label: string; value: string; good?: boolean }> = ({ icon: Icon, label, value, good }) => (
   <div className="rounded-xl border border-white/5 bg-white/5 p-3">
-    <p className="flex items-center gap-1.5 text-[11px] text-slate-400"><Icon size={12} /> {label}</p>
+    <p className="flex items-center gap-1.5 text-xs text-slate-400"><Icon size={12} /> {label}</p>
     <p className={`mt-1 text-sm font-semibold ${good === false ? 'text-rose-300' : 'text-white'}`}>{value}</p>
   </div>
 );
@@ -321,8 +321,8 @@ const RadioCard: FC<{ radio: NetworkRadio }> = ({ radio }) => {
           {radio.clients.map((c) => (
             <li key={c.mac} className="flex items-center justify-between gap-3 py-2">
               <div className="min-w-0">
-                <p className="truncate text-sm text-white">{c.name}</p>
-                <p className="truncate text-[11px] text-slate-500">
+                <p className="text-sm text-white min-w-0 break-words [overflow-wrap:anywhere]">{c.name}</p>
+                <p className="text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">
                   {[c.ip, c.signal != null ? `${signalLabel(c.signal)} (${c.signal} dBm)` : null, `${c.tx_mbps} Mbit/s`].filter(Boolean).join(' | ')}
                 </p>
               </div>
@@ -361,10 +361,10 @@ const RouterLoginForm: FC<{ status: NetworkStatus; onSaved: (s: NetworkStatus) =
         Use a read-only router account (scripts/router_setup.sh creates one). The password is stored encrypted and never shown again.
       </p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <input className="glass-input min-h-11 px-3 text-sm" aria-label="Router address" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://router.lan" />
-        <input className="glass-input min-h-11 px-3 text-sm" aria-label="Router username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
+        <input className="glass-input text-base min-h-11 px-3" aria-label="Router address" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://router.lan" />
+        <input className="glass-input text-base min-h-11 px-3" aria-label="Router username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
         <PasswordField
-          className="glass-input min-h-11 w-full px-3 text-sm"
+          className="glass-input text-base min-h-11 w-full px-3"
           aria-label="Router password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -389,7 +389,7 @@ const UsageSection: FC<{ hours: number; onHours: (h: number) => void; usage: Net
         <div>
           <h3 className="text-sm font-semibold text-white">Data use</h3>
           {usage && (
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs text-slate-500">
               {formatBytes(total) || '0 B'} in all |{' '}
               {usage.source === 'nlbw' ? 'every device, wired and Wi-Fi' : "Wi-Fi devices only (the router's traffic counter is not set up)"}
             </p>
@@ -434,7 +434,7 @@ const UsageSection: FC<{ hours: number; onHours: (h: number) => void; usage: Net
             {usage.devices.slice(0, 15).map((d) => (
               <li key={d.mac}>
                 <div className="flex items-baseline justify-between gap-2 text-xs">
-                  <span className="min-w-0 truncate text-slate-200">
+                  <span className="text-slate-200 min-w-0 break-words [overflow-wrap:anywhere]">
                     {d.name}
                     <span className="text-slate-500">{[d.ip, d.network].filter(Boolean).map((x) => ` | ${x}`).join('')}</span>
                   </span>
@@ -473,7 +473,7 @@ const TrafficChart: FC<{ series: NetworkUsage['series']; bucket: NetworkUsage['b
           </div>
         ))}
       </div>
-      <figcaption className="mt-1 flex justify-between text-[10px] text-slate-500">
+      <figcaption className="mt-1 flex justify-between text-xs text-slate-500">
         <span>{series[0] ? label(series[0].t) : ''}</span>
         <span>
           <span className="inline-block h-2 w-2 rounded-sm bg-purple-500" /> download{' '}

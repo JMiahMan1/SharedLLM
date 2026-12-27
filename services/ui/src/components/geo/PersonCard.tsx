@@ -243,13 +243,13 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
       )}
 
       {/* Actions use the same direct-chat route as the chat list. */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {onDirections && (
           <button
             type="button"
             data-testid="person-card-directions"
             onClick={onDirections}
-            className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-purple-500/20 text-sm font-semibold text-purple-200 ring-1 ring-purple-400/30 hover:bg-purple-500/30"
+            className="flex min-h-11 flex-auto items-center justify-center gap-1.5 px-3 rounded-xl bg-purple-500/20 text-sm font-semibold text-purple-200 ring-1 ring-purple-400/30 hover:bg-purple-500/30"
           >
             <Route size={15} />
             Directions
@@ -260,7 +260,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
             type="button"
             data-testid="person-card-meet"
             onClick={onMeet}
-            className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-500/20 text-sm font-semibold text-sky-200 ring-1 ring-sky-400/30 hover:bg-sky-500/30"
+            className="flex min-h-11 flex-auto items-center justify-center gap-1.5 px-3 rounded-xl bg-sky-500/20 text-sm font-semibold text-sky-200 ring-1 ring-sky-400/30 hover:bg-sky-500/30"
           >
             <Users size={15} />
             Meet
@@ -271,7 +271,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
           data-testid="person-card-message"
           disabled={message.isPending}
           onClick={() => message.mutate()}
-          className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/5 text-sm font-semibold text-slate-200 ring-1 ring-white/10 hover:bg-white/10 disabled:opacity-50"
+          className="flex min-h-11 flex-auto items-center justify-center gap-1.5 px-3 rounded-xl bg-white/5 text-sm font-semibold text-slate-200 ring-1 ring-white/10 hover:bg-white/10 disabled:opacity-50"
         >
           <MessageCircle size={15} />
           Message
@@ -323,7 +323,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
                 data-testid="watch-form-place"
                 value={formZone}
                 onChange={(e) => setFormZone(e.target.value)}
-                className="min-h-11 rounded-lg border border-white/10 bg-slate-900 px-2 text-sm text-slate-100"
+                className="min-h-11 rounded-lg border border-white/10 bg-slate-900 px-2 text-base text-slate-100"
               >
                 <option value="">Choose a place</option>
                 {places.map((p) => (
@@ -341,7 +341,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
                 value={formBy}
                 onChange={(e) => setFormBy(e.target.value)}
                 required
-                className="min-h-11 rounded-lg border border-white/10 bg-slate-900 px-2 text-sm text-slate-100"
+                className="min-h-11 rounded-lg border border-white/10 bg-slate-900 px-2 text-base text-slate-100"
               />
             </label>
             <div className="flex items-center gap-1.5">

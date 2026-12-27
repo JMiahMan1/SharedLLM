@@ -126,7 +126,7 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
         <button
           type="button"
           onClick={() => setDraft({ ...EMPTY })}
-          className="glass-button shrink-0 px-4 min-h-11 text-[10px] font-black uppercase tracking-widest"
+          className="glass-button shrink-0 px-4 min-h-11 text-xs font-black uppercase tracking-widest"
         >
           <Plus size={14} />
           New role
@@ -146,27 +146,27 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
               <span className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-white">{role.name}</span>
                 {role.builtin && (
-                  <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                  <span className="rounded-full bg-white/5 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-slate-400">
                     Built-in
                   </span>
                 )}
                 {FAMILY_BUILTINS.has(role.builtin_key ?? '') && (
-                  <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-sky-200">
+                  <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-sky-200">
                     Family
                   </span>
                 )}
                 {role.auto_member && (
-                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-emerald-200">
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-emerald-200">
                     Everyone
                   </span>
                 )}
               </span>
               {role.description && <span className="mt-1 block break-words text-xs text-slate-400">{role.description}</span>}
-              <span className="mt-2 block text-[11px] text-slate-500 [overflow-wrap:anywhere]">
+              <span className="mt-2 block text-xs text-slate-500 [overflow-wrap:anywhere]">
                 {role.permissions.length ? role.permissions.map(describe).join(' | ') : 'Nothing beyond assigned devices'}
               </span>
-              {taskSummary(role) && <span className="mt-1 block text-[11px] text-slate-500">{taskSummary(role)}</span>}
-              <span className="mt-1 block text-[11px] text-slate-500 [overflow-wrap:anywhere]">
+              {taskSummary(role) && <span className="mt-1 block text-xs text-slate-500">{taskSummary(role)}</span>}
+              <span className="mt-1 block text-xs text-slate-500 [overflow-wrap:anywhere]">
                 {role.members.length ? role.members.map((m) => `@${m}`).join(', ') : 'Nobody has this role'}
               </span>
             </button>
@@ -191,7 +191,7 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
             <input
               value={draft.name}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              className="glass-input w-full"
+              className="glass-input text-base w-full"
               aria-label="Role name"
             />
           </label>
@@ -201,7 +201,7 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
               value={draft.description}
               rows={Math.min(8, Math.max(2, Math.ceil(draft.description.length / 32)))}
               onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-              className="glass-input w-full"
+              className="glass-input text-base w-full"
               aria-label="Role description"
             />
           </label>
@@ -271,7 +271,7 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <button type="submit" disabled={save.isPending} className="glass-button px-4 min-h-11 text-[10px] font-black uppercase tracking-widest disabled:opacity-40">
+            <button type="submit" disabled={save.isPending} className="glass-button px-4 min-h-11 text-xs font-black uppercase tracking-widest disabled:opacity-40">
               Save role
             </button>
             <button type="button" onClick={() => setDraft(null)} className="rounded-xl px-4 min-h-11 text-xs text-slate-400 hover:bg-white/5 hover:text-white">

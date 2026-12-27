@@ -72,13 +72,19 @@ export function findCutText(scope?: string): string[] {
     const line = lines[0];
     const [x, y] = [line.left + line.width / 2, line.top + line.height / 2];
     let clip = { top: 0, bottom: vh };
+    let [from, to] = [0, vw];
     for (let up = el.parentElement; up; up = up.parentElement) {
       if (/(auto|scroll|hidden)/.test(getComputedStyle(up).overflowY)) {
         const b = up.getBoundingClientRect();
         clip = { top: Math.max(clip.top, b.top), bottom: Math.min(clip.bottom, b.bottom) };
       }
+      // In a row that slides sideways, what has slid past its edge is not covered: it comes back with a finger.
+      if (/(auto|scroll)/.test(getComputedStyle(up).overflowX) && up.scrollWidth > up.clientWidth) {
+        const b = up.getBoundingClientRect();
+        [from, to] = [Math.max(from, b.left), Math.min(to, b.right)];
+      }
     }
-    if (x > 0 && x < vw && line.top >= clip.top && line.bottom <= clip.bottom && style.pointerEvents !== 'none') {
+    if (x > from && x < to && line.top >= clip.top && line.bottom <= clip.bottom && style.pointerEvents !== 'none') {
       const over = document.elementFromPoint(x, y);
       if (over && !el.contains(over) && !over.contains(el) && !over.closest('label')?.contains(el) && !passes(over, el) && !scrollsOut(over, el, line)) out.add(`covered by <${over.tagName.toLowerCase()}> "${short(over.textContent ?? '')}": "${text}"`);
     }
