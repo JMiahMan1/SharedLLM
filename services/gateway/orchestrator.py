@@ -1129,15 +1129,32 @@ async def _run_delegation_tool(
             prio = int(payload.get("priority") or 2)
         except (TypeError, ValueError):
             prio = 2
+        try:
+            limit = int(payload.get("limit") or 0) or None
+        except (TypeError, ValueError):
+            limit = None
+        try:
+            after = int(payload.get("after") or 0)
+        except (TypeError, ValueError):
+            after = 0
         return await harness_bridge.delegate_to_curator(
             str(payload.get("operation") or payload.get("sub_action") or ""),
             creds,
             source_harness=source,
             worktree=str(payload.get("worktree") or ""),
             brief=str(payload.get("brief") or payload.get("goal") or text),
+            title=str(payload.get("title") or ""),
             kind=str(payload.get("kind") or "backend_agentic"),
             priority=prio,
             job_id=str(payload.get("job_id") or ""),
+            text=str(payload.get("text") or payload.get("message") or ""),
+            reason=str(payload.get("reason") or ""),
+            delivery=str(payload.get("delivery") or "queue"),
+            session_id=str(payload.get("session_id") or ""),
+            harness=str(payload.get("harness") or ""),
+            state=str(payload.get("state") or ""),
+            limit=limit,
+            after=after,
             is_non_private_confirmed=_truthy(payload.get("is_non_private_confirmed"), False),
             workspace_id=str(payload.get("workspace_id")) if payload.get("workspace_id") else workspace_id,
         )
