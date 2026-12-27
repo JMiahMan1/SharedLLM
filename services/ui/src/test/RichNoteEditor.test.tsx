@@ -11,7 +11,12 @@ vi.mock('../lib/writingHelp', () => ({
   saveWritingVoice: vi.fn(() => Promise.resolve({ enabled: true, description: '' })),
   deleteWritingVoice: vi.fn(() => Promise.resolve()),
   learnWritingVoice: vi.fn(() => Promise.resolve({ ok: true, draft: '', samples_used: 0 })),
+  learnWritingVoiceFromDocuments: vi.fn(() => Promise.resolve({ ok: true, draft: '', samples_used: 0 })),
   writingVoiceError: vi.fn((e: unknown, fb: string) => (e as { message?: string })?.message || fb),
+  autoCorrectOn: vi.fn(() => false),
+  setAutoCorrectOn: vi.fn(),
+  checkSpelling: vi.fn(() => Promise.resolve([])),
+  myWords: vi.fn(() => []),
 }));
 
 describe('RichNoteEditor', () => {
