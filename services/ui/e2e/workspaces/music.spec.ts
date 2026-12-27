@@ -159,7 +159,7 @@ test('tells how a song was made', async ({ page }, info) => {
   await expect(studio.getByTestId('song-steps')).toContainText('To make it again: POST /api/studio/music/song');
   await snap(page, info, 'steps');
   await looksRight(page);
-  await enlargeText(page);
+  await enlargeText(page, 1.3);
   await looksRight(page);
   const saved = page.waitForEvent('download');
   await studio.getByRole('button', { name: 'Save as a file' }).click();
@@ -178,7 +178,7 @@ test('mixes two sounds into an MP3', async ({ page }, info) => {
   await desk.getByLabel('File').selectOption('mp3');
   await snap(page, info, 'mix');
   await looksRight(page);
-  await enlargeText(page);
+  await enlargeText(page, 1.3);
   await looksRight(page);
   await desk.getByRole('button', { name: 'Mix', exact: true }).click();
   await expect.poll(() => asked.length).toBe(1);
@@ -205,7 +205,7 @@ test('shows the chords and notes of a song, and writes new ones', async ({ page 
   await studio.getByRole('button', { name: 'Write chords and notes' }).click();
   await expect.poll(() => asked.length).toBe(1);
   expect(asked[0].body).toEqual({ workspace_id: 'song', path: 'assets/coming-home.wav', change: 'sheets', lyrics: WORDS });
-  await enlargeText(page);
+  await enlargeText(page, 1.3);
   await looksRight(page);
 });
 
@@ -225,7 +225,7 @@ test('records a podcast of two people', async ({ page }, info) => {
   await words.fill('Host: Welcome to the porch.\nTessa (amused): (laugh) Thank you!');
   await snap(page, info, 'new-podcast');
   await looksRight(page);
-  await enlargeText(page);
+  await enlargeText(page, 1.3);
   await looksRight(page);
   await record.click();
   await expect.poll(() => asked.length).toBe(1);
@@ -256,7 +256,7 @@ test('changes a podcast line by line, and only new lines are spoken', async ({ p
   await expect(studio.getByRole('status').last()).toHaveText('Line 5 has no words.');
   await lines.nth(4).getByRole('textbox', { name: 'Words' }).fill('Good night.');
   await lines.nth(4).getByRole('button', { name: 'Move line 5 up' }).click();
-  await enlargeText(page);
+  await enlargeText(page, 1.3);
   await looksRight(page);
   await snap(page, info, 'podcast-changed');
   await studio.getByRole('button', { name: 'Make the changed podcast' }).click();
@@ -269,7 +269,6 @@ test('changes a podcast line by line, and only new lines are spoken', async ({ p
 });
 
 test('changes chords, notes and words of sheet music', async ({ page }, info) => {
-  test.setTimeout(120_000);
   const { studio, asked } = await openMusic(page);
   await studio.getByRole('button', { name: /^Coming home 0:04/ }).click();
   await studio.getByRole('tab', { name: 'Chords and notes' }).click();
@@ -292,7 +291,7 @@ test('changes chords, notes and words of sheet music', async ({ page }, info) =>
   await snap(page, info, 'edit-sheets');
   await expectNoHorizontalOverflow(page);
   await expectTapTargets(editor);
-  await enlargeText(page);
+  await enlargeText(page, 1.3);
   await expectNoHorizontalOverflow(page);
   expect((await page.evaluate(findCutText)).filter((found) => !found.startsWith('choice cut'))).toEqual([]);
   await editor.getByRole('button', { name: 'Write it anew' }).click();
