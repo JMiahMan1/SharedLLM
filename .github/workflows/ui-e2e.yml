@@ -85,6 +85,8 @@ jobs:
           retention-days: 1
 
   hermetic:
+    # The built app is this job's input: a runner that starts sooner finds none.
+    needs: build
     # `ubuntu-latest` moved to 26.04, which Playwright 1.59.1 refuses to install
     # Chromium on ("not officially supported"); 24.04 is a supported image.
     runs-on: ubuntu-24.04
