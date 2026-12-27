@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { Reminder } from '../lib/beloved/reminders';
+import { TEST_HOOKS } from '../lib/testHooks';
 
 /**
  * Beloved's special-day reminders, scheduled by the Android app itself
@@ -19,13 +20,13 @@ const registered = registerPlugin<BelovedRemindersPluginInterface>('JarvisBelove
 
 declare global {
   interface Window {
-    /** Hermetic browser tests only (the dev server): stands in for the Android plugin. */
+    /** Hermetic browser tests only (see lib/testHooks.ts): stands in for the Android plugin. */
     __jarvisBelovedRemindersMock?: BelovedRemindersPluginInterface;
   }
 }
 
 export function belovedRemindersPlugin(): BelovedRemindersPluginInterface | null {
-  if (import.meta.env.DEV && typeof window !== 'undefined' && window.__jarvisBelovedRemindersMock) {
+  if (TEST_HOOKS && typeof window !== 'undefined' && window.__jarvisBelovedRemindersMock) {
     return window.__jarvisBelovedRemindersMock;
   }
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? registered : null;

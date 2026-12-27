@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { BookOpen, Calendar, Hourglass, Lightbulb, ListChecks, MessageCircle, Music, Phone, type LucideIcon } from 'lucide-react';
 import Guard, { type LockedModeState } from '../plugins/guard';
+import { TEST_HOOKS } from './testHooks';
 
 /**
  * Locked mode: Jarvis opened from the screen-time lock ("Open Jarvis" on the
@@ -179,8 +180,8 @@ export function startLockedMode(): void {
 
 // The hermetic browser tests run on the dev server, where there is no native
 // Guard to ask; they turn locked mode on through this hook. A production
-// build drops it (import.meta.env.DEV is false there).
-if (import.meta.env.DEV && typeof window !== 'undefined') {
+// shipped build drops it (see testHooks.ts).
+if (TEST_HOOKS && typeof window !== 'undefined') {
   (window as unknown as { __jarvisSetLockedMode?: typeof setLockedMode }).__jarvisSetLockedMode = setLockedMode;
 }
 

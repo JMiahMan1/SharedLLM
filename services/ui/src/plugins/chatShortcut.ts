@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { TEST_HOOKS } from '../lib/testHooks';
 
 /** One game a home-screen shortcut can open: the art to draw, not a message. */
 export interface ChatShortcutGame {
@@ -113,14 +114,14 @@ const registered = registerPlugin<ChatShortcutPluginInterface>('JarvisChatShortc
 
 declare global {
   interface Window {
-    /** Hermetic browser tests only (the dev server): stands in for the Android plugin. */
+    /** Hermetic browser tests only (see lib/testHooks.ts): stands in for the Android plugin. */
     __jarvisChatShortcutMock?: ChatShortcutPluginInterface;
   }
 }
 
 /** The plugin, or null where there is none (the web build, iOS). */
 export function chatShortcutPlugin(): ChatShortcutPluginInterface | null {
-  if (import.meta.env.DEV && typeof window !== 'undefined' && window.__jarvisChatShortcutMock) {
+  if (TEST_HOOKS && typeof window !== 'undefined' && window.__jarvisChatShortcutMock) {
     return window.__jarvisChatShortcutMock;
   }
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? registered : null;
