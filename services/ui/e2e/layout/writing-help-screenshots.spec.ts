@@ -54,27 +54,21 @@ async function mockWorkspaceApis(page: Page) {
 test('workspace document: My way of writing opens, learns from documents, and shows the draft', async ({ page }) => {
   await mockWorkspaceApis(page);
   await page.goto('/workspaces?select=ws1');
+  await page.waitForLoadState('domcontentloaded');
 
-  // Open the workspace IDE (deep-link may race the list load).
+  // Open the workspace IDE from the workspace list (deep-link may race the list load).
   const openWorkspace = page.getByRole('button', { name: /open sharedllm/i }).first();
   const fileEntry = page.getByText('sample.md', { exact: true }).first();
-  const browseFiles = page.getByRole('button', { name: /browse files/i }).first();
+  // Wait for either the list page (Open SharedLLM button) or the IDE already showing the file.
   await expect
-    .poll(async () => (await openWorkspace.isVisible().catch(() => false)) || (await fileEntry.isVisible().catch(() => false)) || (await browseFiles.isVisible().catch(() => false)) || (await page.locator('[data-testid="workspace-ide"]').isVisible().catch(() => false)))
-    .toBe(true);
-  const ideOpen = await page.locator('[data-testid="workspace-ide"]').isVisible().catch(() => false);
-  if (!ideOpen && !await fileEntry.isVisible().catch(() => false) && !await browseFiles.isVisible().catch(() => false)) {
+    .poll(async () => (await openWorkspace.isVisible().catch(() => false)) || (await fileEntry.isVisible().catch(() => false)))
+    .toBe(true, { timeout: 10000 });
+  if (await openWorkspace.isVisible().catch(() => false)) {
     await openWorkspace.click();
-  }
-  // If the file tree is not shown yet, open it from the welcome screen.
-  if (!await fileEntry.isVisible().catch(() => false)) {
-    if (await browseFiles.isVisible().catch(() => false)) {
-      await browseFiles.click();
-    }
+    await expect(fileEntry).toBeVisible({ timeout: 10000 });
   }
 
   // Open the markdown file in the workspace editor.
-  await expect(fileEntry).toBeVisible();
   await fileEntry.click();
 
   // Switch to the rich editor view where WritingVoice is shown.
