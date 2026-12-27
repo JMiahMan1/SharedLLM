@@ -207,7 +207,7 @@ function HistoryChart({
     <figure
       className="mt-2 min-w-0"
       aria-label={`${label} history over ${periodDays} day${periodDays === 1 ? '' : 's'}. Lowest ${format(min)}, highest ${format(max)}, latest ${format(latest)}.`}
-      data-testid={`mailcow-history-${label.toLowerCase().replace(' ', '-')}`}
+      data-testid={`mailcow-history-${label.toLowerCase().replace(/\s+/g, '-')}`}
     >
       <h4 className="text-sm font-semibold text-white mb-1">{label}</h4>
       <div className="flex items-end gap-[2px] h-20 sm:h-24" role="group">
