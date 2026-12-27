@@ -100,8 +100,9 @@ const RichNoteEditor = forwardRef<
     label?: string;
     /** Draws an attachment line (`![](.attachments....)`) as its picture, player or file. */
     renderAttachment?: (link: string) => ReactNode;
+    readOnly?: boolean;
   }
->(function RichNoteEditor({ initialMarkdown, onChange, label = 'Note content', renderAttachment }, handle) {
+>(function RichNoteEditor({ initialMarkdown, onChange, label = 'Note content', renderAttachment, readOnly = false }, handle) {
   const ref = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<Menu>(null);
   // Attachment blocks are not editable text: React draws each one into its
@@ -179,7 +180,7 @@ const RichNoteEditor = forwardRef<
     measure();
   };
 
-  const autoCorrect = useAutoCorrect(ref, true, emit);
+  const autoCorrect = useAutoCorrect(ref, !readOnly, emit);
 
   /** Move checklist row `from` to position `to` among the checklist rows. */
   const moveTask = (from: number, to: number) => {
