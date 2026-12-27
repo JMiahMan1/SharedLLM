@@ -617,6 +617,7 @@ const MissionsPane = () => {
           enterKeyHint="enter"
           aria-label="Mission"
           placeholder="Describe the task, e.g. 'Convert the PNGs in my Assets workspace to WebP'"
+          wrap="soft"
           className="glass-input flex-1 resize text-base min-w-[200px]"
         />
         <button
