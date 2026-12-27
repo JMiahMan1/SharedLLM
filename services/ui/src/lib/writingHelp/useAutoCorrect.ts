@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { addMyWord, checkSpelling, myWords, setAutoCorrectOn, autoCorrectOn, type Mistake } from '.';
+import { checkSpelling, myWords, setAutoCorrectOn, autoCorrectOn, type Mistake } from '.';
 import { rangeOf, readEditor } from './editorText';
 
 const PAUSE_MS = 500;
@@ -22,7 +22,6 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, active:
     const root = editorRef.current;
     if (!root || !available || !on) return;
     round.current += 1;
-    const mine = round.current;
     const before = readEditor(root);
     let spelling: Mistake[];
     try {
@@ -40,7 +39,7 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, active:
     if (correction === lastCorrected.current) return;
     lastCorrected.current = correction;
     // Write as if typed: one undo brings the old word back.
-    const range = rangeOf(root, { start: mistake.start, end: mistake.end });
+    const range = rangeOf(before, { start: mistake.start, end: mistake.end });
     if (!range) return;
     const sel = window.getSelection();
     sel?.removeAllRanges();
