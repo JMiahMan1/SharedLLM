@@ -1385,16 +1385,17 @@ async def get_mailcow_history(rc, period_days: int) -> list[dict[str, Any]]:
 
 
 __all__ = [
+    "_client",
     "GEO_SVC",
     "IDENTITY_SVC",
     "INTERNAL_SECRET",
-    "_client",
     "acquire_lock",
     "append_event",
     "delete_job",
     "dequeue_due",
     "enqueue",
     "get_job",
+    "get_mailcow_history",
     "get_report",
     "internal_headers",
     "is_excluded",
@@ -1408,7 +1409,6 @@ __all__ = [
     "purge_journal",
     "push_notification",
     "release_lock",
-    "get_mailcow_history",
     "save_job",
     "save_mailcow_snapshot",
     "save_report",
