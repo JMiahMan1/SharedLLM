@@ -237,7 +237,7 @@ function HistorySection({
     return (
       <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 text-sm min-w-0">
         <p className="flex items-center gap-2 text-slate-300">
-          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden /> Loading history…
+          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden /> Loading history...
         </p>
       </div>
     );
@@ -255,7 +255,7 @@ function HistorySection({
         <h3 className="text-sm font-semibold text-white">History</h3>
         {isPending && (
           <span className="flex items-center gap-1.5 text-xs text-slate-400">
-            <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden /> Updating…
+            <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden /> Updating...
           </span>
         )}
       </div>
