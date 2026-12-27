@@ -14,6 +14,7 @@ import {
   Type,
   X,
 } from 'lucide-react';
+import WritingVoice from '../../writing/WritingVoice';
 import {
   NOTE_HIGHLIGHT_COLORS,
   NOTE_TEXT_COLORS,
@@ -417,6 +418,7 @@ const RichNoteEditor = forwardRef<
         {tool('Text colour', <Palette size={16} />, () => setMenu(menu === 'color' ? null : 'color'), menu === 'color')}
         {tool('Highlight', <Highlighter size={16} />, () => setMenu(menu === 'highlight' ? null : 'highlight'), menu === 'highlight')}
         {tool('Text size', <Type size={16} />, () => setMenu(menu === 'size' ? null : 'size'), menu === 'size')}
+        <WritingVoice />
       </div>
       {menu && (
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label={menu === 'color' ? 'Text colours' : menu === 'highlight' ? 'Highlight colours' : 'Text sizes'}>
