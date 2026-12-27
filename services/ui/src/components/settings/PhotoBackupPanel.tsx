@@ -108,27 +108,19 @@ export default function PhotoBackupPanel() {
       const { top, bottom } = el.getBoundingClientRect();
       if (top < window.innerHeight && bottom > 0) return; // already in view
       el.scrollIntoView({ block: 'start', behavior: 'instant' });
-      const main = document.querySelector('main');
-      if (main) {
-        const { top: etop } = el.getBoundingClientRect();
-        const { top: mtop } = main.getBoundingClientRect();
-        (main as HTMLElement).scrollTop =
-          (main as HTMLElement).scrollTop + (etop - mtop);
-      }
     };
     scrollInto();
     if (typeof ResizeObserver === 'undefined') return;
     const content = document.querySelector('main')?.firstElementChild;
     if (!content) return;
-    let settle: ReturnType<typeof setTimeout> | undefined;
+    // Single observation: scroll into view once, then disconnect so a later
+    // refetch never yanks the reader who has scrolled back to this panel.
     const observer = new ResizeObserver(() => {
-      clearTimeout(settle);
       scrollInto();
-      settle = setTimeout(() => observer.disconnect(), 300);
+      observer.disconnect();
     });
     observer.observe(content);
     return () => {
-      clearTimeout(settle);
       observer.disconnect();
     };
   }, [shown, hash]);
