@@ -45,9 +45,9 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # Five screen sizes x three thirds: fifteen runners. Halves still took
-      # 9 to 16 minutes each (about a minute of it setup), so the slowest half
-      # was the whole workflow; a failure names the third it came from.
+      # Five screen sizes x four quarters: twenty runners. Thirds still took
+      # 12 to 23 minutes each (about a minute of it setup), so the slowest third
+      # was the whole workflow; a failure names the quarter it came from.
       matrix:
         project:
           - hermetic-desktop
@@ -55,7 +55,7 @@ jobs:
           - hermetic-small-phone
           - hermetic-tablet-portrait
           - hermetic-tablet-landscape
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v4
@@ -107,7 +107,7 @@ jobs:
         working-directory: services/ui
         env:
           SKIP_VISUAL: '1'
-        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/3 --reporter=line,html --workers=2
+        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/4 --reporter=line,html --workers=4
 
       # Every run, not only a failed one: the per-page, per-format screenshots
       # are attached to the report.
@@ -186,7 +186,7 @@ jobs:
         run: |
           specs=$(grep -rlE 'expectClearOfBottomBar|expectLayoutSound' e2e --include='*.spec.ts' | sort)
           test -n "$specs"
-          npx playwright test --project=${{ matrix.project }} --reporter=line,html --workers=2 e2e/layout $specs
+          npx playwright test --project=${{ matrix.project }} --reporter=line,html --workers=4 e2e/layout $specs
 
       - name: Upload the report and screenshots
         if: always()
