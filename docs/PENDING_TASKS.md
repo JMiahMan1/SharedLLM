@@ -210,11 +210,11 @@ when a real decision is needed, and gets better from what it missed.
   gets the reason and the open comments, goes on in the same session and starts
   from the code that is there. Rejected work is never the only copy that gets
   deleted.
-- **More harnesses** (being built, requested 2026-12-23): Claude Code, Cline, Codex
+- **More harnesses** (being built, requested 2026-12-23): Claude Code, Codex
   and Antigravity beside OpenCode and PI. First one shared list of harnesses and a
   reader for the earlier sessions of every one of them, so a job can move between
   them and keep its history. Then running jobs on each: Claude Code and Codex,
-  after that Cline and Antigravity. Free models stay first; a harness that uses a
+  after that Antigravity. Free models stay first; a harness that uses a
   subscription only works when it is switched on.
 - **Which harness is good at what** (being built, requested 2026-12-23): the same
   small tasks for every harness, Raven included, with the same model, several
