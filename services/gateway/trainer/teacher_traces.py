@@ -1,9 +1,9 @@
 """Teacher transcripts as normalised traces. Standard library only.
 
 A *teacher* is a strong cloud model doing agentic work on this repository in
-opencode or Cline. Each user turn in one of those sessions is a *task*: the
-goal the person typed, the tool calls the teacher made with what each returned,
-and the answer it closed with. This module turns both formats into one shape::
+opencode. Each user turn in one of those sessions is a *task*: the goal the
+person typed, the tool calls the teacher made with what each returned, and the
+answer it closed with. This module turns that format into one shape::
 
     {
       "schema": "teacher-trace/1",
@@ -450,111 +450,6 @@ def _opencode_model(value: Any) -> tuple[str, str]:
         model_id = str(data.get("id") or data.get("modelID") or "")
         return (f"{provider}/{model_id}" if provider else model_id), provider
     return "", ""
-
-
-# ---------------------------------------------------------------------------
-# Cline (~/.cline/data/sessions/<id>/<id>.messages.json + <id>.json)
-# ---------------------------------------------------------------------------
-
-
-def _cline_result_text(content: Any) -> tuple[str, bool]:
-    if isinstance(content, str):
-        return content, True
-    if isinstance(content, list):
-        texts: list[str] = []
-        ok = True
-        for item in content:
-            if isinstance(item, dict):
-                texts.append(str(item.get("result") or item.get("text") or ""))
-                if item.get("success") is False:
-                    ok = False
-            else:
-                texts.append(str(item))
-        return "\n".join(texts), ok
-    return "" if content is None else str(content), True
-
-
-def cline_tasks(
-    meta: dict[str, Any],
-    messages: list[dict[str, Any]],
-    *,
-    local_providers: Iterable[str] = DEFAULT_LOCAL_PROVIDERS,
-) -> list[dict[str, Any]]:
-    """The tasks of one Cline session (``meta`` is ``<id>.json``)."""
-    session_id = str(meta.get("session_id") or meta.get("sessionId") or "")
-    root = str(meta.get("workspace_root") or meta.get("cwd") or "")
-    project = pathlib.PurePath(root).name if root else ""
-    provider = str(meta.get("provider") or "")
-    model = str(meta.get("model") or "")
-    full_model = f"{provider}/{model}" if provider and model else model or provider
-    location = model_location(provider, local_providers)
-
-    tasks: list[dict[str, Any]] = []
-    current: dict[str, Any] | None = None
-    pending: dict[str, dict[str, Any]] = {}
-    index = 0
-
-    def close(next_text: str | None) -> None:
-        if current is None:
-            return
-        tasks.append(
-            build_trace(
-                source="cline", session_id=session_id, task_index=current["index"],
-                started_at=current["started_at"], model=full_model, location=location, project=project,
-                goal=current["goal"], steps=current["steps"], final_answer=current["answer"],
-                next_user_text=next_text,
-            )
-        )
-
-    for message in messages:
-        if not isinstance(message, dict):
-            continue
-        role = message.get("role")
-        content = message.get("content")
-        blocks = content if isinstance(content, list) else [{"type": "text", "text": str(content or "")}]
-        if role == "user":
-            texts = [str(b.get("text") or "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"]
-            text = "\n".join(t for t in texts if t.strip())
-            for block in blocks:
-                if not isinstance(block, dict) or block.get("type") != "tool_result" or current is None:
-                    continue
-                call = pending.pop(str(block.get("tool_use_id") or ""), None)
-                if call is None:
-                    continue
-                output, ok = _cline_result_text(block.get("content"))
-                current["steps"].append(
-                    make_step(call["name"], call["input"], output, status="completed" if ok else "error",
-                              thought=call["thought"], root=root)
-                )
-            if text.strip():
-                close(text)
-                current = {"index": index, "goal": text, "steps": [], "answer": "", "thought": "",
-                           "started_at": _iso(message.get("ts"))}
-                index += 1
-                pending.clear()
-            continue
-        if role != "assistant" or current is None:
-            continue
-        for block in blocks:
-            if not isinstance(block, dict):
-                continue
-            btype = block.get("type")
-            if btype == "thinking":
-                current["thought"] = str(block.get("thinking") or "")
-            elif btype == "text":
-                text = str(block.get("text") or "").strip()
-                if text:
-                    current["answer"] = text
-            elif btype == "tool_use":
-                pending[str(block.get("id") or "")] = {
-                    "name": str(block.get("name") or ""),
-                    "input": block.get("input") or {},
-                    "thought": current["thought"],
-                }
-                current["thought"] = ""
-                current["answer"] = ""
-    close(None)
-    return tasks
 
 
 def iter_steps(trace: dict[str, Any]) -> Iterator[dict[str, Any]]:
