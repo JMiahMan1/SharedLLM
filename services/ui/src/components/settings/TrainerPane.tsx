@@ -493,10 +493,11 @@ function WrittenWorks() {
         <label className={`${label} md:col-span-2`}>
           Edit instruction
           <textarea
+            rows={3}
             value={imagePrompt}
             onChange={(event) => setImagePrompt(event.target.value)}
             placeholder="make it a watercolour painting, keeping the faces the same"
-            className={field}
+            className={`${field} resize-y`}
           ></textarea>
         </label>
       </div>
