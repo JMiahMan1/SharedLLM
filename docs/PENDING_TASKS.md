@@ -135,8 +135,11 @@ The writer's own voice has its first piece: "My way of writing" in the mail
 composer, in the person's own words or learned from their sent mail; "Improve my
 text" keeps to it in mail and in documents.
 
-Still open: learning from documents too, the same button in the document
-editors, and "correct while I type".
+Still open: none — "My way of writing" is in the same button in the document
+editors too, "Learn from my documents" drafts from documents the person chose
+on the local model (readable/correctable/deletable as today), and "correct while
+I type" fixes plain spelling mistakes only, each with undo, never names, numbers,
+dates, links, quoted text, Bible quotes or code.
 
 What "done" means:
 
