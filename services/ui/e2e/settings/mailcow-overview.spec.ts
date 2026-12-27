@@ -204,7 +204,6 @@ test('logs show an empty state and an error state in plain words', async ({ page
   await mock(page, OVERVIEW, HISTORY, { postfix: [], dovecot: [], 'rspamd-history': [], netfilter: [] });
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/admin/integrations');
-  await page.waitForResponse('**/api/mail/mailcow/logs');
   const logs = page.getByTestId('mailcow-logs-section');
   await logs.scrollIntoViewIfNeeded();
   await expect(logs.getByText('No log lines to show')).toBeVisible();
@@ -214,7 +213,6 @@ test('logs show an empty state and an error state in plain words', async ({ page
 
   await mock(page, OVERVIEW);
   await page.goto('/admin/integrations');
-  await page.waitForResponse('**/api/mail/mailcow/logs');
   const logsFilter = page.getByTestId('mailcow-logs-section');
   await logsFilter.scrollIntoViewIfNeeded();
   await expect(logsFilter.getByTestId('mailcow-log-line')).toHaveCount(3);
@@ -224,7 +222,6 @@ test('logs show an empty state and an error state in plain words', async ({ page
 
   await mock(page, OVERVIEW, HISTORY, { postfix: [], _error: 'MailCow did not answer as expected', _errorKind: 'postfix' });
   await page.goto('/admin/integrations');
-  await page.waitForResponse('**/api/mail/mailcow/logs');
   const logsErr = page.getByTestId('mailcow-logs-section');
   await logsErr.scrollIntoViewIfNeeded();
   await expect(logsErr.getByText('Could not load these logs')).toBeVisible();
