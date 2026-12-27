@@ -175,7 +175,7 @@ export default function JarvisStudyThread({
                 {passage}
               </span>
             </p>
-            <p className="text-[11px] text-slate-500 mt-1 uppercase tracking-wide">
+            <p className="text-xs text-slate-500 mt-1 uppercase tracking-wide">
               From this passage, the whole Bible, study notes, the library and the web
             </p>
           </div>
@@ -202,7 +202,7 @@ export default function JarvisStudyThread({
                   key={starter}
                   type="button"
                   onClick={() => setQuestion(starter)}
-                  className={`${TOUCH} rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 text-left`}
+                  className={`${TOUCH} rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-slate-200 text-left`}
                 >
                   {starter}
                 </button>
@@ -231,7 +231,7 @@ export default function JarvisStudyThread({
                 </p>
                 {!turn.failed && turn.onlineNote && (
                   <p
-                    className="flex items-center gap-1.5 text-[11px] text-amber-200"
+                    className="flex items-center gap-1.5 text-xs text-amber-200"
                     data-testid="bible-ask-online-note"
                   >
                     <Globe size={12} />
@@ -247,7 +247,7 @@ export default function JarvisStudyThread({
                 )}
                 {!turn.failed && !turn.streaming && (
                   <p
-                    className="flex items-center gap-1.5 text-[11px] text-slate-500"
+                    className="flex items-center gap-1.5 text-xs text-slate-500"
                     data-testid="bible-ask-provenance"
                   >
                     <BookOpenCheck size={12} />
@@ -269,7 +269,7 @@ export default function JarvisStudyThread({
           className="space-y-2"
         >
           <div className="flex items-center gap-2">
-            <span className="text-[11px] uppercase tracking-wide text-slate-500">Pitched for</span>
+            <span className="text-xs uppercase tracking-wide text-slate-500">Pitched for</span>
             <div role="group" aria-label="Who the answer is for" className="flex gap-1 rounded-lg bg-black/40 p-0.5">
               {DEPTHS.map((d) => (
                 <button
@@ -278,7 +278,7 @@ export default function JarvisStudyThread({
                   onClick={() => setDepth(d.id)}
                   aria-pressed={depth === d.id}
                   data-testid={`bible-ask-depth-${d.id}`}
-                  className={`min-h-9 rounded-md px-2.5 text-[11px] font-medium ${
+                  className={`min-h-9 rounded-md px-2.5 text-xs font-medium ${
                     depth === d.id ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -287,7 +287,7 @@ export default function JarvisStudyThread({
               ))}
             </div>
           </div>
-          <label className="block text-[11px] uppercase tracking-wide text-slate-500" htmlFor="bible-ask-question">
+          <label className="block text-xs uppercase tracking-wide text-slate-500" htmlFor="bible-ask-question">
             Your question
           </label>
           <textarea

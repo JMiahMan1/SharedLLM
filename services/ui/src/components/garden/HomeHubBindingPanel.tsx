@@ -11,7 +11,7 @@ import type {
 } from '../../types/api';
 
 const cardClass = 'rounded-xl border border-white/10 bg-white/5 p-4';
-const labelClass = 'flex flex-col gap-1 text-[10px] text-slate-400';
+const labelClass = 'flex flex-col gap-1 text-xs text-slate-400';
 const inputClass =
   'w-full px-3 py-2 min-h-11 pointer-coarse:min-h-11 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm';
 const buttonClass =
@@ -35,7 +35,7 @@ function ReadingChip({
   value: string;
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] text-slate-300">
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-xs text-slate-300">
       {icon}
       <span className="text-slate-400">{label}</span>
       <span className="text-white font-medium">{value}</span>
@@ -144,12 +144,12 @@ function ValveControls({
   return (
     <div className="rounded-lg border border-white/10 bg-slate-950/40 p-3 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] text-slate-300">
+        <p className="text-xs text-slate-300">
           Irrigation valve | {binding.runs_today} / {binding.daily_max_runs} runs today
           {running ? ' | running now' : ''}
         </p>
         {running && binding.active_run_ends_at && (
-          <p className="text-[11px] text-amber-200">Closes {new Date(binding.active_run_ends_at).toLocaleTimeString()}</p>
+          <p className="text-xs text-amber-200">Closes {new Date(binding.active_run_ends_at).toLocaleTimeString()}</p>
         )}
       </div>
       {canEdit && (
@@ -186,7 +186,7 @@ function ValveControls({
       )}
       {rainBlocked && canEdit && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 space-y-1">
-          <p className="text-[11px] text-amber-200">{rainBlocked}</p>
+          <p className="text-xs text-amber-200">{rainBlocked}</p>
           <button
             type="button"
             onClick={() => run.mutate(true)}
@@ -198,12 +198,12 @@ function ValveControls({
         </div>
       )}
       {confirming && (
-        <p className="text-[11px] text-amber-200">
+        <p className="text-xs text-amber-200">
           Tap again to open for {minutes} min. The valve closes itself; the cap is {binding.max_run_minutes} min.
         </p>
       )}
       {binding.rain_interlock && (
-        <p className="text-[10px] text-slate-500">Rain interlock is on: a wet day blocks an uncovered bed.</p>
+        <p className="text-xs text-slate-500">Rain interlock is on: a wet day blocks an uncovered bed.</p>
       )}
     </div>
   );
@@ -316,7 +316,7 @@ export function HomeHubBindingPanel({
       )}
 
       {own?.moisture_override_enabled && own.readings?.moisture_pct != null && (
-        <p className="mt-2 text-[11px] text-slate-300">
+        <p className="mt-2 text-xs text-slate-300">
           {own.readings.moisture_pct < own.moisture_threshold_pct
             ? `Dry at ${own.readings.moisture_pct}% (below ${own.moisture_threshold_pct}%): watering is due now.`
             : own.readings.moisture_pct >= own.moisture_threshold_pct + 15

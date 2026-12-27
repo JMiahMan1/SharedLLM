@@ -57,7 +57,7 @@ export default function BookPicker({
         ) : (
           testaments.map((t) => (
             <div key={t.name} className="mb-4">
-              <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t.name}</h3>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">{t.name}</h3>
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {t.books.map((b) => (
                   <button

@@ -173,7 +173,7 @@ export default function ReferenceChip({ reference, version, onOpenRef, className
                 <h3 id={headingId} className="flex-1 min-w-0 text-sm font-semibold text-amber-200">
                   {title}
                   {passage.data?.version && (
-                    <span className="ml-1.5 text-[11px] font-normal text-slate-400">
+                    <span className="ml-1.5 text-xs font-normal text-slate-400">
                       {passage.data.version.toUpperCase()}
                     </span>
                   )}

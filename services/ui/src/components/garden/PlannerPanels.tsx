@@ -13,8 +13,8 @@ import type {
 } from '../../types/api';
 
 const inputClass =
-  'w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm pointer-coarse:min-h-11';
-const labelClass = 'flex flex-col gap-1 text-[10px] text-slate-400';
+  'w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base pointer-coarse:min-h-11';
+const labelClass = 'flex flex-col gap-1 text-xs text-slate-400';
 const buttonClass =
   'px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 text-xs transition-colors disabled:opacity-50 pointer-coarse:min-h-11';
 
@@ -238,7 +238,7 @@ function PantryGoalCard({ goal }: { goal: PantryGoalOut }) {
         <p className="mt-2 text-xs text-slate-500">{calc.isLoading ? 'Calculating...' : 'No crop chosen yet.'}</p>
       )}
       {result?.crops?.length ? (
-        <p className="mt-2 text-[11px] text-slate-400">
+        <p className="mt-2 text-xs text-slate-400">
           {(result.crops as CalcCrop[]).map((crop) => `${crop.common_name}: ${crop.plant_count} plants`).join(' | ')}
         </p>
       ) : null}
@@ -925,7 +925,7 @@ export function BedGridEditor({
         <div className="min-w-0">
           <div className="max-w-full overflow-x-auto">
             <div className="inline-block rounded-xl bg-emerald-950/30 border border-emerald-900/40 p-2">
-              <div className="text-[10px] text-slate-400 text-center mb-1">N</div>
+              <div className="text-xs text-slate-400 text-center mb-1">N</div>
               <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${width}, minmax(0, 1fr))` }}>
                 {Array.from({ length: height }, (_, index) => height - 1 - index).flatMap((row) =>
                   Array.from({ length: width }, (_, col) => {
@@ -946,7 +946,7 @@ export function BedGridEditor({
                         }}
                         aria-label={`Cell ${col}, ${row}${crop ? `: ${crop.common_name}` : ''}`}
                         title={crop?.common_name ?? `Cell ${col}, ${row}`}
-                        className={`h-11 w-11 rounded-md border text-[9px] leading-tight overflow-hidden px-0.5 ${
+                        className={`h-11 w-11 rounded-md border text-xs leading-tight overflow-hidden px-0.5 ${
                           crop
                             ? 'bg-emerald-500/30 border-emerald-400/50 text-emerald-50'
                             : 'bg-white/5 border-white/10 text-slate-500 hover:bg-white/10'
@@ -958,7 +958,7 @@ export function BedGridEditor({
                   }),
                 )}
               </div>
-              <div className="text-[10px] text-slate-400 text-center mt-1">S</div>
+              <div className="text-xs text-slate-400 text-center mt-1">S</div>
             </div>
           </div>
 
@@ -1000,7 +1000,7 @@ export function BedGridEditor({
                 }`}
               >
                 {entry.common_name}
-                <span className="block text-[10px] text-slate-500">{entry.category}</span>
+                <span className="block text-xs text-slate-500">{entry.category}</span>
               </button>
             ))}
           </div>

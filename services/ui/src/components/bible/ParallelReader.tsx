@@ -162,7 +162,7 @@ export default function ParallelReader({
 
   const paneClass =
     'relative max-h-[38vh] sm:max-h-[70vh] overflow-y-auto overscroll-contain rounded-xl border border-[var(--page-rule)] p-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--site-accent-focus)]';
-  const labelClass = 'text-[11px] uppercase tracking-wider text-[var(--page-muted)] truncate';
+  const labelClass = 'text-xs uppercase tracking-wider [overflow-wrap:anywhere] text-[var(--page-muted)]';
   const toolClass =
     'min-h-11 pointer-coarse:min-h-11 px-3 rounded-xl border border-[var(--page-rule)] text-[12px] text-[var(--page-muted)] hover:bg-[var(--page-hover)] flex items-center gap-1.5';
   const fontFamily = theme === 'serif' ? 'font-serif' : 'font-sans';
