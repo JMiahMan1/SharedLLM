@@ -94,7 +94,7 @@ function Count({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-xl border border-white/5 bg-white/5 p-3 min-w-0">
       <p className="text-lg font-bold text-white">{value}</p>
-      <p className="text-[11px] text-slate-400 break-words">{label}</p>
+      <p className="text-xs text-slate-400 break-words">{label}</p>
     </div>
   );
 }
@@ -248,7 +248,7 @@ function ResetEveryoneDialog({ onClose }: { onClose: () => void }) {
                 autoCapitalize="characters"
                 autoCorrect="off"
                 spellCheck={false}
-                className="glass-input w-full min-h-11"
+                className="glass-input text-base w-full min-h-11"
                 placeholder={CONFIRM_WORD}
               />
             </div>
@@ -378,7 +378,7 @@ export function UserSignInResetButton({ username, name }: { username: string; na
 export function HouseholdBadge() {
   return (
     <span
-      className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-emerald-300"
+      className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-emerald-300"
       title="Speakers and wall displays act as this account when they do not recognise who is asking. It holds the shared logins and cannot be signed in to."
       data-testid="household-badge"
     >
@@ -390,7 +390,7 @@ export function HouseholdBadge() {
 export function TestAccountBadge() {
   return (
     <span
-      className="rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-sky-300"
+      className="rounded-full bg-sky-500/10 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-sky-300"
       title="A test account: left out of the household's lists"
       data-testid="test-account-badge"
     >

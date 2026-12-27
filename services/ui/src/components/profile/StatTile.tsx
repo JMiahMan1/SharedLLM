@@ -29,9 +29,9 @@ export function StatTile({ to, value, label, hint, accent = 'text-white', testId
       className="group flex min-h-11 min-w-0 items-center gap-3 rounded-lg px-1 transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70"
     >
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-lg font-semibold leading-tight tabular-nums ${accent}`}>{value}</span>
-        <span className="block truncate text-xs text-slate-300">{label}</span>
-        {hint ? <span className="block truncate text-[11px] text-slate-400">{hint}</span> : null}
+        <span className={`block break-words [overflow-wrap:anywhere] text-lg font-semibold leading-tight tabular-nums ${accent}`}>{value}</span>
+        <span className="block break-words [overflow-wrap:anywhere] text-xs text-slate-300">{label}</span>
+        {hint ? <span className="block break-words [overflow-wrap:anywhere] text-xs text-slate-400">{hint}</span> : null}
       </span>
       <ChevronRight size={16} aria-hidden className="shrink-0 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-300" />
     </Link>
@@ -56,8 +56,8 @@ export function StatRow({ to, title, detail, badge, testId, ariaLabel }: {
     >
       {badge ? <span className="shrink-0">{badge}</span> : null}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm text-slate-100">{title}</span>
-        {detail ? <span className="block truncate text-[11px] text-slate-400">{detail}</span> : null}
+        <span className="block break-words [overflow-wrap:anywhere] text-sm text-slate-100">{title}</span>
+        {detail ? <span className="block break-words [overflow-wrap:anywhere] text-xs text-slate-400">{detail}</span> : null}
       </span>
       <ChevronRight size={16} aria-hidden className="shrink-0 text-slate-500 group-hover:text-slate-300" />
     </Link>

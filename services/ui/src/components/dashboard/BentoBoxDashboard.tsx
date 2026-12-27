@@ -136,7 +136,7 @@ const BentoBoxDashboard = () => {
         className="grid gap-5"
         style={{
           gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))',
-          gridAutoRows: '200px',
+          gridAutoRows: 'minmax(200px, auto)',
         }}
       >
         {widgets.length === 0 ? (
@@ -191,7 +191,7 @@ const BentoBoxDashboard = () => {
         // Responsive: fills width with columns of at least 280px, max 1fr
         gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))',
         // Each row is 200px; widgets spanning multiple rows get more height
-        gridAutoRows: '200px',
+        gridAutoRows: 'minmax(200px, auto)',
       }}
     >
       {widgets.map((widget, index) => {

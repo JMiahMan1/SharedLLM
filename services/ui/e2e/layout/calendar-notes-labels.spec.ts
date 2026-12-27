@@ -38,7 +38,10 @@ async function look(page: Page, scope: string, where: string, zoom: number, info
 }
 
 async function calendar(page: Page, zoom: number, info: TestInfo) {
-  const errors = await start(page, mockFamilyPages);
+  // A Sunday, so that the week on screen holds every event of the coming days, whatever day the test runs.
+  const today = new Date(2026, 9, 25, 12, 0, 0);
+  await page.clock.setFixedTime(today);
+  const errors = await start(page, (p) => mockFamilyPages(p, { today }));
   const found: string[] = [];
   const views = page.getByRole('group', { name: 'Calendar view' });
   for (const view of ['Agenda', 'Day', 'Week', 'Month']) {

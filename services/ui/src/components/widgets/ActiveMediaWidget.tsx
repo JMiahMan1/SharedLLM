@@ -132,9 +132,9 @@ const ActiveMediaWidget = ({ userSettings, onMediaStop, settingsButton }: IActiv
           <div className="flex items-center gap-3 pr-10">
             <Artwork image={view.image} kind="track" size={48} />
             <div className="min-w-0">
-              <p className="truncate font-bold text-[var(--site-text)]">{view.title}</p>
-              {view.artist ? <p className="truncate text-sm text-[var(--site-text-muted)]">{view.artist}</p> : null}
-              <p className="truncate text-xs text-[var(--site-text-muted)]">{view.device}</p>
+              <p className="font-bold text-[var(--site-text)] [overflow-wrap:anywhere]">{view.title}</p>
+              {view.artist ? <p className="text-sm text-[var(--site-text-muted)] [overflow-wrap:anywhere]">{view.artist}</p> : null}
+              <p className="text-xs text-[var(--site-text-muted)] [overflow-wrap:anywhere]">{view.device}</p>
             </div>
           </div>
 
@@ -159,7 +159,7 @@ const ActiveMediaWidget = ({ userSettings, onMediaStop, settingsButton }: IActiv
           {view.duration > 0 ? (
             <div className="flex items-center gap-2">
               <Scrubber position={view.position} duration={view.duration} onSeek={seek} trackKey={view.trackKey} times="none" className="flex-1" />
-              <p className="shrink-0 text-[11px] tabular-nums text-[var(--site-text-muted)]">
+              <p className="shrink-0 text-xs tabular-nums text-[var(--site-text-muted)]">
                 {formatDuration(view.position)} / {formatDuration(view.duration)}
               </p>
             </div>

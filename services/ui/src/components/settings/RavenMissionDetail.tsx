@@ -97,13 +97,13 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
               </div>
               <div className="min-w-0">
                 <span className="text-slate-500 uppercase font-black text-xs block">Model</span>
-                <span className="text-white font-semibold block mt-1 truncate" title={mission.coding_model || undefined}>
+                <span className="text-white font-semibold block mt-1 min-w-0 break-words [overflow-wrap:anywhere]" title={mission.coding_model || undefined}>
                   {mission.coding_model || 'Unknown'}
                 </span>
               </div>
               <div className="min-w-0">
                 <span className="text-slate-500 uppercase font-black text-xs block">Container</span>
-                <span className="text-white font-semibold block mt-1 truncate">{mission.target_container || 'System'}</span>
+                <span className="text-white font-semibold block mt-1 min-w-0 break-words [overflow-wrap:anywhere]">{mission.target_container || 'System'}</span>
               </div>
               <div>
                 <span className="text-slate-500 uppercase font-black text-xs block">Duration</span>
@@ -115,11 +115,11 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
               <div className="min-w-0">
                 <span className="text-slate-500 uppercase font-black text-xs block">Workspace</span>
                 {mission.workspace_id ? (
-                  <Link to={`/workspaces?select=${mission.workspace_id}`} className="text-blue-300 font-mono block sm:inline-block mt-1 truncate hover:text-blue-200">
+                  <Link to={`/workspaces?select=${mission.workspace_id}`} className="text-blue-300 font-mono block sm:inline-block mt-1 hover:text-blue-200 min-w-0 break-words [overflow-wrap:anywhere]">
                     {mission.workspace_id}
                   </Link>
                 ) : (
-                  <span className="text-blue-300 font-mono block mt-1 truncate">None</span>
+                  <span className="text-blue-300 font-mono block mt-1 min-w-0 break-words [overflow-wrap:anywhere]">None</span>
                 )}
               </div>
             </div>
@@ -195,7 +195,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                     placeholder="e.g. Focus on the failing test first"
                     rows={2}
                     disabled={steering}
-                    className="glass-input flex-1 text-sm resize-none"
+                    className="glass-input flex-1 text-base resize-none"
                   />
                   <button
                     onClick={async () => {
@@ -238,7 +238,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                       placeholder="e.g. Fix the failing test and push again"
                       rows={2}
                       disabled={refine.isPending}
-                      className="glass-input flex-1 text-sm resize-none"
+                      className="glass-input flex-1 text-base resize-none"
                     />
                     <button
                       onClick={async () => {
@@ -352,7 +352,7 @@ function MissionArtifacts({ workspaceId, refreshKey }: { workspaceId: string; re
         return (
           <div key={e.path} className="bg-black/30 border border-white/5 rounded-lg p-3 space-y-2 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-slate-300 font-mono truncate" title={e.path}>{e.path.split('/').pop()}</span>
+              <span className="text-xs text-slate-300 font-mono min-w-0 break-words [overflow-wrap:anywhere]" title={e.path}>{e.path.split('/').pop()}</span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="text-xs text-slate-500">{formatBytes(e.size)}</span>
                 <button

@@ -84,14 +84,14 @@ export default function MusicAssistantTile({ userData }: { userData?: UserProfil
         </div>
         <div className="flex-1 md:flex-none min-w-0">
           <h3 className="font-bold text-white break-words">Music Assistant</h3>
-          <p className={`text-[11px] mt-1 break-words ${bad ? 'text-rose-300' : 'text-slate-400'}`} data-testid="integration-status-Music Assistant">{line}</p>
+          <p className={`text-xs mt-1 break-words ${bad ? 'text-rose-300' : 'text-slate-400'}`} data-testid="integration-status-Music Assistant">{line}</p>
         </div>
-        <button onClick={open} aria-label="Manage Music Assistant" className="glass-button shrink-0 md:w-full text-[10px] uppercase font-bold tracking-widest md:mt-2 min-h-11 px-3">
+        <button onClick={open} aria-label="Manage Music Assistant" className="glass-button shrink-0 md:w-full text-xs uppercase font-bold tracking-widest md:mt-2 min-h-11 px-3">
           {bad ? 'Fix' : 'Manage'}
         </button>
         <div className="hidden md:flex items-center gap-2 mt-2">
           <div className={`w-1.5 h-1.5 rounded-full ${data?.state === 'ok' ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]' : bad ? 'bg-rose-500' : 'bg-slate-600'}`} />
-          <span className="text-[9px] uppercase font-black tracking-tighter text-slate-500">{data?.state === 'ok' ? 'Connected' : bad ? 'Problem' : 'Checking'}</span>
+          <span className="text-xs uppercase font-black tracking-tighter text-slate-500">{data?.state === 'ok' ? 'Connected' : bad ? 'Problem' : 'Checking'}</span>
         </div>
       </div>
 
@@ -107,7 +107,7 @@ export default function MusicAssistantTile({ userData }: { userData?: UserProfil
             </div>
           </div>
 
-          <p className="text-[11px] text-slate-400 leading-relaxed" data-testid="music-assistant-sso-copy">
+          <p className="text-xs text-slate-400 leading-relaxed" data-testid="music-assistant-sso-copy">
             &ldquo;Sign in with Home Assistant&rdquo; in Music Assistant routes through your Jarvis account:
             Jarvis signs you in to HomeHub, and HomeHub hands Music Assistant a scoped login - never your
             Jarvis key. Your local Music Assistant password keeps working too.
@@ -118,7 +118,7 @@ export default function MusicAssistantTile({ userData }: { userData?: UserProfil
             // what Jarvis is playing through, and change what only they can change.
             <button type="button" data-testid="music-assistant-open"
               onClick={() => window.open(serverUrl, '_blank', 'noopener,noreferrer')}
-              className="glass-button w-full min-h-11 py-3 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest">
+              className="glass-button w-full min-h-11 py-3 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest">
               <ExternalLink size={16} aria-hidden />
               Open Music Assistant
             </button>
@@ -127,7 +127,7 @@ export default function MusicAssistantTile({ userData }: { userData?: UserProfil
           {offersHousehold(data) && (
             <button type="button" onClick={() => save.mutate({ clear_fields: ['mass_url'] } as Partial<UserProfile>)}
               disabled={save.isPending}
-              className="glass-button w-full min-h-11 py-3 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-50">
+              className="glass-button w-full min-h-11 py-3 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest disabled:opacity-50">
               <House size={16} aria-hidden />
               Use the household Music Assistant
             </button>
@@ -135,7 +135,7 @@ export default function MusicAssistantTile({ userData }: { userData?: UserProfil
           {offersNewLogin(data) && (
             <button type="button" onClick={() => save.mutate({ clear_fields: ['mass_token'] } as Partial<UserProfile>)}
               disabled={save.isPending}
-              className="glass-button w-full min-h-11 py-3 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-50">
+              className="glass-button w-full min-h-11 py-3 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest disabled:opacity-50">
               <RefreshCcw size={16} aria-hidden />
               Get a new login
             </button>
@@ -143,23 +143,23 @@ export default function MusicAssistantTile({ userData }: { userData?: UserProfil
 
           <div>
             <div className="flex items-center mb-2">
-              <label htmlFor="mass-own-url" className="text-[10px] text-slate-400 uppercase font-black tracking-widest">
+              <label htmlFor="mass-own-url" className="text-xs text-slate-400 uppercase font-black tracking-widest">
                 Your own server URL (optional)
               </label>
               <HelpTooltip docName="INTEGRATIONS.md" sectionTitle="Music Assistant" label="Your own server URL" />
             </div>
             <input id="mass-own-url" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)}
               placeholder={data?.household_url ? 'Blank: the household Music Assistant' : 'http://music.example.internal:8095'}
-              className="glass-input w-full text-sm py-3 bg-black/20 focus:bg-black/40" />
-            {!urlValid && <p className="mt-1 text-[11px] text-amber-300" role="alert">Start the address with http:// or https://</p>}
-            <p className="mt-1 text-[11px] text-slate-400 leading-relaxed">
+              className="glass-input w-full text-base py-3 bg-black/20 focus:bg-black/40" />
+            {!urlValid && <p className="mt-1 text-xs text-amber-300" role="alert">Start the address with http:// or https://</p>}
+            <p className="mt-1 text-xs text-slate-400 leading-relaxed">
               Only if you run Music Assistant for your own library.
               {data?.household_error && !data.household_url ? ` ${data.household_error}` : ''}
             </p>
           </div>
 
           <div>
-            <span className="mb-2 block text-[10px] text-slate-400 uppercase font-black tracking-widest">Access token</span>
+            <span className="mb-2 block text-xs text-slate-400 uppercase font-black tracking-widest">Access token</span>
             <SecretInput label="Music Assistant access token" value={token} saved={tokenSaved} onChange={setToken}
               placeholder={urlValue ? 'A long-lived token from your Music Assistant' : 'Blank: Jarvis makes your account'}
               className="text-sm py-3 bg-black/20 focus:bg-black/40" />
@@ -168,12 +168,12 @@ export default function MusicAssistantTile({ userData }: { userData?: UserProfil
           {data?.note && (
             <div className="p-3 bg-indigo-500/10 border border-indigo-500/20 rounded-xl flex gap-3" data-testid="music-assistant-note">
               <Info className="text-indigo-400 shrink-0" size={18} aria-hidden />
-              <p className="text-[11px] text-slate-300 leading-relaxed">{data.note}</p>
+              <p className="text-xs text-slate-300 leading-relaxed">{data.note}</p>
             </div>
           )}
 
           <button type="button" onClick={() => save.mutate(changes as Partial<UserProfile>)} disabled={!canSave}
-            className="glass-button w-full min-h-11 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-50">
+            className="glass-button w-full min-h-11 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest disabled:opacity-50">
             <Save size={16} aria-hidden />
             {save.isPending ? 'Saving...' : 'Save'}
           </button>

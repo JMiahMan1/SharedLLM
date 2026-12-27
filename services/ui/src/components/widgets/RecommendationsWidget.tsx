@@ -166,10 +166,10 @@ export default function RecommendationsWidget({ settingsButton, userSettings }: 
               <li key={s.kind} className="flex items-start gap-2.5" data-testid={`recommendation-${s.kind}`}>
                 <s.icon size={15} className={`${s.tint} shrink-0 mt-0.5`} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-slate-100 truncate">{s.pick}</p>
-                  <p className="text-xs text-slate-400 truncate">{s.detail}</p>
-                  {roomy && <p className="mt-0.5 text-[11px] text-slate-500 leading-snug">{s.reason}</p>}
-                  <p className="mt-0.5 text-[11px] text-slate-600 truncate">{s.because}</p>
+                  <p className="text-sm font-semibold text-slate-100 [overflow-wrap:anywhere]">{s.pick}</p>
+                  <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{s.detail}</p>
+                  {roomy && <p className="mt-0.5 text-xs text-slate-500 leading-snug">{s.reason}</p>}
+                  <p className="mt-0.5 text-xs text-slate-600 [overflow-wrap:anywhere]">{s.because}</p>
                 </div>
               </li>
             ))}
@@ -181,7 +181,7 @@ export default function RecommendationsWidget({ settingsButton, userSettings }: 
         <button
           type="button"
           onClick={retry}
-          className="shrink-0 mt-2 text-[11px] text-amber-300/80 inline-flex items-center gap-1 min-h-11 pointer-coarse:min-h-11"
+          className="shrink-0 mt-2 text-xs text-amber-300/80 inline-flex items-center gap-1 min-h-11 pointer-coarse:min-h-11"
           data-testid="recommendations-partial-error"
         >
           <RefreshCw size={11} />

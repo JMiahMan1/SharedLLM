@@ -82,7 +82,7 @@ export default function AppCleanupPanel() {
             {clearing ? 'Clearing...' : 'Clear app cache'}
           </button>
         </div>
-        <div className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-500">
+        <div className="flex items-start gap-2 text-xs leading-relaxed text-slate-500">
           <ShieldCheck size={13} className="shrink-0 mt-0.5 text-emerald-400/80" />
           <p>
             This does not sign you out or remove your settings, notes, messages, photos or any

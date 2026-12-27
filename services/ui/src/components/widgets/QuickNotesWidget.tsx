@@ -132,7 +132,7 @@ const QuickNotesWidget = ({ settingsButton }: IWidgetProps) => {
       settingsButton={settingsButton}
       actions={
         notes.length > 0 || asUser ? (
-          <span className="text-[10px] text-slate-500 font-mono">
+          <span className="text-xs text-slate-500 font-mono">
             {asUser && <span className="text-amber-400 mr-1.5" title="Showing the shared Admin account's notes (change it on the Notes page)">Admin</span>}
             {notes.length > 0 && `${notes.length} note${notes.length !== 1 ? 's' : ''}`}
           </span>
@@ -160,9 +160,9 @@ const QuickNotesWidget = ({ settingsButton }: IWidgetProps) => {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-white truncate">{note.title}</p>
+                    <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">{note.title}</p>
                     {note.content && (
-                      <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">{note.content}</p>
+                      <p data-preview className="text-xs text-slate-400 mt-0.5 line-clamp-2">{note.content}</p>
                     )}
                   </div>
                   <button
@@ -186,16 +186,16 @@ const QuickNotesWidget = ({ settingsButton }: IWidgetProps) => {
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') addNote(); }}
-            className="glass-input w-full px-3 py-2 text-sm"
+            className="glass-input w-full px-3 py-2 text-base"
             aria-label="Note title"
-            placeholder="Note title..."
+            placeholder="Note title"
           />
           <textarea
             value={newNote}
             onChange={(e) => setNewNote(e.target.value)}
-            className="glass-input w-full px-3 py-2 text-sm resize-none"
+            className="glass-input w-full px-3 py-2 text-base resize-none"
             aria-label="Note content"
-            placeholder="Note content..."
+            placeholder="Note content"
             rows={2}
           />
           <button

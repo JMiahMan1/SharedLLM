@@ -60,14 +60,14 @@ export default function AbuseChKeyTile({ userData }: { userData?: UserProfile | 
         </div>
         <div className="flex-1 md:flex-none min-w-0">
           <h3 className="font-bold text-white break-words">{ABUSE_CH.name}</h3>
-          <p className="text-[11px] text-slate-400 mt-1 break-words" data-testid="integration-status-abuse.ch">{line}</p>
+          <p className="text-xs text-slate-400 mt-1 break-words" data-testid="integration-status-abuse.ch">{line}</p>
         </div>
-        <button onClick={open} aria-label={`Manage ${ABUSE_CH.name}`} className="glass-button shrink-0 md:w-full text-[10px] uppercase font-bold tracking-widest md:mt-2 min-h-11 px-3">
+        <button onClick={open} aria-label={`Manage ${ABUSE_CH.name}`} className="glass-button shrink-0 md:w-full text-xs uppercase font-bold tracking-widest md:mt-2 min-h-11 px-3">
           {status === 'own' ? 'Manage' : usable ? 'Details' : 'Set up'}
         </button>
         <div className="hidden md:flex items-center gap-2 mt-2">
           <div className={`w-1.5 h-1.5 rounded-full ${usable ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]' : 'bg-slate-600'}`} />
-          <span className="text-[9px] uppercase font-black tracking-tighter text-slate-500">{usable ? 'Checking apps' : 'Not set up'}</span>
+          <span className="text-xs uppercase font-black tracking-tighter text-slate-500">{usable ? 'Checking apps' : 'Not set up'}</span>
         </div>
       </div>
 
@@ -94,7 +94,7 @@ export default function AbuseChKeyTile({ userData }: { userData?: UserProfile | 
 
           <div>
             <div className="flex items-center mb-2">
-              <span className="text-[10px] text-slate-400 uppercase font-black tracking-widest">
+              <span className="text-xs text-slate-400 uppercase font-black tracking-widest">
                 {isDefault ? 'Household abuse.ch Auth-Key' : status === 'own' ? 'Your abuse.ch Auth-Key' : 'Your own abuse.ch Auth-Key (optional)'}
               </span>
               <HelpTooltip docName="INTEGRATIONS.md" sectionTitle="abuse.ch" label={FIELD.label} />
@@ -111,7 +111,7 @@ export default function AbuseChKeyTile({ userData }: { userData?: UserProfile | 
 
           <div className="p-3 bg-indigo-500/10 border border-indigo-500/20 rounded-xl flex gap-3">
             <LockKeyhole className="text-indigo-400 shrink-0" size={18} aria-hidden />
-            <p className="text-[11px] text-slate-300 leading-relaxed">
+            <p className="text-xs text-slate-300 leading-relaxed">
               Checked with abuse.ch before it is saved, stored encrypted, and never shown again: a saved key shows as Saved.
             </p>
           </div>
@@ -120,7 +120,7 @@ export default function AbuseChKeyTile({ userData }: { userData?: UserProfile | 
             type="button"
             onClick={() => save.mutate({ [FIELD.key]: value.trim() } as Partial<UserProfile>)}
             disabled={save.isPending || value.trim() === ''}
-            className="glass-button w-full min-h-11 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+            className="glass-button w-full min-h-11 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest disabled:opacity-50"
           >
             <Save size={18} />
             {save.isPending ? 'Checking with abuse.ch...' : 'Save'}
