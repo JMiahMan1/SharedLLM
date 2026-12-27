@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, ChevronDown, CloudUpload, Loader2, PauseCircle, TriangleAlert } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
@@ -88,8 +88,25 @@ export default function PhotoBackupPanel() {
   });
   const albums = useQuery({ queryKey: ['photo-backup-albums'], queryFn: () => PhotoBackup.listAlbums(), enabled: available && Boolean(state?.enabled) });
   const shown = Boolean(state);
-  useEffect(() => {
-    if (shown && hash === '#photo-backup') section.current?.scrollIntoView?.({ block: 'start' });
+  useLayoutEffect(() => {
+    if (!shown || hash !== '#photo-backup') return;
+    const el = section.current;
+    if (!el) return;
+    // Scroll the panel into the viewport inside the app shell's scrolling
+    // <main>. <main> carries scroll-smooth, so scrollIntoView() animates and
+    // under CI load the panel can still be settling when the test asserts it,
+    // failing with "viewport ratio 0". Move the scroll container directly so
+    // the panel is in place before the first paint.
+    let container: HTMLElement | null = el.parentElement;
+    while (container && container !== document.documentElement) {
+      if (container.scrollHeight > container.clientHeight) break;
+      container = container.parentElement;
+    }
+    if (container) {
+      const { top: etop } = el.getBoundingClientRect();
+      const { top: ctop } = container.getBoundingClientRect();
+      container.scrollTop = container.scrollTop + (etop - ctop);
+    }
   }, [shown, hash]);
 
   if (!available || !state) return null;
