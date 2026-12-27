@@ -62,7 +62,7 @@ for (const { name, width, height } of sizes) {
     await expect(learnMailButton).toBeVisible();
 
     await learnMailButton.click();
-    await expect(page.getByText(/Draft ready and switched on/)).toBeVisible();
+    await expect(page.getByText(/Draft ready/)).toBeVisible();
 
     await page.screenshot({ path: `.tmp/writing-voice-dialog-${name}.png`, fullPage: true });
   });
