@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { renderHook, act } from '@testing-library/react';
 import { useAutoCorrect } from './useAutoCorrect';
 
 vi.mock('./index', () => ({
@@ -7,12 +7,6 @@ vi.mock('./index', () => ({
   setAutoCorrectOn: vi.fn(),
   myWords: vi.fn(() => []),
   checkSpelling: vi.fn(),
-  spellingOn: vi.fn(),
-  setSpellingOn: vi.fn(),
-  addMyWord: vi.fn(),
-  useTextareaSpelling: vi.fn(),
-  useEditorImprove: vi.fn(),
-  useAutoCorrect: vi.fn(),
 }));
 
 vi.mock('./editorText', () => ({
@@ -37,7 +31,9 @@ function makeRange(text: string): Range {
   } as unknown as Range;
 }
 
-function setupEditor(text: string, mistakes: Array<{ word: string; start: number; end: number; instead: string[] }>, cursorOffset: number) {
+type Setup = { root: HTMLDivElement; textNode: Text; getExecCalls: () => string[][] };
+
+function setupEditor(text: string, mistakes: Array<{ word: string; start: number; end: number; instead: string[] }>, cursorOffset: number): Setup {
   const root = document.createElement('div');
   root.tabIndex = 0;
   const textNode = document.createTextNode(text);
@@ -50,12 +46,13 @@ function setupEditor(text: string, mistakes: Array<{ word: string; start: number
     protectedSpans: [],
   });
   mockedCheckSpelling.mockResolvedValue(mistakes);
-  mockedRangeOf.mockImplementation((_ : unknown, span: { start: number; end: number }) => {
+  mockedRangeOf.mockImplementation((_: unknown, span: { start: number; end: number }) => {
     const m = mistakes.find((one) => one.start === span.start && one.end === span.end);
     if (!m) return null;
     return makeRange(m.word);
   });
   mockedPlace.mockReturnValue({ node: textNode, offset: cursorOffset });
+
   const range = {
     startContainer: textNode,
     endContainer: textNode,
@@ -70,27 +67,34 @@ function setupEditor(text: string, mistakes: Array<{ word: string; start: number
     addRange: vi.fn(),
   } as unknown as Selection;
   vi.spyOn(window, 'getSelection').mockReturnValue(sel);
-  return { root, textNode, sel };
+
+  const execCalls: string[][] = [];
+  (document as unknown as { execCommand: (...args: string[]) => boolean }).execCommand = vi.fn((...args: string[]) => {
+    execCalls.push(args);
+    return true;
+  });
+  return { root, textNode, getExecCalls: () => execCalls };
 }
 
 describe('useAutoCorrect', () => {
-  const execCommandCalls: string[] = [];
   let realExecCommand: typeof document.execCommand;
 
   beforeEach(() => {
-    vi.resetAllMocks();
+    vi.useFakeTimers();
+    mockedAutoCorrectOn.mockReturnValue(false);
     mockedMyWords.mockReturnValue([]);
-    execCommandCalls.length = 0;
+    mockedCheckSpelling.mockReset();
+    mockedReadEditor.mockReset();
+    mockedRangeOf.mockReset();
+    mockedPlace.mockReset();
     realExecCommand = document.execCommand;
-    (document as unknown as { execCommand: typeof document.execCommand }).execCommand = vi.fn((cmd: string) => {
-      execCommandCalls.push(cmd);
-      return true;
-    });
   });
 
   afterEach(() => {
     (document as unknown as { execCommand: typeof document.execCommand }).execCommand = realExecCommand;
+    vi.useRealTimers();
     vi.restoreAllMocks();
+    document.body.innerHTML = '';
   });
 
   it('is off by default', () => {
@@ -119,47 +123,67 @@ describe('useAutoCorrect', () => {
     expect(result.current.available).toBe(false);
   });
 
-  it('corrects a plain spelling mistake once and writes via execCommand', async () => {
+  it('corrects a plain spelling mistake once and writes the correction via execCommand', async () => {
     mockedAutoCorrectOn.mockReturnValue(true);
-    const { root } = setupEditor('I recieve it.', [{ word: 'recieve', start: 2, end: 9, instead: ['receive'] }], 13);
+    const { root, getExecCalls } = setupEditor('I recieve it.', [{ word: 'recieve', start: 2, end: 9, instead: ['receive'] }], 13);
     const corrected = vi.fn();
     renderHook(() => useAutoCorrect({ current: root as HTMLElement | null }, true, corrected));
-    // Trigger input event so hook schedules check
-    root.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 700));
-    expect(execCommandCalls).toContain('insertText');
-    expect(corrected).toHaveBeenCalled();
+
+    await act(async () => {
+      root.dispatchEvent(new Event('input', { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(600);
+    });
+
+    const insertCalls = getExecCalls().filter((c) => c[0] === 'insertText');
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0]).toEqual(['insertText', false, 'receive']);
+    expect(corrected).toHaveBeenCalledTimes(1);
+    // Surrounding text node was not mutated by the hook itself (correction is via execCommand only).
+    expect(root.textContent).toBe('I recieve it.');
   });
 
   it('never corrects a capital word (a name)', async () => {
     mockedAutoCorrectOn.mockReturnValue(true);
-    const { root } = setupEditor('Aubreigh came.', [{ word: 'Aubreigh', start: 0, end: 8, instead: ['Aubrey'] }], 14);
+    const { root, getExecCalls } = setupEditor('Aubreigh came.', [{ word: 'Aubreigh', start: 0, end: 8, instead: ['Aubrey'] }], 14);
     const corrected = vi.fn();
     renderHook(() => useAutoCorrect({ current: root as HTMLElement | null }, true, corrected));
-    root.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 700));
-    expect(execCommandCalls).not.toContain('insertText');
+
+    await act(async () => {
+      root.dispatchEvent(new Event('input', { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(600);
+    });
+
+    expect(getExecCalls().filter((c) => c[0] === 'insertText')).toHaveLength(0);
+    expect(corrected).not.toHaveBeenCalled();
   });
 
   it('never corrects a number', async () => {
     mockedAutoCorrectOn.mockReturnValue(true);
     // The spelling checker does not flag numbers; hook must not correct them.
-    const { root } = setupEditor('Call 1234 now.', [], 14);
+    const { root, getExecCalls } = setupEditor('Call 1234 now.', [], 14);
     const corrected = vi.fn();
     renderHook(() => useAutoCorrect({ current: root as HTMLElement | null }, true, corrected));
-    root.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 700));
-    expect(execCommandCalls).not.toContain('insertText');
+
+    await act(async () => {
+      root.dispatchEvent(new Event('input', { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(600);
+    });
+
+    expect(getExecCalls().filter((c) => c[0] === 'insertText')).toHaveLength(0);
   });
 
   it('never corrects a link', async () => {
     mockedAutoCorrectOn.mockReturnValue(true);
     // Links are protected spans; the spelling checker does not flag them.
-    const { root } = setupEditor('See http://exmaple.com here.', [], 28);
+    const { root, getExecCalls } = setupEditor('See http://exmaple.com here.', [], 28);
     const corrected = vi.fn();
     renderHook(() => useAutoCorrect({ current: root as HTMLElement | null }, true, corrected));
-    root.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 700));
-    expect(execCommandCalls).not.toContain('insertText');
+
+    await act(async () => {
+      root.dispatchEvent(new Event('input', { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(600);
+    });
+
+    expect(getExecCalls().filter((c) => c[0] === 'insertText')).toHaveLength(0);
   });
 });

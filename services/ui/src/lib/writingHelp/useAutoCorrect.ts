@@ -92,17 +92,50 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, active:
     if (!sel || sel.rangeCount !== 1) return;
     const range = sel.getRangeAt(0);
     if (!range.collapsed) return;
-    const cursorNode = range.startContainer;
-    const cursorOffset = range.startOffset;
-    // Cursor must be inside the editor's text.
-    let cursorChar = -1;
-    if (cursorNode instanceof Text) {
-      const found = before.nodes.find((n) => n.node === cursorNode);
-      if (!found) return;
-      cursorChar = found.start + cursorOffset;
-    } else {
-      return;
-    }
+    if (!root.contains(range.startContainer)) return;
+
+    // Derive caret position from selection using readEditor node map.
+    // This handles both Text-node and Element-node caret positions.
+    const cursorChar = (() => {
+      const { startContainer, startOffset } = range;
+      if (startContainer instanceof Text) {
+        const found = before.nodes.find((n) => n.node === startContainer);
+        if (!found) return null;
+        return found.start + startOffset;
+      }
+      if (startContainer instanceof Element) {
+        const child = startContainer.childNodes[startOffset];
+        if (child instanceof Text) {
+          const found = before.nodes.find((n) => n.node === child);
+          if (found) return found.start;
+        }
+        if (startOffset > 0) {
+          const prev = startContainer.childNodes[startOffset - 1];
+          if (prev instanceof Text) {
+            const found = before.nodes.find((n) => n.node === prev);
+            if (found) return found.start + prev.length;
+          }
+          const walker = document.createTreeWalker(prev, NodeFilter.SHOW_TEXT);
+          let last: Text | null = null;
+          while (walker.nextNode()) last = walker.currentNode as Text;
+          if (last) {
+            const found = before.nodes.find((n) => n.node === last);
+            if (found) return found.start + last.length;
+          }
+        }
+        if (startOffset === 0) {
+          const walker = document.createTreeWalker(startContainer, NodeFilter.SHOW_TEXT);
+          const first = walker.nextNode() as Text | null;
+          if (first) {
+            const found = before.nodes.find((n) => n.node === first);
+            if (found) return found.start;
+          }
+          if (before.nodes.length === 0) return 0;
+        }
+      }
+      return null;
+    })();
+    if (cursorChar === null) return;
 
     // The first plain mistake: one clear suggestion, close by, not a capital word,
     // not the cursor's word, and not something the person undid.
