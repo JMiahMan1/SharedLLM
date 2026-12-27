@@ -31,7 +31,7 @@ function readRailCompact(): boolean {
 const linkClass = (isActive: boolean, compact: boolean) => cn(
   // Compact rows: fourteen pages and the status line must fit a 720px laptop
   // screen without the last links (Settings, Admin) scrolling out of sight.
-  'flex items-center justify-center gap-3 px-3 py-2 pointer-coarse:min-h-11 rounded-xl transition-all duration-200',
+  'flex min-h-11 items-center justify-center gap-3 px-3 py-2 pointer-coarse:min-h-11 rounded-xl transition-all duration-200',
   !compact && 'md:justify-start md:px-4',
   isActive
     ? 'bg-purple-600/30 text-white border border-purple-500/40 neon-border shadow-lg shadow-purple-500/10'
@@ -104,7 +104,7 @@ const Sidebar = () => {
             aria-label="Collapse sidebar"
             aria-pressed={false}
             title="Collapse sidebar"
-            className="hidden md:flex items-center justify-center h-8 w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+            className="hidden md:flex items-center justify-center h-11 w-11 min-h-11 min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
           >
             <PanelLeftClose size={16} />
           </button>
@@ -118,7 +118,7 @@ const Sidebar = () => {
             aria-label="Expand sidebar"
             aria-pressed={true}
             title="Expand sidebar"
-            className="flex items-center justify-center h-9 w-9 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            className="flex h-11 w-11 min-h-11 min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
           >
             <PanelLeftOpen size={16} />
           </button>
@@ -141,7 +141,7 @@ const Sidebar = () => {
                     aria-expanded={open}
                     aria-controls={listId}
                     className={cn(
-                      'hidden w-full min-h-8 pointer-coarse:min-h-11 items-center justify-between px-4 text-xs font-black uppercase tracking-widest text-slate-500 hover:text-slate-300',
+                      'hidden min-h-11 w-full pointer-coarse:min-h-11 items-center justify-between px-4 text-xs font-black uppercase tracking-widest text-slate-500 hover:text-slate-300',
                       !compact && 'md:flex',
                     )}
                   >
