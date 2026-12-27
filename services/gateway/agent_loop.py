@@ -3072,7 +3072,7 @@ ALLOWED_TOOLS = {
     # name is not refused: it is fuzzy-matched into an unrelated tool, so these
     # must be listed even though they dispatch in-process below.
     "delegateravenrequest", "delegateworkspacerequest", "delegatelookuprequest",
-    "delegatesubagentrequest", "delegatenotifyrequest",
+    "delegatesubagentrequest", "delegatenotifyrequest", "delegatecuratorrequest",
     # Aliases and Hallucination-prefixed tools
     "git_status", "git_diff", "git_log", "git_add", "git_commit", "git_push", "git_pull", "git_sync",
     "workspace_file_read", "workspace_file_write", "workspace_file_patch",
@@ -3217,13 +3217,30 @@ def _delegation_call(action_name: str, payload: dict, fallback_workspace_id: str
             prio = int(payload.get("priority") or 2)
         except (TypeError, ValueError):
             prio = 2
+        try:
+            limit = int(payload.get("limit") or 0) or None
+        except (TypeError, ValueError):
+            limit = None
+        try:
+            after = int(payload.get("after") or 0)
+        except (TypeError, ValueError):
+            after = 0
         return "delegate_to_curator", {
             "operation": text("operation") or text("sub_action"),
             "worktree": text("worktree"),
             "brief": text("brief") or text("goal"),
+            "title": text("title"),
             "kind": text("kind") or "backend_agentic",
             "priority": prio,
             "job_id": text("job_id"),
+            "text": text("text") or text("message"),
+            "reason": text("reason"),
+            "delivery": text("delivery") or "queue",
+            "session_id": text("session_id"),
+            "harness": text("harness"),
+            "state": text("state"),
+            "limit": limit,
+            "after": after,
             "is_non_private_confirmed": _delegation_bool(payload.get("is_non_private_confirmed"), False),
             "workspace_id": workspace(),
         }
