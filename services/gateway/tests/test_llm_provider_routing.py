@@ -5,7 +5,6 @@ and share llm_cloud_url + llm_cloud_api_key, so selecting a provider in the UI m
 resolve to that provider's canonical endpoint without a second setting, while
 a custom typed URL is still honored.
 """
-from __future__ import annotations
 
 import pytest
 
