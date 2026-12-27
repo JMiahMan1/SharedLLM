@@ -48,7 +48,7 @@ function closeEnough(mistake: string, correction: string): boolean {
  *  Never touches names, numbers, dates, links, quoted text, Bible quotes or code.
  *  Off until the person switches it on. Only prose writers: mail, note, document. */
 export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, active: boolean, changed: () => void) {
-  const available = active;
+  const available = active && !forbidden(editorRef.current);
   const [on, setOn] = useState(autoCorrectOn());
   const timer = useRef<number | undefined>(undefined);
   const round = useRef(0);
