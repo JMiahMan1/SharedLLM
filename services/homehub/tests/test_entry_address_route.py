@@ -1,8 +1,6 @@
 """Internal entry-address endpoint: entity ids, entry ids, unknown entity, admin-only."""
 from __future__ import annotations
 
-from typing import Any, ClassVar
-
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
@@ -10,11 +8,65 @@ from fastapi.testclient import TestClient
 from services.homehub.api import build_app
 from services.homehub.auth import Auth
 from services.homehub.core import ConfigEntry, DeviceEntry, EntityEntry, Hub
+from services.homehub.discovery import DiscoveryManager
 from services.homehub.runtime import Runtime
 from services.homehub.store import Store
 
 SECRET = "made-up-internal-secret"
 GOOD = {"Authorization": f"Bearer {SECRET}"}
+
+#: A webOS TV's SSDP M-SEARCH reply (ST/USN/LOCATION), sender address separate.
+WEBOS_REPLY = (
+    "HTTP/1.1 200 OK\r\nST: urn:lge-com:service:webos-second:1\r\n"
+    "USN: uuid:{uuid}::urn:lge-com:service:webos-second:1\r\n"
+    "LOCATION: http://{host}:3001/\r\nServer: webOS/1.0 LG WebOS TV\r\n\r\n"
+)
+
+
+def _webos_description(friendly_name: str, udn: str) -> str:
+    """The UPnP device description the TV serves at its LOCATION."""
+    return (
+        '<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device>'
+        f"<friendlyName>{friendly_name}</friendlyName>"
+        "<manufacturer>LG Electronics</manufacturer><modelName>OLED55</modelName>"
+        f"<UDN>uuid:{udn}</UDN></device></root>"
+    )
+
+
+def _real_discovery(hub, store, runtime, replies, descriptions, monkeypatch):
+    """Wire the real DiscoveryManager the way main.py does; fake only network I/O.
+
+    ``replies`` are canned SSDP M-SEARCH answers, ``descriptions`` maps a
+    LOCATION URL to its canned device-description XML. The WiZ UDP sweep, the
+    kernel's ARP table and the subnet sweep are emptied out; parsing,
+    classification, description application, recording and matching all run
+    for real.
+    """
+    notices: list[dict] = []
+
+    async def notifier(payload):
+        notices.append(payload)
+        return True
+
+    mgr = DiscoveryManager(hub, store, notifier=notifier)
+    mgr.runtime = runtime
+    runtime.discovery = mgr
+
+    async def ssdp(hosts):
+        return replies
+
+    async def description(url):
+        return descriptions.get(url)
+
+    async def wiz(hosts):
+        return []
+
+    monkeypatch.setattr(mgr, "ssdp_search", ssdp)
+    monkeypatch.setattr(mgr, "fetch_description", description)
+    monkeypatch.setattr(mgr, "wiz_sweep", wiz)
+    monkeypatch.setattr(mgr, "read_arp", lambda: "")
+    monkeypatch.setattr(mgr, "subnet_hosts", lambda: ["192.0.2.1"])
+    return mgr
 
 
 @pytest.fixture
@@ -77,59 +129,47 @@ def test_address_endpoint_uses_options_host_when_data_host_is_absent(rt):
     r = client.get("/hub/entry_address/media_player.living_room_tv", headers=GOOD)
     assert r.status_code == 200 and r.json() == {"host": "192.0.2.99", "id": "media_player.living_room_tv"}
 
-def test_rescan_entry_address_finds_tv_by_stable_id_not_name(rt):
+def test_rescan_entry_address_finds_tv_by_stable_id_not_name(rt, monkeypatch):
     hub, store = rt
     # The hub knows nothing about the current host (entry has no host).
     hub.config_entries["entry-1"] = ConfigEntry("entry-1", "webostv", "Family Room", {}, options={})
-    hub.entities["media_player.living_room_tv"].unique_id = "aabbccdd-1122-3344-5566-778899001122"
+    tv_uuid = "aabbccdd-1122-3344-5566-778899001122"
+    hub.entities["media_player.living_room_tv"].unique_id = tv_uuid
 
-    class FakeDiscovery:
-        findings: ClassVar[dict[str, dict[str, Any]]] = {}
-
-        async def scan(self, reason=""):
-            self.findings = {
-                # Same name-ish device but WRONG id: must NOT match.
-                "webostv_other": {
-                    "id": "webostv_other",
-                    "integration": "webostv",
-                    "name": "Living Room TV",
-                    "host": "192.0.2.88",
-                    "ids": ["ffffffff-0000-0000-0000-000000000000"],
-                    "props": {"uuid": "ffffffff-0000-0000-0000-000000000000"},
-                },
-                # Different name but RIGHT stable id: must match.
-                "webostv_right": {
-                    "id": "webostv_right",
-                    "integration": "webostv",
-                    "name": "Some Other Name",
-                    "host": "192.0.2.77",
-                    "ids": ["aabbccdd-1122-3344-5566-778899001122"],
-                    "props": {"uuid": "aabbccdd-1122-3344-5566-778899001122"},
-                },
-            }
-            return {"found": {}}
-
+    wrong_uuid = "ffffffff-0000-0000-0000-000000000000"
     runtime = Runtime(hub, store)
-    runtime.discovery = FakeDiscovery()
+    _real_discovery(
+        hub, store, runtime,
+        replies=[
+            # Answers with the entity's NAME but a DIFFERENT stable id: must NOT match.
+            (WEBOS_REPLY.format(uuid=wrong_uuid, host="192.0.2.88"), "192.0.2.88"),
+            # A different name but the RIGHT stable id (USN and its own description): must match.
+            (WEBOS_REPLY.format(uuid=tv_uuid, host="192.0.2.77"), "192.0.2.77"),
+        ],
+        descriptions={
+            "http://192.0.2.88:3001/": _webos_description("Living Room TV", wrong_uuid),
+            "http://192.0.2.77:3001/": _webos_description("Some Other Screen", tv_uuid),
+        },
+        monkeypatch=monkeypatch,
+    )
     client = TestClient(build_app(runtime, Auth(store, SECRET)))
     r = client.post("/hub/rescan_entry_address/media_player.living_room_tv", headers=GOOD)
     assert r.status_code == 200
     assert r.json() == {"host": "192.0.2.77", "id": "aabbccdd-1122-3344-5566-778899001122"}
 
 
-def test_rescan_entry_address_requires_admin_and_returns_404_when_no_match(rt):
+def test_rescan_entry_address_requires_admin_and_returns_404_when_no_match(rt, monkeypatch):
     hub, store = rt
     hub.entities["media_player.living_room_tv"].unique_id = "aabbccdd-1122-3344-5566-778899001122"
 
-    class FakeDiscovery:
-        findings: ClassVar[dict[str, dict[str, Any]]] = {}
-
-        async def scan(self, reason=""):
-            self.findings = {}
-            return {"found": {}}
-
     runtime = Runtime(hub, store)
-    runtime.discovery = FakeDiscovery()
+    # Only a device with a foreign stable id answers the scan.
+    _real_discovery(
+        hub, store, runtime,
+        replies=[(WEBOS_REPLY.format(uuid="ffffffff-0000-0000-0000-000000000000", host="192.0.2.88"), "192.0.2.88")],
+        descriptions={},
+        monkeypatch=monkeypatch,
+    )
     auth = Auth(store, SECRET)
     client = TestClient(build_app(runtime, auth))
 
@@ -146,7 +186,7 @@ def test_rescan_entry_address_requires_admin_and_returns_404_when_no_match(rt):
     # not admin
     r = client.post("/hub/rescan_entry_address/media_player.living_room_tv", headers={"Authorization": "Bearer not-secret"})
     assert r.status_code == 403
-    # no match
+    # scanned, but no device with the entity's stable id answered
     r = client.post("/hub/rescan_entry_address/media_player.living_room_tv", headers=GOOD)
     assert r.status_code == 404
 
