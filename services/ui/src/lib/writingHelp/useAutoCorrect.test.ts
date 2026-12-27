@@ -92,26 +92,26 @@ describe('useAutoCorrect', () => {
   it('is off by default', () => {
     mockedAutoCorrectOn.mockReturnValue(false);
     const root = document.createElement('div');
-    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     expect(result.current.on).toBe(false);
     expect(result.current.available).toBe(true);
   });
 
   it('is available when the editor is a plain div', () => {
     const root = document.createElement('div');
-    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     expect(result.current.available).toBe(true);
   });
 
   it('is not available for an input', () => {
     const root = document.createElement('input');
-    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     expect(result.current.available).toBe(false);
   });
 
   it('is not available for a textarea', () => {
     const root = document.createElement('textarea');
-    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     expect(result.current.available).toBe(false);
   });
 
@@ -141,7 +141,7 @@ describe('useAutoCorrect', () => {
       { word: 'came', start: 9, end: 13, instead: ['come'] },
     ]);
     makeSelection(textNode, 0);
-    renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 600));
     });
@@ -158,7 +158,7 @@ describe('useAutoCorrect', () => {
       { word: 'oclock', start: 10, end: 16, instead: ["o'clock"] },
     ]);
     makeSelection(textNode, 0);
-    renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 600));
     });
@@ -175,7 +175,7 @@ describe('useAutoCorrect', () => {
       { word: 'now', start: 31, end: 34, instead: ['know'] },
     ]);
     makeSelection(textNode, 0);
-    renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 600));
     });
@@ -191,7 +191,7 @@ describe('useAutoCorrect', () => {
     // checkSpelling itself filters out protected spans, so it returns no mistakes here.
     makeEditor('He wrote "recieve" so.', [], protectedSpans);
     makeSelection(textNode, 0);
-    renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 600));
     });
@@ -214,12 +214,13 @@ describe('useAutoCorrect', () => {
       { word: 'teh', start: 8, end: 11, instead: ['the'] },
     ]);
     makeSelection(textNode, 20); // cursor at end
-    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 600));
     });
     expect(execCommandCalls.filter((c) => c === 'insertText').length).toBeGreaterThanOrEqual(1);
-    result.current.markUndone('teh');
+    // Undo via beforeinput with historyUndo remembers the corrected word.
+    root.dispatchEvent(new InputEvent('beforeinput', { inputType: 'historyUndo' }));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 600));
     });
@@ -232,7 +233,7 @@ describe('useAutoCorrect', () => {
     root.appendChild(textNode);
     makeEditor('completly wrong.', [{ word: 'completly', start: 0, end: 9, instead: ['completely'] }]);
     makeSelection(textNode, 0);
-    renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 600));
     });
@@ -246,7 +247,7 @@ describe('useAutoCorrect', () => {
     root.appendChild(textNode);
     makeEditor('All good here.', []);
     makeSelection(textNode, 0);
-    renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 600));
     });
@@ -256,7 +257,7 @@ describe('useAutoCorrect', () => {
   it('toggle switches on and off and persists', () => {
     mockedAutoCorrectOn.mockReturnValue(false);
     const root = document.createElement('div');
-    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, 'document', vi.fn()));
+    const { result } = renderHook(() => useAutoCorrect({ current: root } as any, true, vi.fn()));
     expect(result.current.on).toBe(false);
     act(() => { result.current.toggle(); });
     expect(mockedSetAutoCorrectOn).toHaveBeenCalledWith(true);
