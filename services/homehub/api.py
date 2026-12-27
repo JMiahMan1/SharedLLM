@@ -524,6 +524,32 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
             raise HTTPException(401, detail="Unauthorized")
         return p
 
+    async def get_entry_address(request: Request, entity_id: str) -> dict[str, Any]:
+        """Internal, authenticated way to ask the hub for the current address of an entity's entry.
+        Looks first at ``entry.data["host"]`` or ``entry.options["host"]`` (the LG driver keeps
+        ``options["mac"]`` for Wake-on-LAN), without sending any key or secret in the answer.
+        Returns ``{"host": "<ip>"}`` or ``{"error": "..."}``.
+        """
+        principal(request)
+        token = bearer(request.headers.get("authorization")) or request.headers.get("x-internal-secret")
+        p = auth.authenticate(token)
+        if p is None:
+            raise HTTPException(401, detail="Unauthorized")
+        hub = runtime.hub
+        entry = hub.config_entries.get(entity_id)
+        if not entry or entry.disabled_by:
+            return {"error": f"entry '{entity_id}' not found or disabled"}
+        for source_key in ("data", "options"):
+            src = getattr(entry, source_key, None) or {}
+            host = str(src.get("host") or "")
+            if host:
+                return {"host": host}
+        return {"error": f"no host known for entry '{entity_id}'"}
+
+    @app.get("/hub/entry_address/{entity_id}")
+    async def entry_address_get(entity_id: str, request: Request) -> dict[str, Any]:
+        return await get_entry_address(request, entity_id)
+
     @app.middleware("http")
     async def _limited_users(request: Request, call_next: Any) -> Response:
         """A user with entity limits reaches only the routes that apply them (``LIMITED_PATHS``)."""
