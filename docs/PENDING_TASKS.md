@@ -141,6 +141,13 @@ on the local model (readable/correctable/deletable as today), and "correct while
 I type" fixes plain spelling mistakes only, each with undo, never names, numbers,
 dates, links, quoted text, Bible quotes or code.
 
+Rule (owner): writing help exists only where a person writes prose (mail, notes,
+Markdown, Word/OpenDocument). Never in terminal, code/config editor, git
+message, search field, address/name/user name/password/number/code field, chat
+with commands, or code files (`.py`, `.json`, `.yaml`, `.sh`, `.env`). Terminal
+and code editors carry `data-no-writing-help` and `autocorrect="off"
+autocapitalize="off" spellcheck="false"` on the key-receiving element.
+
 What "done" means:
 
 1. **While typing.** Spelling and grammar mistakes are underlined after a short
