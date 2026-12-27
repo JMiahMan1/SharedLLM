@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
-import { FileType2, Loader2 } from 'lucide-react';
+import { FileType2, Loader2, Zap } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import { blobToBase64 } from '../../../lib/base64';
@@ -7,6 +7,7 @@ import { openOfficeText, type OfficeFormat } from '../../../lib/officeText';
 import { fingerprint, keepDraft, takeDraft, type Draft } from '../../../lib/officeText/draft';
 import { useEditorImprove } from '../../../lib/writingHelp/useEditorImprove';
 import { useSpelling } from '../../../lib/writingHelp/useSpelling';
+import { useAutoCorrect } from '../../../lib/writingHelp/useAutoCorrect';
 import WritingVoice from '../../writing/WritingVoice';
 import { WritingHelpAnswer, WritingHelpButtons } from '../../writing/EditorWritingHelp';
 import SpellingCard from '../../writing/SpellingCard';
@@ -96,6 +97,7 @@ export const OfficeEditor = forwardRef<OfficeEditorHandle, OfficeEditorProps>(fu
   const editable = Boolean(opened?.opened.editable);
   const spelling = useSpelling(pageRef, editable && shown, changed);
   const improve = useEditorImprove(pageRef, editable && shown);
+  const autoCorrect = useAutoCorrect(pageRef, editable && shown, changed);
 
   const save = useCallback(async (): Promise<boolean> => {
     if (!opened || !pageRef.current || saving) return false;
@@ -153,6 +155,14 @@ export const OfficeEditor = forwardRef<OfficeEditorHandle, OfficeEditorProps>(fu
         <span className={`text-xs text-slate-400 ${editable ? 'hidden sm:block' : ''}`}>{opened.opened.kind}</span>
         {editable && <WritingHelpButtons spelling={spelling} improve={improve} />}
         {editable && <WritingVoice workspaceId={workspaceId} documentPaths={[path]} />}
+        {autoCorrect.available && (
+          <button
+            type="button" role="switch" aria-checked={autoCorrect.on} aria-label="Correct while I type" onClick={autoCorrect.toggle}
+            className={`flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium hover:bg-white/10 ${autoCorrect.on ? 'text-emerald-300' : 'text-slate-400'}`}
+          >
+            <Zap size={14} className="shrink-0" aria-hidden /> Correct while I type
+          </button>
+        )}
       </div>
       {editable && <WordProcessorToolbar onExec={exec} />}
       {editable && <WritingHelpAnswer improve={improve} />}

@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { FileType2, Loader2 } from 'lucide-react';
+import { FileType2, Loader2, Zap } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { api } from '../../../services/api';
 import SpellingCard from '../../writing/SpellingCard';
@@ -7,6 +7,7 @@ import WritingVoice from '../../writing/WritingVoice';
 import { WritingHelpAnswer, WritingHelpButtons } from '../../writing/EditorWritingHelp';
 import { useSpelling } from '../../../lib/writingHelp/useSpelling';
 import { useEditorImprove } from '../../../lib/writingHelp/useEditorImprove';
+import { useAutoCorrect } from '../../../lib/writingHelp/useAutoCorrect';
 import { WordProcessorToolbar } from './WordProcessorToolbar';
 
 export interface MarkdownEditorHandle {
@@ -305,6 +306,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const spelling = useSpelling(editorRef, !readOnly, corrected);
 
   const improve = useEditorImprove(editorRef, !readOnly);
+  const autoCorrect = useAutoCorrect(editorRef, !readOnly, corrected);
 
   const exec = useCallback(
     (command: string, value?: string) => {
@@ -353,6 +355,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         <span className="text-xs text-slate-400">Markdown ({readOnly ? 'read-only rich editor' : 'rich editor'})</span>
         {!readOnly && <WritingHelpButtons spelling={spelling} improve={improve} />}
         {!readOnly && <WritingVoice workspaceId={workspaceId} documentPaths={[path]} />}
+        {autoCorrect.available && (
+          <button
+            type="button" role="switch" aria-checked={autoCorrect.on} aria-label="Correct while I type" onClick={autoCorrect.toggle}
+            className={`flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium hover:bg-white/10 ${autoCorrect.on ? 'text-emerald-300' : 'text-slate-400'}`}
+          >
+            <Zap size={14} className="shrink-0" aria-hidden /> Correct while I type
+          </button>
+        )}
       </div>
       {!readOnly && <WordProcessorToolbar onExec={exec} save={{ run: () => void save(), dirty, saving }} />}
       <WritingHelpAnswer improve={improve} />
