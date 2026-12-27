@@ -1028,6 +1028,13 @@ async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -
             fields["device_id"] = device_id
         _webos_remember(eid, **fields)
 
+    def _accept(ip: str, candidate_id: str) -> tuple[str, str | None]:
+        # One gate for every candidate: never send a stored pairing key to a TV
+        # whose stable id does not match, and never remember a mismatched address.
+        key = _trusted_key(candidate_id)
+        _remember_if_safe(ip, candidate_id)
+        return ip, key
+
     ha_ip = await _entity_ip(ha_url, ha_token, eid, None) if eid else ""
     candidates = ([hub_host] if hub_host else []) + webos_host_candidates(
         screen, status.get("devices") or {}, remembered, ha_ip
@@ -1035,17 +1042,10 @@ async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -
     for ip in dict.fromkeys(candidates):
         for port in WEBOS_PORTS:
             if await _port_open(ip, port):
-                if ip == hub_host:
-                    key = _trusted_key(hub_id)
-                    if hub_host != remembered or (hub_id and hub_id != stored_id):
-                        _remember_if_safe(ip, hub_id)
-                    # If the hub id mismatches, refuse the stored key.
-                    return ip, key
-                # Non-hub candidate (remembered/ha/router): gate through id check.
-                res_id = stored_id if ip == remembered else ""
-                key = _trusted_key(res_id)
-                _remember_if_safe(ip, res_id)
-                return ip, key
+                # Resolved stable id: hub id for the hub candidate, the stored id
+                # for the address we already remembered for this entity, else none.
+                candidate_id = hub_id if ip == hub_host else (stored_id if ip == remembered else "")
+                return _accept(ip, candidate_id)
     # No candidate answered. Ask the hub to SSDP-scan now (every network it reaches)
     # and match the TV by its stable id only (never by name).
     rescanned = await _hub_rescan_entry_address(eid)
@@ -1055,12 +1055,7 @@ async def _webos_find_host(screen: dict[str, Any], ha_url: str, ha_token: str) -
         if scan_host:
             for port in WEBOS_PORTS:
                 if await _port_open(scan_host, port):
-                    # A rescan result is accepted only when it carries a stable id
-                    # that matches this entity's id (the hub already matched it).
-                    if scan_id and stored_id and scan_id != stored_id:
-                        return scan_host, None
-                    _remember_if_safe(scan_host, scan_id)
-                    return scan_host, _trusted_key(scan_id)
+                    return _accept(scan_host, scan_id)
     return "", None
 
 
