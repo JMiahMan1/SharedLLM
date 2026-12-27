@@ -319,7 +319,7 @@ export default function AddRecipe({
                 aria-label="Search recipes"
                 enterKeyHint="search"
                 type="search"
-                className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base sm:text-sm"
+                className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base"
               />
               <button type="submit" disabled={searching} className="glass-button min-h-11 px-4 text-sm disabled:opacity-60">
                 {searching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
@@ -366,7 +366,7 @@ export default function AddRecipe({
             <section className={card}>
               <h3 className="flex items-center gap-2 text-sm font-semibold text-white"><Link2 size={15} /> From a link</h3>
               <p className="text-xs text-slate-400">Paste a recipe page; Jarvis reads its recipe and photo.</p>
-              <input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://..." aria-label="Recipe link" className="glass-input min-h-11 w-full px-3 text-base sm:text-sm" />
+              <input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://..." aria-label="Recipe link" className="glass-input min-h-11 w-full px-3 text-base" />
               <button type="button" onClick={() => void readLink()} disabled={importing} className="glass-button min-h-11 w-full px-3 text-sm disabled:opacity-60">
                 {importing ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />}
                 Read the link
