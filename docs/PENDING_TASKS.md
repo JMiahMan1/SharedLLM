@@ -118,7 +118,7 @@ words broken in the middle, text on text and overlapping buttons
 (`findCollisions` in `e2e/fixtures/cutText.ts`) and fails when the page
 crashed.
 
-Under way: Garden, Recipes, Bible, Wander, Admin, Identity, Settings and the
+Under way: Wander, Admin, Identity, Settings and the
 dashboard's widgets, the Curator page, Jarvis Lab, Automations, Weather,
 media, cameras and calls. Still open: smaller parts.
 
