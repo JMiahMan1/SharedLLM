@@ -140,8 +140,8 @@ async function curatorPage(page: Page, zoom: number, info: TestInfo): Promise<Ru
   const found: string[] = [];
 
   // Operator chat
-  await mockCuratorOperator(page);
   await mockHome(page, 'admin');
+  await mockCuratorOperator(page);
   await mockHealth(page);
   await mockBible(page);
   await mockCuratorWorkspace(page);
@@ -152,8 +152,8 @@ async function curatorPage(page: Page, zoom: number, info: TestInfo): Promise<Ru
   found.push(...await look(page, 'curator-chat', zoom, info));
 
   // Live model selector panel
-  await mockCuratorOperator(page);
   await mockHome(page, 'admin');
+  await mockCuratorOperator(page);
   await mockHealth(page);
   await mockBible(page);
   await mockCuratorWorkspace(page);
@@ -163,8 +163,8 @@ async function curatorPage(page: Page, zoom: number, info: TestInfo): Promise<Ru
   found.push(...await look(page, 'curator-models', zoom, info));
 
   // Confirmations panel
-  await mockCuratorOperator(page);
   await mockHome(page, 'admin');
+  await mockCuratorOperator(page);
   await mockHealth(page);
   await mockBible(page);
   await mockCuratorWorkspace(page);
@@ -174,8 +174,8 @@ async function curatorPage(page: Page, zoom: number, info: TestInfo): Promise<Ru
   found.push(...await look(page, 'curator-confirmations', zoom, info));
 
   // Per-job view list
-  await mockCuratorOperator(page);
   await mockHome(page, 'admin');
+  await mockCuratorOperator(page);
   await mockHealth(page);
   await mockBible(page);
   await mockCuratorWorkspace(page);
@@ -189,33 +189,31 @@ async function curatorPage(page: Page, zoom: number, info: TestInfo): Promise<Ru
 
 // ===================== Jarvis Lab Page =====================
 
-const MOCK_RAVEN_MISSIONS = {
-  missions: [
-    {
-      id: 1,
-      mission_type: 'improve',
-      priority: 5,
-      target_container: null,
-      error_summary: null,
-      proposed_mission: `Implement the ${LONG_NAME} feature across all screens in Jarvis Lab`,
-      coding_model: 'qwen3:8b',
-      provider: null,
-      status: 'completed',
-      progress: 100,
-      scheduled_for: null,
-      created_at: new Date(Date.now() - 3600000).toISOString(),
-      queued_at: new Date(Date.now() - 3600000).toISOString(),
-      started_at: new Date(Date.now() - 3600000).toISOString(),
-      completed_at: new Date(Date.now() - 3500000).toISOString(),
-      duration: 100,
-      output_log: `Done.\n${LONG_NAME}\n`,
-      result: 'merged',
-      user_id: null,
-      workspace_id: null,
-      last_llm_reply: 'Done.',
-    },
-  ],
-};
+const MOCK_RAVEN_MISSIONS = [
+  {
+    id: 1,
+    mission_type: 'improve',
+    priority: 5,
+    target_container: null,
+    error_summary: null,
+    proposed_mission: `Implement the ${LONG_NAME} feature across all screens in Jarvis Lab`,
+    coding_model: 'qwen3:8b',
+    provider: null,
+    status: 'completed',
+    progress: 100,
+    scheduled_for: null,
+    created_at: new Date(Date.now() - 3600000).toISOString(),
+    queued_at: new Date(Date.now() - 3600000).toISOString(),
+    started_at: new Date(Date.now() - 3600000).toISOString(),
+    completed_at: new Date(Date.now() - 3500000).toISOString(),
+    duration: 100,
+    output_log: `Done.\n${LONG_NAME}\n`,
+    result: 'merged',
+    user_id: null,
+    workspace_id: null,
+    last_llm_reply: 'Done.',
+  },
+];
 
 const MOCK_WORKSPACES = {
   workspaces: [{ id: 'ws-jl-test', display_name: 'Jarvis Lab Test Workspace', available: true, local_path: '/workspace/test' }],
@@ -231,6 +229,49 @@ async function mockJarvisLab(page: Page): Promise<void> {
   await page.route('**/api/workspaces*', async (route) => {
     await route.fulfill({ json: MOCK_WORKSPACES });
   });
+  // Training tab (TrainerPane + SimMemoryCard + TeacherTracesCard) reads these.
+  await page.route('**/api/trainer/catalog*', async (route) => {
+    await route.fulfill({ json: {
+      generated_at: new Date().toISOString(),
+      fingerprint: 'test',
+      counts: { total: 12, by_service: { gateway: 8, homehub: 4 }, by_kind: { route: 8, tool: 3, page: 1 }, by_tag: { home: 4, lab: 3 } },
+      features: [],
+    } });
+  });
+  await page.route('**/api/trainer/curriculum*', async (route) => {
+    await route.fulfill({ json: { summary: { total: 4, by_bucket: { repair: 2, writing: 2 }, by_difficulty: { '1': 4 } }, buckets: ['repair', 'writing'], cases: [] } });
+  });
+  await page.route('**/api/trainer/backlog*', async (route) => {
+    await route.fulfill({ json: { generated_at: null, eval_report_id: null, proposals: [], lessons: [] } });
+  });
+  await page.route('**/api/trainer/hardware*', async (route) => {
+    await route.fulfill({ json: { reachable: true, ready: true, reasons: [], free_vram_mb: 8192, total_vram_mb: 16384, slots: { total: 1, available: 1 } } });
+  });
+  await page.route('**/api/trainer/models*', async (route) => {
+    await route.fulfill({ json: { total: 1, chosen: 'qwen3:8b', trainer_model_setting: 'qwen3:8b', trainer_model_missing: false, models: [] } });
+  });
+  await page.route('**/api/trainer/benchmarks*', async (route) => {
+    await route.fulfill({ json: { total: 0, chosen_model: 'qwen3:8b', directories: {}, weak_categories: [], results: [] } });
+  });
+  await page.route('**/api/trainer/reports*', async (route) => {
+    await route.fulfill({ json: [] });
+  });
+  await page.route('**/api/trainer/sim/problems*', async (route) => {
+    await route.fulfill({ json: { status: 'SUCCESS', count: 0, problems: [] } });
+  });
+  await page.route('**/api/trainer/teacher/traces*', async (route) => {
+    await route.fulfill({ json: { traces: [] } });
+  });
+  await page.route('**/api/trainer/teacher*', async (route) => {
+    await route.fulfill({ json: {
+      traces: { total: 0, by_status: {}, by_outcome: {}, by_source: {}, by_location: {}, by_model: {}, masked_values: 0, dropped_steps: 0 },
+      lessons: { written: 0, last_written_at: null, eligible: 0 },
+      eval_cases: 0,
+      scores: [],
+      exports: [],
+      scrub_version: '1',
+    } });
+  });
 }
 
 async function jarvisLabPage(page: Page, zoom: number, info: TestInfo): Promise<Run> {
@@ -238,8 +279,8 @@ async function jarvisLabPage(page: Page, zoom: number, info: TestInfo): Promise<
   const found: string[] = [];
 
   // Missions tab
-  await mockJarvisLab(page);
   await mockHome(page, 'admin');
+  await mockJarvisLab(page);
   await mockHealth(page);
   await page.goto('/lab');
   await page.waitForLoadState('networkidle');
@@ -247,8 +288,8 @@ async function jarvisLabPage(page: Page, zoom: number, info: TestInfo): Promise<
   found.push(...await look(page, 'jarvislab-missions', zoom, info));
 
   // Tests tab
-  await mockJarvisLab(page);
   await mockHome(page, 'admin');
+  await mockJarvisLab(page);
   await mockHealth(page);
   await page.goto('/lab');
   await page.waitForLoadState('networkidle');
@@ -257,8 +298,8 @@ async function jarvisLabPage(page: Page, zoom: number, info: TestInfo): Promise<
   found.push(...await look(page, 'jarvislab-tests', zoom, info));
 
   // Training tab
-  await mockJarvisLab(page);
   await mockHome(page, 'admin');
+  await mockJarvisLab(page);
   await mockHealth(page);
   await page.goto('/lab');
   await page.waitForLoadState('networkidle');
@@ -329,6 +370,14 @@ async function mockAutomations(page: Page): Promise<void> {
       },
     });
   });
+  await page.route('**/api/homehub/automations/blueprints', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/homehub/automations/blueprints' && route.request().method() === 'GET') {
+      await route.fulfill({ json: MOCK_BLUEPRINTS });
+    } else {
+      await route.fallback();
+    }
+  });
   await page.route(`**/api/homehub/automations/blueprints/${MOCK_BLUEPRINTS.blueprints[0].path}`, async (route) => {
     await route.fulfill({ json: MOCK_BLUEPRINTS.blueprints[0] });
   });
@@ -349,8 +398,8 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   const found: string[] = [];
 
   // Automations list
-  await mockAutomations(page);
   await mockHome(page, 'admin');
+  await mockAutomations(page);
   await mockHealth(page);
   await page.goto('/automations');
   await page.waitForLoadState('networkidle');
@@ -359,8 +408,8 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   found.push(...await look(page, 'automations-list', zoom, info));
 
   // Automation editor
-  await mockAutomations(page);
   await mockHome(page, 'admin');
+  await mockAutomations(page);
   await mockHealth(page);
   await page.goto('/automations');
   await page.waitForLoadState('networkidle');
@@ -374,8 +423,8 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   found.push(...await look(page, 'automations-editor', zoom, info));
 
   // Blueprint picker
-  await mockAutomations(page);
   await mockHome(page, 'admin');
+  await mockAutomations(page);
   await mockHealth(page);
   await page.goto('/automations');
   await page.waitForLoadState('networkidle');
