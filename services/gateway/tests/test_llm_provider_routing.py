@@ -24,9 +24,11 @@ def test_openrouter_alias_points_at_generic_provider():
 
 @pytest.mark.asyncio
 async def test_get_provider_openrouter_uses_canonical_url():
+    from services.gateway.llm_providers import CLOUD_PROVIDER_DEFAULT_URLS
     provider = await get_provider({"active_llm_provider": "openrouter"})
     assert isinstance(provider, OpenAICompatibleProvider)
     assert provider.provider_name == "openrouter"
+    assert provider.base_url == CLOUD_PROVIDER_DEFAULT_URLS["openrouter"]
 
 
 @pytest.mark.asyncio
