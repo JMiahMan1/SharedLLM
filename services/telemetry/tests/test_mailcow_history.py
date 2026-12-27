@@ -1,0 +1,179 @@
+"""Tests for MailCow overview history storage and the admin-only history route."""
+
+from __future__ import annotations
+
+from unittest.mock import patch
+
+import json
+import time
+
+import anyio
+import pytest
+from fastapi.testclient import TestClient
+
+from fakes import FakeRedis
+from services.telemetry import main, store
+from services.telemetry.config import INTERNAL_SECRET as EXPECTED_SECRET
+
+HEADERS = {"X-Internal-Secret": EXPECTED_SECRET}
+
+
+@pytest.fixture
+def rc(monkeypatch):
+    fake = FakeRedis()
+    monkeypatch.setattr("services.telemetry.main._redis", lambda: fake)
+    return fake
+
+
+@pytest.fixture
+def client():
+    # Lifespan is skipped so no scheduler/worker loops run during tests.
+    with TestClient(main.app) as c:
+        yield c
+
+
+# --- store tests ------------------------------------------------------------
+
+async def _seed(rc, count: int, base: float) -> None:
+    for i in range(count):
+        await store.save_mailcow_snapshot(
+            rc,
+            {
+                "at": base + i * 3600,
+                "mailboxes_used": i,
+                "mailboxes_total": 10,
+                "mailboxes_active": i,
+                "queue_waiting": 0,
+                "quarantine_held": 0,
+                "disk_used": 1000,
+                "disk_total": 10000,
+                "disk_used_percent": 10,
+            },
+        )
+
+
+def test_save_snapshot_stores_and_prunes(rc):
+    """Old snapshots are removed; only the last 90 days remain."""
+    now = time.time()
+    old = now - 91 * 86400 - 1   # 91 days old: should be pruned
+    recent = now - 89 * 86400     # 89 days old: should stay
+
+    anyio.run(
+        lambda: store.save_mailcow_snapshot(
+            rc, {"at": old, "mailboxes_used": 1, "mailboxes_total": 10}
+        )
+    )
+    anyio.run(
+        lambda: store.save_mailcow_snapshot(
+            rc, {"at": recent, "mailboxes_used": 2, "mailboxes_total": 10}
+        )
+    )
+
+    members = rc.zsets.get(store.MAILCOW_PREFIX, {})
+    assert len(members) == 1
+    stored = json.loads(list(members.keys())[0])
+    assert stored["mailboxes_used"] == 2
+
+
+def test_get_history_thins_to_200(rc):
+    """More than 200 snapshots are thinned to at most 200 points."""
+    now = time.time()
+    anyio.run(lambda: _seed(rc, 500, now - 400 * 86400))
+
+    history = anyio.run(lambda: store.get_mailcow_history(rc, 90))
+    assert len(history) <= store.MAILCOW_MAX_POINTS
+
+
+def test_get_history_returns_points_in_window(rc):
+    """Snapshots outside the requested window are not returned."""
+    now = time.time()
+    anyio.run(lambda: _seed(rc, 5, now - 10 * 86400))     # 10 days ago: outside window
+    anyio.run(lambda: _seed(rc, 3, now - 1 * 86400))      # 1 day ago: inside window
+
+    history = anyio.run(lambda: store.get_mailcow_history(rc, 2))
+    assert len(history) == 3
+    for point in history:
+        assert now - point["at"] <= 2 * 86400 + 7200
+
+
+# --- route fakes ------------------------------------------------------------
+
+class _FakeResponse:
+    def __init__(self, status: int, body: dict):
+        self.status = status
+        self._body = body
+
+    async def json(self, content_type=None):
+        return self._body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+def _make_fake_client(may_manage: bool | None, status: int = 200):
+    """Build a fake httpx client that returns may_manage from identity."""
+
+    def make_response():
+        if status != 200:
+            return _FakeResponse(status, {})
+        return _FakeResponse(200, {"may_manage": may_manage})
+
+    class _FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        def get(self, url, *, headers, timeout):
+            return make_response()
+
+    return _FakeClient()
+
+
+# --- route tests ------------------------------------------------------------
+
+def test_route_401_without_user(client, rc):
+    """No X-User-Id header means 401: no points are returned."""
+    resp = client.get("/api/telemetry/mailcow/history?period=day", headers=HEADERS)
+    assert resp.status_code == 401
+    assert "points" not in resp.json()
+
+
+def test_route_503_when_identity_not_200(client, rc):
+    """Identity lookup failing means 503: no points are returned."""
+    with patch.object(main, "_client", lambda: _make_fake_client(True, status=500)):
+        resp = client.get(
+            "/api/telemetry/mailcow/history?period=day",
+            headers={**HEADERS, "X-User-Id": "alex"},
+        )
+    assert resp.status_code == 503
+    assert "points" not in resp.json()
+
+
+def test_route_403_when_not_admin(client, rc):
+    """may_manage false means 403: no points are returned."""
+    with patch.object(main, "_client", lambda: _make_fake_client(False)):
+        resp = client.get(
+            "/api/telemetry/mailcow/history?period=day",
+            headers={**HEADERS, "X-User-Id": "alex"},
+        )
+    assert resp.status_code == 403
+    assert "points" not in resp.json()
+
+
+def test_route_200_when_admin(client, rc):
+    """may_manage true means 200 with the history points."""
+    with patch.object(main, "_client", lambda: _make_fake_client(True)):
+        resp = client.get(
+            "/api/telemetry/mailcow/history?period=day",
+            headers={**HEADERS, "X-User-Id": "alex"},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "SUCCESS"
+    assert body["period"] == "day"
+    assert "points" in body

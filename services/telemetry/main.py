@@ -1341,38 +1341,38 @@ def create_app():
         if not user:
             raise HTTPException(status_code=401, detail="Authentication required")
 
-        async with aiohttp.ClientSession() as session:
-            headers = {"X-Internal-Secret": INTERNAL_SECRET}
-            try:
-                async with session.get(
-                    f"{IDENTITY_SVC.rstrip('/')}/internal/mail/mailcow/{urllib.parse.quote(user, safe='')}",
-                    headers=headers,
-                    timeout=aiohttp.ClientTimeout(total=10),
-                ) as resp:
-                    if resp.status != 200:
-                        raise HTTPException(
-                            status_code=503, detail="Could not verify admin status"
-                        )
-                    try:
-                        household = await resp.json(content_type=None)
-                    except Exception:
-                        raise HTTPException(
-                            status_code=503, detail="Could not verify admin status"
-                        )
-                    if not isinstance(household, dict) or not household.get("may_manage"):
-                        raise HTTPException(
-                            status_code=403,
-                            detail="Only an admin or a parent can view MailCow history",
-                        )
-            except HTTPException:
-                raise
-            except Exception:
-                log.warning(
-                    "could not verify MailCow admin status for %s", user
-                )
-                raise HTTPException(
-                    status_code=503, detail="Could not verify admin status"
-                ) from None
+        client = _client()
+        headers = {"X-Internal-Secret": INTERNAL_SECRET}
+        try:
+            async with client.get(
+                f"{IDENTITY_SVC.rstrip('/')}/internal/mail/mailcow/{urllib.parse.quote(user, safe='')}",
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                if resp.status != 200:
+                    raise HTTPException(
+                        status_code=503, detail="Could not verify admin status"
+                    )
+                try:
+                    household = await resp.json(content_type=None)
+                except Exception:
+                    raise HTTPException(
+                        status_code=503, detail="Could not verify admin status"
+                    )
+                if not isinstance(household, dict) or not household.get("may_manage"):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Only an admin or a parent can view MailCow history",
+                    )
+        except HTTPException:
+            raise
+        except Exception:
+            log.warning(
+                "could not verify MailCow admin status for %s", user
+            )
+            raise HTTPException(
+                status_code=503, detail="Could not verify admin status"
+            ) from None
 
         rc = _redis()
         history = await get_mailcow_history(rc, period_days)
