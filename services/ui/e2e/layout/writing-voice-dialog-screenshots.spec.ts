@@ -58,23 +58,23 @@ test('writing voice dialog opens and shows learn-from-documents controls', async
 
   const fileEntry = page.getByText('sample.md', { exact: true }).filter({ visible: true }).first();
 
-  // The deep-link either shows the workspace list (sample.md visible directly) or opens
-  // the IDE panel directly (tablet-portrait shows both at once, with sample.md hidden
-  // behind the drawer). Open the IDE fully via "Open SharedLLM", then switch to its file
-  // tree via "Explorer" so sample.md becomes clickable inside the IDE.
-  if (await page.locator('[data-testid="workspace-ide"]').isVisible().catch(() => false)) {
-    const openWorkspace = page.getByRole('button', { name: /open sharedllm/i }).first();
-    if (await openWorkspace.isVisible().catch(() => false)) {
-      await openWorkspace.click();
-    }
-    if (!(await fileEntry.isVisible().catch(() => false))) {
-      const explorer = page.getByRole('button', { name: 'Explorer', exact: true });
-      if (await explorer.isVisible().catch(() => false)) {
-        await explorer.click();
+  // Reveal sample.md: the deep-link may show the workspace list (sample.md visible
+  // directly) or open the IDE panel with an empty-launchpad overlay (sample.md hidden
+  // behind it). When the IDE panel is open, click "Browse Files" inside the overlay to
+  // switch to the file tree where sample.md appears. Poll so an async view switch does
+  // not race the visibility assertion.
+  await expect
+    .poll(async () => {
+      if (await fileEntry.isVisible().catch(() => false)) return true;
+      if (await page.locator('[data-testid="workspace-ide"]').isVisible().catch(() => false)) {
+        const browseFiles = page.getByRole('button', { name: /browse files/i }).first();
+        if (await browseFiles.isVisible().catch(() => false)) {
+          await browseFiles.click();
+        }
       }
-    }
-  }
-  await expect(fileEntry).toBeVisible({ timeout: 10000 });
+      return await fileEntry.isVisible().catch(() => false);
+    })
+    .toBe(true, { timeout: 15000 });
   await fileEntry.click();
 
     // Switch to the rich editor view where WritingVoice is shown.
