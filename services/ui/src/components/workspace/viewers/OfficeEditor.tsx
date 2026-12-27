@@ -7,6 +7,7 @@ import { openOfficeText, type OfficeFormat } from '../../../lib/officeText';
 import { fingerprint, keepDraft, takeDraft, type Draft } from '../../../lib/officeText/draft';
 import { useEditorImprove } from '../../../lib/writingHelp/useEditorImprove';
 import { useSpelling } from '../../../lib/writingHelp/useSpelling';
+import { WritingVoice } from '../../writing/WritingVoice';
 import { WritingHelpAnswer, WritingHelpButtons } from '../../writing/EditorWritingHelp';
 import SpellingCard from '../../writing/SpellingCard';
 import { WordProcessorToolbar } from './WordProcessorToolbar';
