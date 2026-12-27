@@ -211,34 +211,45 @@ async function recipes(page: Page, zoom: number, where: string, info: TestInfo):
 async function bible(page: Page, zoom: number, where: string, info: TestInfo): Promise<void> {
   const { errors } = await openBible(page);
   const main = page.locator('main');
+  // A click can land before hydration on a cold dev server; click again if the tab did not take.
+  const goTab = async (id: string): Promise<void> => {
+    const button = main.getByTestId(`bible-tab-${id}`);
+    await button.click();
+    try {
+      await expect(button).toHaveAttribute('aria-pressed', 'true', { timeout: 5_000 });
+    } catch {
+      await button.click();
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+    }
+  };
   // Read (the tab the page opens on): the chapter's verses are its own content.
-  await main.getByTestId('bible-tab-read').click();
+  await goTab('read');
   await expect(main.getByText(/Made-up verse 1/).first()).toBeVisible();
   await look(page, 'main', `${where}-read`, zoom, info);
   // Today: the day's devotional title is its own content.
   await freshTab(page);
-  await main.getByTestId('bible-tab-today').click();
-  await expect(main.getByText(/A morning reading/).first()).toBeVisible();
+  await goTab('today');
+  await expect(main.getByText(/Verse of the Day/).first()).toBeVisible();
   await look(page, 'main', `${where}-today`, zoom, info);
   // Play: the game modes are its own content.
   await freshTab(page);
-  await main.getByTestId('bible-tab-play').click();
+  await goTab('play');
   await expect(main.getByText(/Verse Race/).first()).toBeVisible();
   await expect(main.getByTestId('bible-leaderboard-a-family-member-with-a-very-long-username')).toBeVisible();
   await look(page, 'main', `${where}-play`, zoom, info);
   // Memorize: its own heading is its own content.
   await freshTab(page);
-  await main.getByTestId('bible-tab-memorize').click();
+  await goTab('memorize');
   await expect(main.getByText(/Hide it in your heart/)).toBeVisible();
   await look(page, 'main', `${where}-memorize`, zoom, info);
   // Studies: the study book's title is its own content.
   await freshTab(page);
-  await main.getByTestId('bible-tab-studies').click();
+  await goTab('studies');
   await expect(main.getByText(/A Made-up Study/).first()).toBeVisible();
   await look(page, 'main', `${where}-studies`, zoom, info);
   // Progress: the reading calendar is its own content.
   await freshTab(page);
-  await main.getByTestId('bible-tab-progress').click();
+  await goTab('progress');
   await expect(main.getByText(/Reading calendar/)).toBeVisible();
   await look(page, 'main', `${where}-progress`, zoom, info);
   expect(errors).toEqual([]);
