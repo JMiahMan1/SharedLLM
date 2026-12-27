@@ -56,11 +56,17 @@ test('workspace document: My way of writing opens, learns from documents, and sh
   await page.goto('/workspaces?select=ws1');
   await page.waitForLoadState('networkidle');
 
-  const fileEntry = page.getByText('sample.md', { exact: true }).first();
-
   // The deep-link either shows the workspace list (sample.md in the file list) or opens
-  // the IDE panel directly (sample.md in the explorer file tree). Either way sample.md is
-  // visible and clickable; wait for it and open the editor.
+  // the IDE panel directly (tablet-portrait shows both at once, with sample.md hidden
+  // behind the panel). When the IDE panel is open, reveal its file tree via "Browse Files"
+  // so sample.md becomes clickable inside the panel.
+  if (await page.locator('[data-testid="workspace-ide"]').isVisible().catch(() => false)) {
+    const browseFiles = page.getByRole('button', { name: /browse files/i }).first();
+    if (await browseFiles.isVisible().catch(() => false)) {
+      await browseFiles.click();
+    }
+  }
+  const fileEntry = page.getByText('sample.md', { exact: true }).filter({ visible: true }).first();
   await expect(fileEntry).toBeVisible({ timeout: 10000 });
   await fileEntry.click();
 
