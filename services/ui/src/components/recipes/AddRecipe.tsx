@@ -251,7 +251,7 @@ export default function AddRecipe({
             <textarea value={photoDraft} onChange={(event) => setPhotoDraft(event.target.value)} aria-label="Recipe draft" rows={10} className="glass-input w-full resize-y px-3 py-2 text-sm" />
           )}
           {imported.source_kind === 'photo' && (missing.length > 0 || uncertain.length > 0) ? (
-            <div className="space-y-1 rounded-lg border border-amber-400/30 bg-amber-400/10 p-2 text-[11px] text-amber-200" data-testid="recipe-photo-review">
+            <div className="space-y-1 rounded-lg border border-amber-400/30 bg-amber-400/10 p-2 text-xs text-amber-200" data-testid="recipe-photo-review">
               {missing.length > 0 ? <div>The photo did not give the {missing.join(', ')} - fill them in before saving.</div> : null}
               {uncertain.length > 0 ? (
                 <div className="space-y-2" data-testid="recipe-photo-uncertain">
@@ -269,14 +269,14 @@ export default function AddRecipe({
                           onChange={(event) => setFixes((prev) => ({ ...prev, [phrase]: event.target.value }))}
                           placeholder="Type the reading"
                           aria-label={`Correction for ${phrase}`}
-                          className="glass-input min-w-0 flex-1 px-2 py-1 text-[11px]"
+                          className="glass-input min-w-0 flex-1 px-2 py-1 text-base"
                         />
                         {readings.slice(1).map((reading) => (
-                          <button key={reading} type="button" onClick={() => setFixes((prev) => ({ ...prev, [phrase]: reading }))} className="glass-button min-w-0 max-w-full [overflow-wrap:anywhere] px-2 py-1 text-[11px]" title={`Use "${reading}"`}>
+                          <button key={reading} type="button" onClick={() => setFixes((prev) => ({ ...prev, [phrase]: reading }))} className="glass-button min-w-0 max-w-full [overflow-wrap:anywhere] px-2 py-1 text-xs" title={`Use "${reading}"`}>
                             {reading}
                           </button>
                         ))}
-                        <button type="button" onClick={() => applyFix(phrase)} aria-label={`Accept correction for ${phrase}`} disabled={!(fixes[phrase] ?? '').trim()} className="glass-button shrink-0 px-2 py-1 text-[11px] disabled:opacity-50">
+                        <button type="button" onClick={() => applyFix(phrase)} aria-label={`Accept correction for ${phrase}`} disabled={!(fixes[phrase] ?? '').trim()} className="glass-button shrink-0 px-2 py-1 text-xs disabled:opacity-50">
                           Accept
                         </button>
                       </div>
@@ -288,8 +288,8 @@ export default function AddRecipe({
           ) : null}
           {imported.source_kind === 'photo' && photoRaw ? (
             <details className="rounded-lg border border-white/10 bg-black/20 p-2">
-              <summary className="cursor-pointer text-[11px] text-slate-400">Raw transcription from the photo</summary>
-              <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-[11px] text-slate-300">{photoRaw}</pre>
+              <summary className="cursor-pointer text-xs text-slate-400">Raw transcription from the photo</summary>
+              <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs text-slate-300">{photoRaw}</pre>
             </details>
           ) : null}
           <div className="flex flex-wrap gap-2">
@@ -326,7 +326,7 @@ export default function AddRecipe({
                 Search
               </button>
             </form>
-            <p className="text-[11px] text-slate-500">From the Food.com collection, with calories and protein per serving where the cook gave them.</p>
+            <p className="text-xs text-slate-500">From the Food.com collection, with calories and protein per serving where the cook gave them.</p>
             {results.length > 0 && (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="meal-results">
                 {results.map((result) => {
@@ -348,12 +348,12 @@ export default function AddRecipe({
                       </div>
                       <span className="space-y-1 p-2.5">
                         <span className="[overflow-wrap:anywhere] text-xs font-semibold text-slate-100">{result.title}</span>
-                        <span className="flex flex-wrap gap-1 text-[10px] text-slate-400" data-testid="meal-result-nutrition">
+                        <span className="flex flex-wrap gap-1 text-xs text-slate-400" data-testid="meal-result-nutrition">
                           {result.total_minutes ? <span className="flex items-center gap-0.5"><Clock size={9} /> {result.total_minutes} min</span> : null}
                           {typeof result.calories === 'number' ? <span className="flex items-center gap-0.5"><Flame size={9} /> {Math.round(result.calories)} kcal</span> : null}
                           {typeof result.protein_g === 'number' ? <span>{Math.round(result.protein_g)} g protein</span> : null}
                         </span>
-                        {already ? <span className="block text-[10px] text-emerald-300">Already in the cookbook</span> : null}
+                        {already ? <span className="block text-xs text-emerald-300">Already in the cookbook</span> : null}
                       </span>
                     </button>
                   );

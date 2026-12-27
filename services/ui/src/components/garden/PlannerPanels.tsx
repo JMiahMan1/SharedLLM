@@ -13,7 +13,7 @@ import type {
 } from '../../types/api';
 
 const inputClass =
-  'w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm pointer-coarse:min-h-11';
+  'w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base pointer-coarse:min-h-11';
 const labelClass = 'flex flex-col gap-1 text-xs text-slate-400';
 const buttonClass =
   'px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 text-xs transition-colors disabled:opacity-50 pointer-coarse:min-h-11';
@@ -946,7 +946,7 @@ export function BedGridEditor({
                         }}
                         aria-label={`Cell ${col}, ${row}${crop ? `: ${crop.common_name}` : ''}`}
                         title={crop?.common_name ?? `Cell ${col}, ${row}`}
-                        className={`h-11 w-11 rounded-md border text-[9px] leading-tight overflow-hidden px-0.5 ${
+                        className={`h-11 w-11 rounded-md border text-xs leading-tight overflow-hidden px-0.5 ${
                           crop
                             ? 'bg-emerald-500/30 border-emerald-400/50 text-emerald-50'
                             : 'bg-white/5 border-white/10 text-slate-500 hover:bg-white/10'

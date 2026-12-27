@@ -98,7 +98,7 @@ function HitContext({ hit }: { hit: BibleSearchHit }) {
           key={v.verse}
           className={`text-sm font-serif leading-relaxed ${v.verse === hit.verse ? 'text-slate-100' : 'text-slate-400'}`}
         >
-          <sup className="mr-1 text-[10px] text-slate-500">{v.verse}</sup>
+          <sup className="mr-1 text-xs text-slate-500">{v.verse}</sup>
           {v.text}
         </p>
       ))}
@@ -305,7 +305,7 @@ export default function BibleSearchResults({ term, version, versions, onOpen, on
                     style={{ height: `${Math.max(3, Math.round((b.count / most) * 36))}px` }}
                     aria-hidden
                   />
-                  <span className="text-[10px] leading-none text-slate-400">{b.osis}</span>
+                  <span className="text-xs leading-none text-slate-400">{b.osis}</span>
                 </button>
               </li>
             ))}
@@ -354,7 +354,7 @@ export default function BibleSearchResults({ term, version, versions, onOpen, on
                               <span
                                 key={code}
                                 title={versionName(code)}
-                                className="rounded bg-white/10 px-1.5 text-[10px] font-semibold uppercase text-slate-300"
+                                className="rounded bg-white/10 px-1.5 text-xs font-semibold uppercase text-slate-300"
                               >
                                 {code}
                               </span>

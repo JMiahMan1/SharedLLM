@@ -142,7 +142,7 @@ export default function ShoppingList({
                       e.stopPropagation();
                       toggle(index);
                     }}
-                    className="ml-2 flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20"
+                    className="ml-2 flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20"
                     title="Skip buying: you have this in your garden"
                   >
                     <Scissors size={10} />

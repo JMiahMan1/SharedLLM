@@ -1,6 +1,6 @@
 import { test, expect as baseExpect, type Page, type TestInfo } from '@playwright/test';
 import { mockHome } from '../fixtures/homeMocks';
-import { mockLibraryPages, LONG_RECIPE_TITLE } from '../fixtures/libraryPagesMocks';
+import { mockLibraryPages, LONG_RECIPE_TITLE, UNBROKEN } from '../fixtures/libraryPagesMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockGarden, defaultStarts } from '../fixtures/gardenMocks';
 import { findCutText, findCollisions, enlargeText } from '../fixtures/cutText';
@@ -13,6 +13,9 @@ import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
  * is opened and checked. All names are made up.
  */
 const expect = baseExpect.configure({ timeout: 20_000 });
+
+/** One unbroken word with nowhere to break: the name must wrap, never clip. */
+const LONG_PLANT_NICKNAME = 'MontyTheMonsteraWithAVeryLongUnbrokenName1234567890';
 
 interface Run { errors: string[] }
 
@@ -44,6 +47,7 @@ const GARDEN_ROUTES: Record<string, unknown> = {
   '/api/garden/plants': [
     { id: 'plant-monty', category: 'houseplant', species_ref: 'monstera_deliciosa', location_id: 'loc-living', nickname: 'Monty', status: 'active', assigned_to: 'mother', skylight_sync_enabled: true, live_moisture_pct: 22, pot_size_in: 10, pot_material: 'terracotta', has_drainage: true, window_direction: 'e', distance_from_window: 4, species: { key: 'monstera_deliciosa', category: 'houseplant', common_name: 'Monstera Deliciosa', scientific_name: 'Monstera deliciosa', watering_interval_days: 7, light_level: 'bright_indirect', toxicity_level: 'toxic_pets', description: 'Fenestrated tropical climber.' } },
     { id: 'plant-basil', category: 'herb', species_ref: 'basil_sweet', location_id: 'loc-living', nickname: 'Sir Basil', status: 'active', assigned_to: null, skylight_sync_enabled: false, pot_size_in: 6, pot_material: 'ceramic', has_drainage: true, window_direction: 's', distance_from_window: 1, species: { key: 'basil_sweet', category: 'herb', common_name: 'Sweet Basil', scientific_name: 'Ocimum basilicum', watering_interval_days: 3, light_level: 'full_sun', toxicity_level: 'non_toxic', description: 'Fragrant kitchen herb.' } },
+    { id: 'plant-long', category: 'houseplant', species_ref: 'monstera_deliciosa', location_id: 'loc-living', nickname: LONG_PLANT_NICKNAME, status: 'active', assigned_to: 'mother', skylight_sync_enabled: true, live_moisture_pct: 40, pot_size_in: 12, pot_material: 'terracotta', has_drainage: true, window_direction: 'e', distance_from_window: 2, species: { key: 'monstera_deliciosa', category: 'houseplant', common_name: 'Monstera Deliciosa', scientific_name: 'Monstera deliciosa', watering_interval_days: 7, light_level: 'bright_indirect', toxicity_level: 'toxic_pets', description: 'Fenestrated tropical climber.' } },
   ],
   '/api/garden/profile': { user_id: 'household', family_size: 7, hardiness_zone: '5b', zone_source: 'auto', last_spring_frost_mmdd: '05-15', first_fall_frost_mmdd: '10-15', units: 'imperial', preservation_prefs: null, daily_digest_time: '08:00', yard_canvas_json: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
   '/api/garden/streaks': { user_id: 'admin', current_streak: 5, longest_streak: 12, total_logs: 24 },
@@ -154,6 +158,7 @@ async function garden(page: Page, zoom: number, where: string, info: TestInfo): 
   await freshTab(page);
   await main.getByRole('tab', { name: 'Plants' }).click();
   await expect(main.getByText('Sir Basil', { exact: true }).first()).toBeVisible();
+  await expect(main.getByText(LONG_PLANT_NICKNAME, { exact: true }).first()).toBeVisible();
   await look(page, 'main', `${where}-plants`, zoom, info);
   // Plan
   await freshTab(page);
@@ -188,6 +193,7 @@ async function recipes(page: Page, zoom: number, where: string, info: TestInfo):
   const main = page.locator('main');
   // Recipes (the tab the page opens on)
   await expect(main.getByText(LONG_RECIPE_TITLE, { exact: true }).first()).toBeVisible();
+  await expect(main.getByText(UNBROKEN, { exact: true }).first()).toBeVisible();
   await look(page, 'main', `${where}-recipes`, zoom, info);
   // This week (the cookbook's tabs are plain buttons with aria-current, not role=tab)
   await freshTab(page);
@@ -218,6 +224,7 @@ async function bible(page: Page, zoom: number, where: string, info: TestInfo): P
   await freshTab(page);
   await main.getByTestId('bible-tab-play').click();
   await expect(main.getByText(/Verse Race/).first()).toBeVisible();
+  await expect(main.getByTestId('bible-leaderboard-a-family-member-with-a-very-long-username')).toBeVisible();
   await look(page, 'main', `${where}-play`, zoom, info);
   // Memorize: its own heading is its own content.
   await freshTab(page);

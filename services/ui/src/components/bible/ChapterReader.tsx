@@ -183,7 +183,7 @@ export default function ChapterReader({
                     } ${speaking ? 'bg-sky-500/15' : ''}`}
                     style={mark ? { backgroundColor: MARK_WASH[color], boxShadow: `inset 0 -2px 0 ${MARK_EDGE[color]}` } : undefined}
                   >
-                    <sup className="mr-[0.2em] ml-[0.1em] select-none font-sans text-xs font-semibold text-[var(--page-number)]">
+                    <sup className="mr-[0.2em] ml-[0.1em] select-none font-sans text-[0.8em] font-semibold text-[var(--page-number)]">
                       {verse.verse}
                     </sup>
                     {verse.text}
@@ -221,7 +221,7 @@ export default function ChapterReader({
       {comparing && (
         <p
           data-testid="bible-compare-legend"
-          className="pb-2 text-[11px] uppercase tracking-wider text-[var(--page-muted)]"
+          className="pb-2 text-xs uppercase tracking-wider text-[var(--page-muted)]"
         >
           {compareName ? `${compareName} alongside` : 'A second translation alongside'}
         </p>
@@ -263,7 +263,7 @@ export default function ChapterReader({
           >
             <span className={`flex gap-2 items-baseline ${comparing ? 'flex-col items-stretch gap-1 sm:grid sm:grid-cols-2 sm:gap-4' : ''}`}>
               <span className="flex gap-2 items-baseline min-w-0">
-                <sup className="text-xs text-[var(--page-number)] font-sans font-semibold select-none shrink-0">
+                <sup className="text-[0.8em] text-[var(--page-number)] font-sans font-semibold select-none shrink-0">
                   {verse.verse}
                 </sup>
                 {differs && <DiffBadge />}

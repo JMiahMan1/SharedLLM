@@ -1079,7 +1079,7 @@ const { user } = useAuth();
             up width to the long ones (Memorize, Progress), so on a 320 px phone
             every name is whole instead of cut to "Memo...". */}
         <nav
-          className="grid min-w-0 grid-cols-[repeat(6,minmax(max-content,1fr))] gap-0.5 overflow-x-auto lg:@2xl:flex lg:@2xl:flex-1"
+          className="grid min-w-0 grid-cols-[repeat(6,minmax(max-content,1fr))] gap-0 min-[400px]:gap-1 lg:@2xl:flex lg:@2xl:flex-1"
           role="group"
           aria-label="Bible sections"
         >
@@ -1092,13 +1092,13 @@ const { user } = useAuth();
                 setTab(id);
               }}
               data-testid={`bible-tab-${id}`}
-              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl px-0.5 text-[12px] leading-tight transition-colors lg:@2xl:min-h-11 lg:@2xl:flex-row lg:@2xl:gap-1.5 lg:@2xl:rounded-full lg:@2xl:px-3.5 lg:@2xl:text-sm ${
+              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl px-0 min-[400px]:px-1 text-[12px] leading-tight transition-colors lg:@2xl:min-h-11 lg:@2xl:flex-row lg:@2xl:gap-1.5 lg:@2xl:rounded-full lg:@2xl:px-3.5 lg:@2xl:text-sm ${
                 tab === id
                   ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white font-semibold shadow'
                   : 'text-slate-300 hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Icon size={16} aria-hidden className="shrink-0" />
+              <Icon size={16} aria-hidden className="hidden shrink-0 min-[400px]:block" />
               <span className="whitespace-nowrap">{label}</span>
             </button>
           ))}

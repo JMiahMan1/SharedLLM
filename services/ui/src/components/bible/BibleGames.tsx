@@ -145,7 +145,7 @@ function GameLobby({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-extrabold text-white sm:text-xl">{dailyInfo.name}</h2>
-                <span className="rounded-full border border-amber-300/30 bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-100">
+                <span className="rounded-full border border-amber-300/30 bg-amber-400/15 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-amber-100">
                   Daily Challenge
                 </span>
               </div>
@@ -196,14 +196,14 @@ function GameLobby({
                   <span className="text-sm font-semibold text-white tabular-nums shrink-0">
                     {e.correct}/{e.total}
                   </span>
-                  <span className="w-16 text-right text-xs text-slate-500 tabular-nums shrink-0">{seconds(e.duration_ms)}</span>
+                  <span className="text-right text-xs text-slate-500 tabular-nums shrink-0">{seconds(e.duration_ms)}</span>
                   <ChevronRight size={14} className="text-slate-500 shrink-0" />
                 </button>
               </li>
             ))}
           </ol>
         )}
-        {board?.entries.length ? <p className="mt-2 text-[11px] text-slate-500">Tap a score to see the answers.</p> : null}
+        {board?.entries.length ? <p className="mt-2 text-xs text-slate-500">Tap a score to see the answers.</p> : null}
       </section>
 
       {reviewing && (
@@ -255,11 +255,11 @@ function ModeCard({ info, loading, disabled, onStart }: { info: BibleGameInfo; l
       <div className="space-y-2">
         <span className="font-bold text-white [overflow-wrap:anywhere]">{info.name}</span>
         {info.seconds ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-xs font-medium text-slate-300">
             <Timer size={12} /> {info.seconds}s
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-slate-400">{info.count} questions</span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-xs text-slate-400">{info.count} questions</span>
         )}
       </div>
       <span className="mt-2.5 block text-xs leading-relaxed text-slate-400">{info.blurb}</span>
