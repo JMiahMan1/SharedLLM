@@ -54,21 +54,20 @@ async function mockWorkspaceApis(page: Page) {
 test('workspace document: My way of writing opens, learns from documents, and shows the draft', async ({ page }) => {
   await mockWorkspaceApis(page);
   await page.goto('/workspaces?select=ws1');
-  await page.waitForLoadState('domcontentloaded');
+  await page.waitForLoadState('networkidle');
 
-  // Open the workspace IDE from the workspace list (deep-link may race the list load).
-  const openWorkspace = page.getByRole('button', { name: /open sharedllm/i }).first();
   const fileEntry = page.getByText('sample.md', { exact: true }).first();
-  // Wait for either the list page (Open SharedLLM button) or the IDE already showing the file.
-  await expect
-    .poll(async () => (await openWorkspace.isVisible().catch(() => false)) || (await fileEntry.isVisible().catch(() => false)))
-    .toBe(true, { timeout: 10000 });
-  if (await openWorkspace.isVisible().catch(() => false)) {
+  const ideOpen = await page.locator('[data-testid="workspace-ide"]').isVisible().catch(() => false);
+  // The deep-link may open the IDE panel directly (then the empty-launchpad overlay
+  // blocks clicking "Open SharedLLM"), or show the list page. Only open the IDE when
+  // it is not already open.
+  if (!ideOpen) {
+    const openWorkspace = page.getByRole('button', { name: /open sharedllm/i }).first();
+    await expect(openWorkspace).toBeVisible({ timeout: 10000 });
     await openWorkspace.click();
-    await expect(fileEntry).toBeVisible({ timeout: 10000 });
   }
-
   // Open the markdown file in the workspace editor.
+  await expect(fileEntry).toBeVisible({ timeout: 10000 });
   await fileEntry.click();
 
   // Switch to the rich editor view where WritingVoice is shown.
