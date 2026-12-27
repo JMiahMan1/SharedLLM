@@ -407,7 +407,12 @@ async function mockAutomations(page: Page): Promise<void> {
     await route.fulfill({
       json: {
         item: MOCK_AUTOMATIONS_ITEMS.items[0],
-        config: { alias: MOCK_AUTOMATIONS_ITEMS.items[0].alias, triggers: [], conditions: [], actions: [] },
+        config: {
+          alias: MOCK_AUTOMATIONS_ITEMS.items[0].alias,
+          triggers: [{ trigger: 'event', event_type: `event_${LONG_NAME}`, alias: `Trigger ${LONG_NAME}` }],
+          conditions: [],
+          actions: [{ action: 'light.turn_on', target: { entity_id: 'light.long_name_test' }, alias: `Action ${LONG_NAME}` }],
+        },
         yaml: `alias: ${MOCK_AUTOMATIONS_ITEMS.items[0].alias}\ntriggers: []\nactions: []\n`,
         can_edit: true,
       },
@@ -416,7 +421,7 @@ async function mockAutomations(page: Page): Promise<void> {
   await page.route('**/api/homehub/remap', async (route) => {
     await route.fulfill({ json: MOCK_REMAP });
   });
-  await page.route(`**/api/homehub/automations/${MOCK_AUTOMATIONS_ITEMS.items[0].id}/traces`, async (route) => {
+  await page.route(`**/api/homehub/automations/automation/${MOCK_AUTOMATIONS_ITEMS.items[0].id}/traces`, async (route) => {
     await route.fulfill({ json: MOCK_TRACES });
   });
 }
@@ -496,7 +501,7 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   await expect(repairsPanel).toBeVisible();
   found.push(...await look(page, 'repairs-panel', zoom, info));
 
-  // Step card expansion
+  // Step card (expanded by default) inside the editor
   await mockHome(page, 'admin');
   await mockAutomations(page);
   await mockHealth(page);
@@ -509,15 +514,9 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   await openButtonStep.click();
   const editorSectionStep = page.getByTestId('automation-editor');
   await expect(editorSectionStep).toBeVisible();
-  found.push(...await look(page, 'automations-editor', zoom, info));
-  // Click on the first step to expand its card
-  const firstStepBtn = editorSectionStep.getByRole('button').first();
-  await expect(firstStepBtn).toBeVisible();
-  await firstStepBtn.click();
-  // Measure the step card title and its text
-  const stepTitle = editorSectionStep.getByText(/When|Only if|Do/);
-  await expect(stepTitle).toBeVisible();
-  found.push(...await look(page, 'step-card', zoom, info));
+  const stepCard = editorSectionStep.getByTestId('step-trigger').first();
+  await expect(stepCard).toBeVisible();
+  found.push(...await look(page, 'automations-step-card', zoom, info));
 
   // Runs/TraceViewer
   await mockHome(page, 'admin');
@@ -530,9 +529,9 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   const tracesButton = itemRow2.getByRole('button', { name: /Runs/i });
   await expect(tracesButton).toBeVisible();
   await tracesButton.click();
-  const traceViewer = page.getByTestId('trace-viewer');
-  await expect(traceViewer).toBeVisible();
-  found.push(...await look(page, 'trace-viewer', zoom, info));
+  const traceList = page.getByTestId('trace-list');
+  await expect(traceList).toBeVisible();
+  found.push(...await look(page, 'automations-trace-list', zoom, info));
 
   return { errors, found };
 }
