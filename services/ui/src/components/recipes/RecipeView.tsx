@@ -31,7 +31,7 @@ function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="min-w-0 px-2 text-center">
       <p className="text-base font-semibold text-white sm:text-lg [overflow-wrap:anywhere]">{value}</p>
-      <p className="text-[10px] uppercase tracking-wider text-slate-500">{label}</p>
+      <p className="text-xs uppercase tracking-wider text-slate-500">{label}</p>
     </div>
   );
 }
@@ -231,7 +231,7 @@ export default function RecipeView({
         </div>
         <div className="flex flex-col gap-4 p-5 sm:p-6">
           <div>
-            <p className="flex flex-wrap items-center gap-x-2 text-[11px] font-medium uppercase tracking-wider text-purple-300/90">
+            <p className="flex flex-wrap items-center gap-x-2 text-xs font-medium uppercase tracking-wider text-purple-300/90">
               <span className="flex items-center gap-1"><ChefHat size={11} aria-hidden /> {MEAL_LABELS[recipe.meal] ?? recipe.meal}</span>
               {recipe.proteins.map((protein) => (
                 <span key={protein}>| {PROTEIN_LABELS[protein] ?? protein}</span>
@@ -264,18 +264,18 @@ export default function RecipeView({
 
           <div className="grid grid-cols-1 gap-3 rounded-2xl border border-white/5 bg-black/20 p-3 sm:grid-cols-2">
             <div>
-              <p className="text-[10px] uppercase tracking-wider text-slate-500">Family rating</p>
+              <p className="text-xs uppercase tracking-wider text-slate-500">Family rating</p>
               <p className="flex items-center gap-1.5 text-sm text-slate-200" data-testid="recipe-family-rating">
                 <StarRating value={rating.value} size={13} />
                 {rating.count ? `${rating.value?.toFixed(1)} (${rating.count})` : 'None yet'}
               </p>
-              <p className="mt-2 text-[10px] uppercase tracking-wider text-slate-500">Your stars</p>
+              <p className="mt-2 text-xs uppercase tracking-wider text-slate-500">Your stars</p>
               <StarRating value={mine} onRate={(stars) => void rate(stars)} size={18} label="Your rating" />
             </div>
             <div>
-              <p className="text-[10px] uppercase tracking-wider text-slate-500">Times made</p>
+              <p className="text-xs uppercase tracking-wider text-slate-500">Times made</p>
               <p className="text-2xl font-bold text-white" data-testid="recipe-made-count">{made.count}</p>
-              <p className="text-[10px] text-slate-500">{made.last ? `Last ${new Date(`${made.last}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : made.count ? '' : 'Not yet'}</p>
+              <p className="text-xs text-slate-500">{made.last ? `Last ${new Date(`${made.last}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : made.count ? '' : 'Not yet'}</p>
               <button
                 type="button"
                 onClick={() => void toggleMade()}
@@ -306,7 +306,7 @@ export default function RecipeView({
                       className="flex min-h-11 w-full items-center justify-between rounded-lg px-3 text-left text-xs text-slate-200 hover:bg-white/10"
                     >
                       <span className={day === planDayOf() ? 'font-semibold text-white' : ''}>{dayLabel(day, dates[day])}</span>
-                      <span className="max-w-24 [overflow-wrap:anywhere] text-xs text-slate-500">{plan[day].title ?? ''}</span>
+                      <span className="max-w-[6em] [overflow-wrap:anywhere] text-xs text-slate-500">{plan[day].title ?? ''}</span>
                     </button>
                   ))}
                 </div>
@@ -389,7 +389,7 @@ export default function RecipeView({
               )}
             </div>
             {factor !== 1 && baseServings ? (
-              <p className="text-[11px] text-slate-500">Scaled from {baseServings} servings. <button type="button" className="underline" onClick={() => setServingsPick(null)}>Reset</button></p>
+              <p className="text-xs text-slate-500">Scaled from {baseServings} servings. <button type="button" className="underline" onClick={() => setServingsPick(null)}>Reset</button></p>
             ) : null}
             {doc.ingredients.length === 0 ? (
               <p className="text-xs text-slate-500">No ingredients listed.</p>
@@ -409,7 +409,7 @@ export default function RecipeView({
             )}
             {perServing ? (
               <div className="rounded-2xl border border-white/5 bg-black/20 p-3 text-xs text-slate-300" data-testid="recipe-nutrition">
-                <p className="text-[10px] uppercase tracking-wider text-slate-500">Per serving{perServing.source ? ` | ${perServing.source}` : ''}</p>
+                <p className="text-xs uppercase tracking-wider text-slate-500">Per serving{perServing.source ? ` | ${perServing.source}` : ''}</p>
                 <p className="mt-1">
                   <span className="text-base font-semibold text-white">{Math.round(perServing.calories)}</span> kcal | P {perServing.protein_g} g | C {perServing.carbs_g} g | F {perServing.fat_g} g
                 </p>
@@ -422,7 +422,7 @@ export default function RecipeView({
                   Estimate nutrition from the ingredients (USDA)
                 </button>
                 {estimate ? (
-                  <div className="space-y-1 rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-[11px] text-amber-100" data-testid="recipe-estimate-result">
+                  <div className="space-y-1 rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-amber-100" data-testid="recipe-estimate-result">
                     <p className="text-amber-200">Estimate from USDA food data - not the recipe&apos;s own numbers.</p>
                     {!estimate.seed.present ? (
                       <p>USDA food data is not installed on this server.</p>
@@ -476,7 +476,7 @@ export default function RecipeView({
             )}
             {doc.notes ? (
               <div className="rounded-2xl border border-amber-400/20 bg-amber-400/5 p-3">
-                <p className="text-[10px] uppercase tracking-wider text-amber-300/80">Notes</p>
+                <p className="text-xs uppercase tracking-wider text-amber-300/80">Notes</p>
                 <p className="mt-1 whitespace-pre-wrap text-sm text-slate-200">{doc.notes}</p>
               </div>
             ) : null}

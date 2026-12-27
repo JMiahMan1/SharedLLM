@@ -653,13 +653,13 @@ function PlantCard({ plant, locationName }: { plant: GardenPlant; locationName: 
       <div className="flex items-start justify-between mb-3">
         <div className="flex items-center gap-2">
           <Flower size={18} className="text-slate-400 shrink-0" />
-          <h3 className="font-semibold text-white truncate max-w-[200px]">{plant.nickname || plant.species_ref}</h3>
+          <h3 className="min-w-0 font-semibold text-white max-w-[12em] [overflow-wrap:anywhere]">{plant.nickname || plant.species_ref}</h3>
         </div>
         <span className={`text-xs px-2 py-0.5 rounded ${getStatusColor()} border`}>
           {plant.status}
         </span>
       </div>
-      <p className="text-xs text-slate-400 mb-3 truncate">{plant.species?.common_name || plant.species_ref}</p>
+      <p className="text-xs text-slate-400 mb-3 [overflow-wrap:anywhere]">{plant.species?.common_name || plant.species_ref}</p>
       <div className="flex items-center justify-between text-xs text-slate-500 mb-3">
         <span>{locationName || 'Unplaced'}</span>
         <span>{plant.category}</span>
@@ -2433,8 +2433,8 @@ function AddPlantModal({
               <div className="p-3 bg-white/5 rounded-xl border border-white/10">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-white font-medium truncate">{selectedSpecies.common_name}</div>
-                    <span className="text-xs text-slate-500 truncate">{selectedSpecies.scientific_name}</span>
+                    <div className="text-white font-medium [overflow-wrap:anywhere]">{selectedSpecies.common_name}</div>
+                    <span className="block text-xs text-slate-500 [overflow-wrap:anywhere]">{selectedSpecies.scientific_name}</span>
                   </div>
                   <button
                     type="button"

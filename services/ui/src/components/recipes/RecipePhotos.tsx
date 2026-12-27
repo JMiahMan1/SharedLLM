@@ -149,7 +149,7 @@ export default function RecipePhotos({
                 <a href={src ?? undefined} target="_blank" rel="noreferrer" className="relative block">
                   {src ? <img src={src} alt={picture.label} loading="lazy" className="aspect-square w-full object-cover hover:opacity-90" /> : <span className="block aspect-square w-full" />}
                   {cover && (
-                    <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-amber-200 backdrop-blur">★ Cover</span>
+                    <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-xs font-semibold text-amber-200 backdrop-blur">★ Cover</span>
                   )}
                 </a>
                 <figcaption className="flex items-center justify-between gap-1 px-2 py-1">
@@ -187,7 +187,7 @@ export default function RecipePhotos({
         </div>
       )}
       {!canChange && pictures.length > 1 ? (
-        <p className="mt-2 text-[11px] text-slate-500">Only {ownerLabel} can choose the cover or remove photos.</p>
+        <p className="mt-2 text-xs text-slate-500">Only {ownerLabel} can choose the cover or remove photos.</p>
       ) : null}
     </section>
   );

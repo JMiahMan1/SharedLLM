@@ -92,7 +92,7 @@ export default function RecipeEditor({
     }
   };
 
-  const label = 'block text-[11px] font-semibold uppercase tracking-wider text-slate-400';
+  const label = 'block text-xs font-semibold uppercase tracking-wider text-slate-400';
   return (
     <form
       className="glass-panel mx-auto max-w-3xl space-y-4 rounded-3xl border border-white/5 p-5"

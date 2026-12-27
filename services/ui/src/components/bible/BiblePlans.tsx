@@ -291,7 +291,7 @@ function PlanCard({
         </button>
         {confirmStop ? (
           <>
-            <span className="text-[11px] text-slate-400">Stop {plan.name}? Starting it again begins at day 1.</span>
+            <span className="text-xs text-slate-400">Stop {plan.name}? Starting it again begins at day 1.</span>
             <button
               type="button"
               onClick={() => setConfirmStop(false)}
@@ -315,7 +315,7 @@ function PlanCard({
             disabled={busy !== null}
             onClick={() => setConfirmStop(true)}
             data-testid={`bible-plan-stop-${plan.plan_id}`}
-            className="min-h-11 px-2 text-[11px] text-slate-500 hover:text-rose-300"
+            className="min-h-11 px-2 text-xs text-slate-500 hover:text-rose-300"
           >
             Stop this plan
           </button>
@@ -464,7 +464,7 @@ function PlanReflection({ planId, day }: { planId: string; day: number }) {
   const value = text ?? saved;
   return (
     <div className="space-y-1.5" data-testid={`bible-plan-reflection-${planId}`}>
-      <label className="block text-[11px] text-slate-400">
+      <label className="block text-xs text-slate-400">
         What stood out to you today?
         <textarea
           rows={2}
@@ -484,9 +484,9 @@ function PlanReflection({ planId, day }: { planId: string; day: number }) {
         </button>
       )}
       {save.isSuccess && save.data.remembered === false && (
-        <p className="text-[11px] text-amber-300">Saved. Study memory was not reachable, so Jarvis will not recall it yet.</p>
+        <p className="text-xs text-amber-300">Saved. Study memory was not reachable, so Jarvis will not recall it yet.</p>
       )}
-      {save.isError && <p className="text-[11px] text-amber-300">{errorText(save.error, 'The reflection did not save.')}</p>}
+      {save.isError && <p className="text-xs text-amber-300">{errorText(save.error, 'The reflection did not save.')}</p>}
     </div>
   );
 }
@@ -517,7 +517,7 @@ function GroupPanel({
       <div className="flex items-center gap-2">
         <Users size={16} className="text-violet-300" />
         <p className="min-w-0 flex-1 font-semibold text-white">{label}</p>
-        <span className="text-[11px] text-slate-500">started {data.started_on}</span>
+        <span className="text-xs text-slate-500">started {data.started_on}</span>
       </div>
       <p className="mt-1 text-xs text-slate-400">
         {data.plan_name} | {data.counts.read_today} of {data.counts.joined} read today | {data.counts.finished} finished
@@ -527,9 +527,9 @@ function GroupPanel({
           <li key={m.username} className="flex items-center gap-2 text-sm" data-testid={`bible-group-member-${m.username}`}>
             <span className="min-w-0 flex-1 capitalize text-slate-100">{m.username}</span>
             {m.status === 'declined' ? (
-              <span className="text-[11px] text-slate-500">declined</span>
+              <span className="text-xs text-slate-500">declined</span>
             ) : m.status === 'invited' ? (
-              <span className="text-[11px] text-amber-300">invited</span>
+              <span className="text-xs text-amber-300">invited</span>
             ) : (
               <>
                 <span className="text-xs tabular-nums text-slate-400">{m.percent}%</span>
@@ -554,7 +554,7 @@ function GroupPanel({
                       )
                     }
                     data-testid={`bible-group-nudge-${m.username}`}
-                    className="min-h-11 rounded-lg px-2 text-[11px] text-violet-300 hover:bg-white/5 disabled:opacity-60"
+                    className="min-h-11 rounded-lg px-2 text-xs text-violet-300 hover:bg-white/5 disabled:opacity-60"
                   >
                     Nudge
                   </button>
@@ -588,7 +588,7 @@ function GroupPanel({
           disabled={busy}
           onClick={() => void onAction(() => api.leaveBiblePlanGroup(group.id))}
           data-testid={`bible-group-leave-${group.id}`}
-          className="min-h-11 px-3 text-[11px] text-slate-500 hover:bg-white/5 hover:text-rose-300 disabled:opacity-60"
+          className="min-h-11 px-3 text-xs text-slate-500 hover:bg-white/5 hover:text-rose-300 disabled:opacity-60"
         >
           Leave
         </button>
@@ -598,7 +598,7 @@ function GroupPanel({
             disabled={busy}
             onClick={() => void onAction(() => api.deleteBiblePlanGroup(group.id))}
             data-testid={`bible-group-delete-${group.id}`}
-            className="min-h-11 px-3 text-[11px] text-slate-500 hover:bg-white/5 hover:text-rose-300 disabled:opacity-60"
+            className="min-h-11 px-3 text-xs text-slate-500 hover:bg-white/5 hover:text-rose-300 disabled:opacity-60"
           >
             End group
           </button>
@@ -666,7 +666,7 @@ function ReadTogetherDialog({
           </button>
         </div>
         <p className="mt-1 text-xs text-slate-400">{plan.name}</p>
-        <label className="mt-3 block text-[11px] text-slate-400">
+        <label className="mt-3 block text-xs text-slate-400">
           Group name (optional)
           <input
             type="text"
@@ -679,7 +679,7 @@ function ReadTogetherDialog({
           />
         </label>
         <fieldset className="mt-3">
-          <legend className="text-[11px] text-slate-400">Who reads with you?</legend>
+          <legend className="text-xs text-slate-400">Who reads with you?</legend>
           <div className="mt-1 max-h-56 space-y-1 overflow-y-auto">
             {people.map((p) => (
               <label key={p.username} className="flex cursor-pointer items-center gap-3 rounded-xl px-2 py-2 hover:bg-white/5">
@@ -692,7 +692,7 @@ function ReadTogetherDialog({
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm text-slate-100">{p.display_name || p.username}</span>
-                  <span className="block text-[11px] text-slate-500">{p.username}</span>
+                  <span className="block text-xs text-slate-500">{p.username}</span>
                 </span>
               </label>
             ))}

@@ -209,7 +209,7 @@ export default function WeekPlan({
                   {isToday ? ' | today' : ''}
                 </span>
                 {entry.title && (
-                  <label className="flex min-h-9 cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
+                  <label className="flex min-h-9 cursor-pointer items-center gap-1.5 text-xs text-slate-300">
                     <input type="checkbox" checked={entry.cooked} onChange={() => void toggleCooked(day)} aria-label={`${day} cooked`} className="h-4 w-4 accent-emerald-400" />
                     Cooked
                   </label>
@@ -219,13 +219,13 @@ export default function WeekPlan({
                 <div className="flex flex-1 flex-col gap-2 p-3">
                   <button type="button" onClick={() => recipe && onOpen(recipe)} disabled={!recipe} className="overflow-hidden rounded-xl text-left">
                     <RecipePhoto path={recipe?.image ? recipe.path : null} meal={recipe?.meal} className={`aspect-[16/9] w-full ${entry.cooked ? 'opacity-50' : ''}`} />
-                    <span className="mt-1.5 [overflow-wrap:anywhere] text-sm font-semibold ${entry.cooked ? 'text-slate-500 line-through' : 'text-slate-100'}">{entry.title}</span>
+                    <span className={`mt-1.5 block [overflow-wrap:anywhere] text-sm font-semibold ${entry.cooked ? 'text-slate-500 line-through' : 'text-slate-100'}`}>{entry.title}</span>
                   </button>
                   <div className="mt-auto flex flex-wrap gap-1.5">
-                    <button type="button" onClick={() => setPicking(day)} className="glass-button min-h-9 px-2 text-[11px] pointer-coarse:min-h-11">Change</button>
-                    <button type="button" onClick={() => void choose(day, null)} aria-label={`Clear ${day}`} className="glass-button min-h-9 px-2 text-[11px] pointer-coarse:min-h-11"><X size={12} /></button>
+                    <button type="button" onClick={() => setPicking(day)} className="glass-button min-h-9 px-2 text-xs pointer-coarse:min-h-11">Change</button>
+                    <button type="button" onClick={() => void choose(day, null)} aria-label={`Clear ${day}`} className="glass-button min-h-9 px-2 text-xs pointer-coarse:min-h-11"><X size={12} /></button>
                     {isToday && (
-                      <button type="button" onClick={() => void logTonight(day, entry.title as string)} disabled={busy === `log-${day}`} data-testid="plan-log-today" className="glass-button min-h-9 px-2 text-[11px] disabled:opacity-60 pointer-coarse:min-h-11">
+                      <button type="button" onClick={() => void logTonight(day, entry.title as string)} disabled={busy === `log-${day}`} data-testid="plan-log-today" className="glass-button min-h-9 px-2 text-xs disabled:opacity-60 pointer-coarse:min-h-11">
                         {busy === `log-${day}` ? <Loader2 size={12} className="animate-spin" /> : <Utensils size={12} />} Log
                       </button>
                     )}

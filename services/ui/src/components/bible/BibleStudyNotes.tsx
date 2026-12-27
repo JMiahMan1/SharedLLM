@@ -142,7 +142,7 @@ export default function BibleStudyNotes({
                 {wanted}
               </span>
             </p>
-            <p className="text-[11px] text-slate-500 mt-1 uppercase tracking-wide" data-testid="bible-study-edition-name">
+            <p className="text-xs text-slate-500 mt-1 uppercase tracking-wide" data-testid="bible-study-edition-name">
               {data?.edition_name || version}
             </p>
           </div>
@@ -184,7 +184,7 @@ export default function BibleStudyNotes({
           <>
             {installedEditions.length > 1 && (
               <div className="mb-3" data-testid="bible-study-editions">
-                <p className="text-[10px] uppercase tracking-wide text-slate-500 mb-1">Study Bible</p>
+                <p className="text-xs uppercase tracking-wide text-slate-500 mb-1">Study Bible</p>
                 <div className="flex flex-wrap gap-2">
                   {installedEditions.map((entry) => {
                     const active = entry.code === (edition || data.edition);
@@ -224,7 +224,7 @@ export default function BibleStudyNotes({
                     <Globe2 size={12} className="text-sky-300" />
                     Notes from other translations
                   </span>
-                  <span className="block text-[11px] text-slate-500 mt-0.5">
+                  <span className="block text-xs text-slate-500 mt-0.5">
                     {data.other_translations
                       .slice(0, 3)
                       .map((entry) => `${entry.edition_name} (${entry.version_name})`)
@@ -276,12 +276,12 @@ export default function BibleStudyNotes({
                 >
                   <header className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 mb-1">
                     <span className="flex items-center gap-2">
-                      <span className={`text-[11px] font-semibold uppercase tracking-wide ${KIND_STYLES[note.kind].split(' ')[0]}`}>
+                      <span className={`text-xs font-semibold uppercase tracking-wide ${KIND_STYLES[note.kind].split(' ')[0]}`}>
                         {KIND_LABELS[note.kind]}
                       </span>
                       {(crossVersion || installedEditions.length > 1) && (
                         <span
-                          className="text-[10px] rounded-full border border-white/10 px-2 py-0.5 text-slate-400"
+                          className="text-xs rounded-full border border-white/10 px-2 py-0.5 text-slate-400"
                           data-testid="bible-study-note-provenance"
                         >
                           {note.version_name}
@@ -289,11 +289,11 @@ export default function BibleStudyNotes({
                         </span>
                       )}
                     </span>
-                    <span className="text-[11px] text-slate-500">{note.reference}</span>
+                    <span className="text-xs text-slate-500">{note.reference}</span>
                   </header>
                   <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">{note.body}</p>
                   {note.source && (
-                    <p className="mt-2 text-[10px] text-slate-600 flex items-center gap-1">
+                    <p className="mt-2 text-xs text-slate-600 flex items-center gap-1">
                       <Info size={10} />
                       {note.source}
                     </p>

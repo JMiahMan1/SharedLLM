@@ -157,7 +157,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
               />
             ))}
           </div>
-          <div className="mt-3 flex items-center gap-4 text-[11px] text-slate-500">
+          <div className="mt-3 flex items-center gap-4 text-xs text-slate-500">
             <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-white/5 border border-white/10" /> No reading</span>
             <span className="flex items-center gap-1"><span className={`h-3 w-3 rounded ${READ_DAY}`} /> Read</span>
           </div>
@@ -207,7 +207,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
               <p className="text-xs font-semibold text-amber-200">
                 Unlocked: {achievements.newly_earned.map((a) => a.name).join(', ')}
               </p>
-              <p className="text-[11px] text-amber-200/70 mt-1">{achievements.stars.status}</p>
+              <p className="text-xs text-amber-200/70 mt-1">{achievements.stars.status}</p>
             </div>
           )}
 
@@ -231,7 +231,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
                 <div key={next.id} className="space-y-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-xs text-slate-300 [overflow-wrap:anywhere]">{next.name}</span>
-                    <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
+                    <span className="text-xs text-slate-500 tabular-nums shrink-0">
                       {next.current}/{next.target}
                     </span>
                   </div>
@@ -304,7 +304,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
             <p className="text-xs text-slate-500">
               {feed?.note ?? 'Nobody has shared their reading yet. Share it in Settings > Share my activity.'}
             </p>
-            <p className="text-[11px] text-slate-500/70 italic">
+            <p className="text-xs text-slate-500/70 italic">
               When you share, family members can encourage each other with a simple &ldquo;Dad read today&rdquo; notice.
             </p>
           </div>
@@ -315,7 +315,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
                 <li key={entry.username} className="flex items-center gap-3 rounded-xl bg-black/20 border border-white/5 px-3 py-2.5">
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm text-slate-200 [overflow-wrap:anywhere]">{entry.username}</span>
-                    <span className="block text-[11px] text-slate-500">
+                    <span className="block text-xs text-slate-500">
                       {entry.read_streak_current} day streak | {entry.days_read} days read
                       {entry.achievements.length ? ` | ${entry.achievements.length} badges` : ''}
                     </span>
@@ -324,7 +324,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
                 </li>
               ))}
             </ul>
-            <p className="text-[11px] text-slate-500/70 italic">
+            <p className="text-xs text-slate-500/70 italic">
               Encourage each other: a family member sees &ldquo;Dad read today&rdquo; when you finish a chapter (opt-in in Settings).
             </p>
           </>

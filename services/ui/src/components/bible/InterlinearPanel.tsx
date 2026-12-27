@@ -38,7 +38,7 @@ export default function InterlinearPanel({
             const hebrew = verse.language === 'hebrew';
             return (
               <section key={verse.reference} data-testid="bible-interlinear-verse">
-                <p className="text-[11px] uppercase tracking-wide text-slate-500 mb-2">{verse.reference}</p>
+                <p className="text-xs uppercase tracking-wide text-slate-500 mb-2">{verse.reference}</p>
                 <div className="flex flex-wrap gap-2" dir={hebrew ? 'rtl' : 'ltr'}>
                   {verse.words.map((word, i) => {
                     const body = (
@@ -46,10 +46,10 @@ export default function InterlinearPanel({
                         <span lang={hebrew ? 'he' : 'grc'} className={`block text-lg leading-tight text-white ${hebrew ? 'font-serif' : ''}`}>
                           {word.w}
                         </span>
-                        {word.t && <span className="block text-[11px] italic text-slate-400" dir="ltr">{word.t}</span>}
+                        {word.t && <span className="block text-xs italic text-slate-400" dir="ltr">{word.t}</span>}
                         <span className="block text-xs text-slate-200" dir="ltr">{word.e || word.d}</span>
                         {word.s && (
-                          <span className="block text-[10px] text-sky-300/80" dir="ltr">
+                          <span className="block text-xs text-sky-300/80" dir="ltr">
                             {word.s}
                             {word.k && <span className="ml-1 text-amber-300/80" title="Not in every manuscript edition">†</span>}
                           </span>
@@ -84,7 +84,7 @@ export default function InterlinearPanel({
           })}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>{data.attribution}{data.verses.some((v) => v.words.some((w) => w.k)) ? ' | † not in every manuscript edition' : ''}</span>
           {blbUrl && (
             <a href={blbUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-sky-300 hover:text-sky-200">

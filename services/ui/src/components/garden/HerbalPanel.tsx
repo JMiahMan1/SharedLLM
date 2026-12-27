@@ -311,7 +311,7 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
             placeholder="Search herbs..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full px-10 py-2 min-h-11 bg-white/5 border border-white/10 rounded-xl text-white placeholder-slate-500 text-sm"
+            className="w-full px-10 py-2 min-h-11 bg-white/5 border border-white/10 rounded-xl text-white placeholder-slate-500 text-base"
             aria-label="Search herbs"
           />
         </div>
@@ -320,7 +320,7 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
       {/* Undo toast */}
       {undoState && (
         <div className="flex items-center justify-between p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl animate-fade-up" role="alert">
-          <span className="text-amber-300 text-xs">Used {undoState.qtyUsed} from a batch</span>
+          <span className="text-amber-300 text-sm">Used {undoState.qtyUsed} from a batch</span>
           <button
             type="button"
             onClick={handleUndo}
