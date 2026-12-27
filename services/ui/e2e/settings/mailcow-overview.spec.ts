@@ -135,7 +135,7 @@ test('without a connection it asks to connect first', async ({ page }, info) => 
   await page.goto('/admin/integrations');
   const card = page.getByTestId('mailcow-overview-card');
   await card.scrollIntoViewIfNeeded();
-  await expect(card).toContainText('Connect MailCow first, then this shows its numbers.');
+  await expect(card).toContainText('Connect MailCow first, then this shows its numbers and history.');
   await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await look(page, info, 'mailcow-overview-card', '3-not-configured');
 });
@@ -203,7 +203,7 @@ test('logs show an empty state and an error state in plain words', async ({ page
   await expect(logsFilter.getByText('No log lines to show')).toBeVisible();
   await expect(logsFilter.getByText('Nothing matches this level or these words. Try another filter.')).toBeVisible();
 
-  await mock(page, OVERVIEW, { postfix: [], _error: 'MailCow did not answer as expected', _errorKind: 'postfix' });
+  await mock(page, OVERVIEW, HISTORY, { postfix: [], _error: 'MailCow did not answer as expected', _errorKind: 'postfix' });
   await page.goto('/admin/integrations');
   const logsErr = page.getByTestId('mailcow-logs-section');
   await logsErr.scrollIntoViewIfNeeded();
