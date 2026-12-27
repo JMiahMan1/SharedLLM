@@ -8,7 +8,7 @@ answer it closed with. This module turns that format into one shape::
     {
       "schema": "teacher-trace/1",
       "id": "tt-<12 hex>",              # stable per (source, session, task)
-      "source": "opencode" | "cline",
+      "source": "opencode",
       "session_id", "task_index", "started_at", "model", "model_location",
       "project": "<directory name>",
       "goal": "<what the person asked>",
