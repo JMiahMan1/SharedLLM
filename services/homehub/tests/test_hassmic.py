@@ -591,17 +591,23 @@ async def test_the_background_runner_evaluates_health_on_its_own_tick(env, monke
 
 
 async def test_a_background_manager_tick_notifies_a_degraded_echo_once_without_an_http_get(env):
-    hub, drv, mgr, _now = await _up_healthy(env)
+    hub, drv, mgr, now = await _up_healthy(env)
     calls_before = list(env.echo.calls)
     mgr.in_network = False
 
+    # The first degraded sighting only opens the grace window: no notice yet.
+    await mgr.health_tick()
+    assert len(mgr.notices) == 0
+    # Degraded continuously past the grace period: notify once.
+    now[0] += hassmic_health.DEGRADED_NOTIFY_GRACE_S
     await mgr.health_tick()
     assert len(mgr.notices) == 1
     notice = mgr.notices[0]
     assert notice["user"] == "@admins" and notice["kind"] == "admin"
     assert notice["audience"] == "parents" and notice["priority"] == 3
     assert notice["tag"] == f"admin:hassmic-health:{drv.entry.entry_id}"
-    assert "attention" in notice["title"]
+    assert "needs attention" not in notice["title"].lower()
+    assert "arbitration network key missing" in notice["title"]
     assert env.echo.calls == calls_before  # the snapshot and notice made no HTTP GET
     record = hub.store.kv[hassmic_health.NOTICE_KV_KEY][drv.entry.entry_id]
     assert record["severity"] == "degraded"
@@ -632,6 +638,10 @@ async def test_a_background_manager_tick_notifies_an_offline_echo_once_without_a
 async def test_a_background_manager_tick_cooldown_suppresses_a_new_episode(env):
     _hub, drv, mgr, now = await _up_healthy(env)
     mgr.in_network = False
+    # The first degraded sighting only opens the grace window.
+    await mgr.health_tick()
+    assert len(mgr.notices) == 0
+    now[0] += hassmic_health.DEGRADED_NOTIFY_GRACE_S
     await mgr.health_tick()
     assert len(mgr.notices) == 1
 
@@ -651,6 +661,10 @@ async def test_a_background_manager_tick_cooldown_suppresses_a_new_episode(env):
 async def test_a_background_manager_tick_recovery_clears_episode_tracking_but_keeps_cooldown(env):
     hub, drv, mgr, now = await _up_healthy(env)
     mgr.in_network = False
+    # The first degraded sighting only opens the grace window.
+    await mgr.health_tick()
+    assert len(mgr.notices) == 0
+    now[0] += hassmic_health.DEGRADED_NOTIFY_GRACE_S
     await mgr.health_tick()
     assert len(mgr.notices) == 1
     assert drv.entry.entry_id in hub.store.kv[hassmic_health.NOTICE_KV_KEY]
