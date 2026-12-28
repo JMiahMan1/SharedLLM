@@ -139,7 +139,7 @@ export default function TeacherTracesCard() {
         </div>
       ) : null}
 
-      <div className="mt-4 grid grid-cols-1 min-[360px]:grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Stat label="Traces" value={summary?.traces.total ?? '-'} />
         <Stat label="Kept" value={summary ? kept : '-'} />
         <Stat label="Dropped" value={summary?.traces.by_status.dropped ?? (summary ? 0 : '-')} />
