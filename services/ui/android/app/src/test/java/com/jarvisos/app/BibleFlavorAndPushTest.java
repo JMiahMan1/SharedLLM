@@ -9,6 +9,7 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * JVM unit tests for the standalone Bible Android flavor and push-notification
@@ -22,7 +23,10 @@ public class BibleFlavorAndPushTest {
 
     @Test
     public void flavorsJsonRegistersBibleWithSuffixAndRoute() throws Exception {
-        JSONObject root = new JSONObject(new String(Files.readAllBytes(new java.io.File("flavors.json").toPath())));
+        // Unit tests run from services/ui/android/app/; the registry lives one level up.
+        Path registry = Path.of("flavors.json");
+        if (!Files.isReadable(registry)) registry = Path.of("../flavors.json");
+        JSONObject root = new JSONObject(new String(Files.readAllBytes(registry)));
         JSONObject flavors = root.getJSONObject("flavors");
         JSONObject bible = flavors.getJSONObject("bible");
         assertEquals(".bible", bible.getString("applicationIdSuffix"));
