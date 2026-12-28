@@ -242,7 +242,7 @@ function ConfirmationCard({
               type="button"
               disabled={busy}
               onClick={() => onDecide(confirmation.id, 'approved', note)}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl min-h-11 bg-emerald-600/20 border border-emerald-500/30 text-emerald-200 text-sm font-bold disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500/30 text-emerald-200 text-sm font-bold disabled:opacity-50"
             >
               <ShieldCheck size={14} /> Approve
             </button>
@@ -250,7 +250,7 @@ function ConfirmationCard({
               type="button"
               disabled={busy}
               onClick={() => onDecide(confirmation.id, 'rejected', note)}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl min-h-11 bg-red-600/20 border border-red-500/30 text-red-200 text-sm font-bold disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-red-600/20 border border-red-500/30 text-red-200 text-sm font-bold disabled:opacity-50"
             >
               <XCircle size={14} /> Reject
             </button>
@@ -937,7 +937,7 @@ export default function Curator() {
                 type="button"
                 disabled={jobActionBusy || !jobMessageText.trim()}
                 onClick={() => void sendJobMessage()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
               >
                 {jobActionBusy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Send to job
               </button>
@@ -945,7 +945,7 @@ export default function Curator() {
                 type="button"
                 disabled={jobActionBusy}
                 onClick={() => void cancelJob()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-red-600/15 border border-red-500/30 text-red-200 font-bold text-sm disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-600/15 border border-red-500/30 text-red-200 font-bold text-sm disabled:opacity-50"
               >
                 {jobActionBusy ? <Loader2 size={14} className="animate-spin" /> : <XCircle size={14} />}
                 {cancelConfirmationId ? 'Retry cancel (awaiting confirmation)' : 'Cancel job'}
