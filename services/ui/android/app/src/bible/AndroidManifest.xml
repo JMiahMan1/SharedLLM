@@ -2,11 +2,82 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Standalone Bible app: the main launcher already opens /bible, so hide the
-         Bible section alias to avoid a duplicate Bible icon in the drawer. -->
+    <!-- Standalone Bible app: MainActivity opens /bible directly, so every
+         section activity-alias from the shared manifest must be disabled here
+         to keep the drawer free of duplicate (non-Bible) launcher icons. -->
     <application>
         <activity-alias
             android:name=".AppIconBible"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconCameras"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconMusic"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconWeather"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconNotes"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconCalendar"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconFamily"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconGames"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconLists"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconRecipes"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconHealth"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconWander"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconGarden"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconRemote"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+        <activity-alias
+            android:name=".AppIconWorkspaces"
             android:enabled="false"
             android:exported="false"
             tools:replace="android:enabled,android:exported" />
