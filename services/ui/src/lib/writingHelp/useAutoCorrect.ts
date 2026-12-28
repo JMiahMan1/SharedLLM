@@ -59,9 +59,6 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, active:
 
   const [on, setOn] = useState(autoCorrectOn());
   const timer = useRef<number | undefined>(undefined);
-  const round = useRef(0);
-  /** The text the editor held when we last started a check, to detect racing typing. */
-  const lastText = useRef<string>('');
   /** What the person took back with undo, so it is never corrected again this session. */
   const undone = useRef(new Set<string>());
   /** The last word we corrected, so undo can remember it. */
@@ -74,9 +71,7 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, active:
   const checkAndCorrect = useCallback(async () => {
     const root = editorRef.current;
     if (!root || !available || !on || forbidden(root)) return;
-    round.current += 1;
     const before = readEditor(root);
-    lastText.current = before.text;
     let spelling: Mistake[];
     try {
       spelling = await checkSpelling(before.text, [...myWords()], before.protectedSpans);
@@ -143,6 +138,9 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, active:
       if (!m.instead || m.instead.length !== 1) return false;
       if (undone.current.has(m.word)) return false;
       if (!closeEnough(m.word, m.instead[0]!)) return false;
+      // Never touch numbers, links, or other protected spans.
+      if (/\d/.test(m.word)) return false;
+      if (before.protectedSpans.some((s) => m.start < s.end && m.end > s.start)) return false;
       const wordRange = rangeOf(before, { start: m.start, end: m.end });
       if (!wordRange || wordRange.toString() !== m.word) return false;
       // Not the cursor's word: word doesn't touch the cursor position.
@@ -182,11 +180,12 @@ export function useAutoCorrect(editorRef: RefObject<HTMLElement | null>, active:
   useEffect(() => {
     const root = editorRef.current;
     if (!root || !available) return undefined;
-    soon();
-    const watch = new MutationObserver(soon);
-    watch.observe(root, { childList: true, characterData: true, subtree: true });
+    const watch = () => {
+      soon();
+    };
+    root.addEventListener('input', watch);
     return () => {
-      watch.disconnect();
+      root.removeEventListener('input', watch);
       if (timer.current) window.clearTimeout(timer.current);
     };
   }, [editorRef, available, soon]);

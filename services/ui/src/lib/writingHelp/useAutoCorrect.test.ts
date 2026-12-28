@@ -33,7 +33,12 @@ function makeRange(text: string): Range {
 
 type Setup = { root: HTMLDivElement; textNode: Text; getExecCalls: () => string[][] };
 
-function setupEditor(text: string, mistakes: Array<{ word: string; start: number; end: number; instead: string[] }>, cursorOffset: number): Setup {
+function setupEditor(
+  text: string,
+  mistakes: Array<{ word: string; start: number; end: number; instead: string[] }>,
+  cursorOffset: number,
+  protectedSpans: Array<{ start: number; end: number }> = [],
+): Setup {
   const root = document.createElement('div');
   root.tabIndex = 0;
   const textNode = document.createTextNode(text);
@@ -43,7 +48,7 @@ function setupEditor(text: string, mistakes: Array<{ word: string; start: number
   mockedReadEditor.mockReturnValue({
     text,
     nodes: [{ node: textNode, start: 0 }],
-    protectedSpans: [],
+    protectedSpans,
   });
   mockedCheckSpelling.mockResolvedValue(mistakes);
   mockedRangeOf.mockImplementation((_: unknown, span: { start: number; end: number }) => {
@@ -159,8 +164,8 @@ describe('useAutoCorrect', () => {
 
   it('never corrects a number', async () => {
     mockedAutoCorrectOn.mockReturnValue(true);
-    // The spelling checker does not flag numbers; hook must not correct them.
-    const { root, getExecCalls } = setupEditor('Call 1234 now.', [], 14);
+    // The checker flags the number, but the hook must not correct it.
+    const { root, getExecCalls } = setupEditor('Call 1234 now.', [{ word: '1234', start: 5, end: 9, instead: ['1235'] }], 14);
     const corrected = vi.fn();
     renderHook(() => useAutoCorrect({ current: root as HTMLElement | null }, true, corrected));
 
@@ -170,12 +175,18 @@ describe('useAutoCorrect', () => {
     });
 
     expect(getExecCalls().filter((c) => c[0] === 'insertText')).toHaveLength(0);
+    expect(corrected).not.toHaveBeenCalled();
   });
 
   it('never corrects a link', async () => {
     mockedAutoCorrectOn.mockReturnValue(true);
-    // Links are protected spans; the spelling checker does not flag them.
-    const { root, getExecCalls } = setupEditor('See http://exmaple.com here.', [], 28);
+    // The checker flags the link, but it is a protected span so the hook must not correct it.
+    const { root, getExecCalls } = setupEditor(
+      'See http://exmaple.com here.',
+      [{ word: 'http://exmaple.com', start: 4, end: 22, instead: ['http://example.com'] }],
+      28,
+      [{ start: 4, end: 22 }],
+    );
     const corrected = vi.fn();
     renderHook(() => useAutoCorrect({ current: root as HTMLElement | null }, true, corrected));
 
@@ -185,5 +196,6 @@ describe('useAutoCorrect', () => {
     });
 
     expect(getExecCalls().filter((c) => c[0] === 'insertText')).toHaveLength(0);
+    expect(corrected).not.toHaveBeenCalled();
   });
 });
