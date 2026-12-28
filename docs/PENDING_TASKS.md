@@ -141,15 +141,18 @@ button in the mail composer and the Word/OpenDocument, Markdown and rich note
 editors. "Learn from my documents" drafts from workspace documents the person
 chooses (path list, supported .md/.txt/.docx/.odt/.html), on the local model,
 with workspace-access/path checks and draft-only save (read/correct/delete as
-before). "Correct while I type" is off by default per person, fixes plain
-spelling mistakes only (close match, not names/numbers/dates/links/quoted/Bible
-quotes/code), each with undo.
+before). .docx/.odt files are fetched as raw bytes from workspace runtime
+`/files/raw` and their text is extracted with stdlib `zipfile` + `ElementTree`
+(`word/document.xml` / `content.xml`, size-limited against zip bombs); corrupt
+archives return HTTP 422 instead of feeding binary data to the model. "Correct
+while I type" is off by default per person, fixes plain spelling mistakes only
+(close match, not names/numbers/dates/links/quoted/Bible quotes/code), each with
+undo.
 
 Still open: end-to-end owner browser proof (prose correction vs terminal/.py/.json
 letter-for-letter; 3-sentence undo round) on hermetic-mobile/small-phone/desktop;
 visual audit/fix pass for touched screenshots; gateway pytest execution in an
-environment with gateway deps; full UI/gateway service test suites; docx/odt
-extraction is best-effort XML text stripping (not a dedicated binary extractor).
+environment with gateway deps; full UI/gateway service test suites.
 
 Rule (owner): writing help exists only where a person writes prose (mail, notes,
 Markdown, Word/OpenDocument). Never in terminal, code/config editor, git
