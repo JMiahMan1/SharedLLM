@@ -22,8 +22,8 @@ BUILD_GRADLE = ANDROID / "app/build.gradle"
 CI_WORKFLOW = ROOT / ".github/workflows/android-build.yml"
 DOC = ROOT / "docs/ANDROID_APK_FLAVORS.md"
 
-EXPECTED_SUFFIXES = {"full": "", "beloved": ".beloved", "family": ".family", "kiosk": ".kiosk"}
-EXPECTED_ROUTES = {"full": "", "beloved": "/beloved", "family": "/family", "kiosk": ""}
+EXPECTED_SUFFIXES = {"full": "", "beloved": ".beloved", "family": ".family", "bible": ".bible", "kiosk": ".kiosk"}
+EXPECTED_ROUTES = {"full": "", "beloved": "/beloved", "family": "/family", "bible": "/bible", "kiosk": ""}
 
 
 def _registry() -> dict:

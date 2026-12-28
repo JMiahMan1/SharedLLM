@@ -71,6 +71,7 @@ public final class PushNotifier {
         ensureChannels(context);
         NotificationManager nm = context.getSystemService(NotificationManager.class);
         if (nm == null) return;
+        if (!shouldPostForFlavor(context, n.category, n.path)) return;
         String token = n.chatToken();
         if (token != null && n.privateChat && !n.preview && n.messageId > 0
                 && PrivatePreviewPlugin.enabled(context, token)) {
@@ -249,6 +250,9 @@ public final class PushNotifier {
         int id = intent.getIntExtra(PushActionReceiver.EXTRA_NOTIFICATION_ID, 0);
         String token = intent.getStringExtra(PushActionReceiver.EXTRA_CHAT_TOKEN);
         boolean isReply = intent.getBooleanExtra(PushActionReceiver.EXTRA_IS_REPLY, false);
+        String category = intent.getStringExtra(PushActionReceiver.EXTRA_CATEGORY);
+        String path = intent.getStringExtra(PushActionReceiver.EXTRA_PATH);
+        if (!shouldPostForFlavor(context, category, path)) return;
         if (token != null && !token.isEmpty()) {
             PushNotice n;
             List<Line> recent;
@@ -270,8 +274,6 @@ public final class PushNotifier {
             return;
         }
         String title = intent.getStringExtra(PushActionReceiver.EXTRA_TITLE);
-        String category = intent.getStringExtra(PushActionReceiver.EXTRA_CATEGORY);
-        String path = intent.getStringExtra(PushActionReceiver.EXTRA_PATH);
         String text = ok
                 ? "You replied: " + reply
                 : "Could not reach Jarvis. Tap to open the app.";
@@ -417,6 +419,30 @@ public final class PushNotifier {
         }
     }
 
+
+    static boolean shouldPostForFlavor(Context context, String category, String path) {
+        String flavor = readAppFlavor(context);
+        boolean bibleInstalled = isPackageInstalled(context, NotificationFlavorFilter.BIBLE_COMPANION_PACKAGE);
+        return NotificationFlavorFilter.shouldPost(flavor, category, path, bibleInstalled);
+    }
+
+    static String readAppFlavor(Context context) {
+        try {
+            String flavor = context.getString(R.string.jarvis_app_flavor);
+            if (flavor == null || flavor.trim().isEmpty()) return NotificationFlavorFilter.FLAVOR_FULL;
+            return flavor.trim().toLowerCase();
+        } catch (Exception ignored) {
+            return NotificationFlavorFilter.FLAVOR_FULL;
+        }
+    }
+
+    static boolean isPackageInstalled(Context context, String packageName) {
+        try {
+            return context.getPackageManager().getLaunchIntentForPackage(packageName) != null;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
     /**
      * Removes every Jarvis notice on show (another person signed in on this
      * phone). Only the push channels are touched; the background and media
