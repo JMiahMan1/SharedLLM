@@ -1,4 +1,4 @@
-"""opencode and Cline sessions become one trace shape, with outcomes judged from evidence."""
+"""opencode sessions become a trace shape, with outcomes judged from evidence."""
 from __future__ import annotations
 
 import json
@@ -56,25 +56,6 @@ def test_a_test_run_without_an_exit_code_is_judged_by_its_output():
     assert traces.test_passed(passed) is True
     assert traces.test_passed(failed) is False
     assert traces.test_passed(errored) is False
-
-
-def test_cline_sessions_use_the_same_shape():
-    import pathlib
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as tmp:
-        folder = samples.cline_session(pathlib.Path(tmp))
-        meta = json.loads((folder / f"{folder.name}.json").read_text())
-        messages = json.loads((folder / f"{folder.name}.messages.json").read_text())["messages"]
-
-    (task,) = traces.cline_tasks(meta, messages)
-
-    assert task["source"] == "cline"
-    assert task["model"] == "cline/deepseek/teacher-flash"
-    assert [s["kind"] for s in task["steps"]] == ["search", "edit", "shell"]
-    assert task["steps"][1]["args"]["created"] is True
-    assert task["files"] == ["services/gateway/tests/test_pager_health.py"]
-    assert task["outcome"] == "success"
 
 
 def test_local_providers_are_local():
