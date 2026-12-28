@@ -40,12 +40,19 @@ async function mockWorkspaceApis(page: Page) {
     sha256: 'abc123',
     truncated: false,
   } }));
-  await page.route('**/api/writing/voice**', (route) => {
+  await page.route('**/api/writing/voice**', async (route) => {
     const method = route.request().method();
     if (method === 'GET') return route.fulfill({ json: { enabled: false, description: '' } });
     if (method === 'PUT') return route.fulfill({ json: { enabled: true, description: '' } });
     if (method === 'DELETE') return route.fulfill({ json: {} });
-    if (method === 'POST') return route.fulfill({ json: { ok: true, draft: 'You keep sentences short and warm.', samples_used: 3 } });
+    if (method === 'POST') {
+      // Echo the requested path list so the test proves the gateway receives
+      // the supported extension, and return a draft that reflects it.
+      const body = route.request().postDataJSON() || {};
+      const paths = Array.isArray(body.file_paths) ? body.file_paths : [];
+      const draft = paths.length ? `Learned from ${paths.join(', ')}.` : 'You keep sentences short and warm.';
+      return route.fulfill({ json: { ok: true, draft, samples_used: paths.length, file_paths: paths } });
+    }
     return route.fulfill({ json: {} });
   });
 }
@@ -125,5 +132,5 @@ test('workspace document: My way of writing opens, learns from documents, and sh
   await expect(page.getByText(/Draft ready/)).toBeVisible();
   await expect(
     page.getByPlaceholder('For example: I keep messages short and friendly. I usually start with Hi and end with Thanks.'),
-  ).toHaveValue('You keep sentences short and warm.');
+  ).toHaveValue('Learned from notes/my-writing.md.');
 });
