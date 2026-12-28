@@ -386,12 +386,18 @@ async def test_a_degraded_echo_notifies_once_per_episode():
     async def notifier(payload: dict[str, Any]) -> None:
         sent.append(payload)
 
-    assert await hassmic_health.maybe_notify(hub, snap, notifier=notifier) is True
+    now = 1_800_000_000.0
+    # First degraded observation starts the grace window.
+    assert await hassmic_health.maybe_notify(hub, snap, notifier=notifier, now=now) is False
+    assert await hassmic_health.maybe_notify(
+        hub, snap, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S) is True
     assert len(sent) == 1
     assert sent[0]["tag"] == f"admin:hassmic-health:{ENTRY_ID}"
-    assert "attention" in sent[0]["title"]
+    assert "Echo Kitchen" in sent[0]["title"]
+    assert "needs attention" not in sent[0]["title"].lower()
     # the same episode again: nothing
-    assert await hassmic_health.maybe_notify(hub, snap, notifier=notifier) is False
+    assert await hassmic_health.maybe_notify(
+        hub, snap, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S + 5) is False
     assert len(sent) == 1
 
 
@@ -404,19 +410,26 @@ async def test_an_ok_echo_clears_the_record_so_a_later_episode_notifies_again():
     async def notifier(payload: dict[str, Any]) -> None:
         sent.append(payload)
 
+    now = 1_800_000_000.0
     mgr.in_network = False
     bad = _snapshot(hub, device)
-    assert await hassmic_health.maybe_notify(hub, bad, notifier=notifier) is True
+    assert await hassmic_health.maybe_notify(hub, bad, notifier=notifier, now=now) is False
+    assert await hassmic_health.maybe_notify(
+        hub, bad, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S) is True
     mgr.in_network = True
     good = _snapshot(hub, device)
-    assert await hassmic_health.maybe_notify(hub, good, notifier=notifier) is False
+    assert await hassmic_health.maybe_notify(
+        hub, good, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S + 1) is False
     # Recovery clears active episode tracking. A cooldown marker may remain so a rapid flap-reconnect-flap
     # cannot spam, but it must not block a genuinely later episode past the cooldown.
     rec = (hub.store.get_kv("hassmic_health_notices") or {}).get(ENTRY_ID)
     assert rec is None or "episode" not in rec
     mgr.in_network = False
     later = _snapshot(hub, device)
-    assert await hassmic_health.maybe_notify(hub, later, notifier=notifier, now=1e12) is True
+    later_now = now + hassmic_health.DEGRADED_NOTIFY_GRACE_S + hassmic_health.NOTICE_COOLDOWN_S + 10
+    assert await hassmic_health.maybe_notify(hub, later, notifier=notifier, now=later_now) is False
+    assert await hassmic_health.maybe_notify(
+        hub, later, notifier=notifier, now=later_now + hassmic_health.DEGRADED_NOTIFY_GRACE_S) is True
     assert len(sent) == 2
 
 
@@ -432,14 +445,18 @@ async def test_a_flapping_echo_is_rate_limited():
     now = 1_800_000_000.0
     mgr.in_network = False
     first = _snapshot(hub, device)
-    assert await hassmic_health.maybe_notify(hub, first, notifier=notifier, now=now) is True
+    assert await hassmic_health.maybe_notify(hub, first, notifier=notifier, now=now) is False
+    assert await hassmic_health.maybe_notify(
+        hub, first, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S) is True
     # a different episode (a restart since) within the cooldown: still silent
     other = {**first, "restarts": {**first["restarts"], "last": {"at": "2026-01-02T00:00:00Z"}}}
-    assert await hassmic_health.maybe_notify(hub, other, notifier=notifier, now=now + 60) is False
-    assert len(sent) == 1
-    # after the cooldown: once more
     assert await hassmic_health.maybe_notify(
-        hub, other, notifier=notifier, now=now + hassmic_health.NOTICE_COOLDOWN_S + 1) is True
+        hub, other, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S + 60) is False
+    assert len(sent) == 1
+    # after the cooldown: once more (grace already satisfied by the continuous degraded record)
+    assert await hassmic_health.maybe_notify(
+        hub, other, notifier=notifier,
+        now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S + hassmic_health.NOTICE_COOLDOWN_S + 1) is True
     assert len(sent) == 2
 
 
@@ -476,8 +493,16 @@ async def test_a_failed_notice_is_not_recorded_and_never_raises():
     async def notifier(payload: dict[str, Any]) -> None:
         raise RuntimeError("telemetry is down")
 
-    assert await hassmic_health.maybe_notify(hub, snap, notifier=notifier) is False
-    assert hub.store.kv("hassmic_health_notices") == {}
+    now = 1000.0
+    # The first degraded observation only opens the grace window: no notice yet.
+    assert await hassmic_health.maybe_notify(hub, snap, notifier=notifier, now=now) is False
+    # Past the grace period the notice is attempted, but the failing notifier is not recorded.
+    assert await hassmic_health.maybe_notify(
+        hub, snap, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S) is False
+    doc = hub.store.kv(hassmic_health.NOTICE_KV_KEY) or {}
+    for rec in doc.values():
+        assert "episode" not in rec
+        assert "at" not in rec
 
 
 @pytest.mark.asyncio
@@ -550,7 +575,7 @@ async def test_sustained_offline_past_grace_notifies_once():
     assert await hassmic_health.maybe_notify(
         hub, down, notifier=notifier, now=now + hassmic_health.OFFLINE_NOTIFY_GRACE_S) is True
     assert len(sent) == 1
-    assert "attention" in sent[0]["title"]
+    assert sent[0]["title"] == "Echo Kitchen: offline"
 
     # Still offline, same episode: no repeat.
     assert await hassmic_health.maybe_notify(
@@ -686,6 +711,10 @@ class _FakeStore:
 def test_maybe_notify_dedupes_concurrent_same_entry_episode():
     hub, _dev, _driver, _manager = _hub_with_echo()
     hub.store = _FakeStore()
+    # The degraded grace period has already elapsed, so the concurrent calls may notify.
+    hub.store.set_kv(hassmic_health.NOTICE_KV_KEY, {
+        ENTRY_ID: {"degraded_since": 0.0, "severity": "degraded"},
+    })
 
     calls: list[dict[str, Any]] = []
 
@@ -739,8 +768,10 @@ def test_maybe_notify_concurrent_different_entries_do_not_clobber():
         "reasons": ["It is not connected."],
         "restarts": {"last": {"at": "2026-01-02T00:00:00Z"}},
     }
-    # echo-b was already offline long enough to pass the grace period.
+    # echo-b was already offline long enough to pass the grace period; echo-a is
+    # degraded past its grace period too.
     hub.store.set_kv(hassmic_health.NOTICE_KV_KEY, {
+        "echo-a": {"degraded_since": 0.0, "severity": "degraded"},
         "echo-b": {"offline_since": 0.0, "severity": "offline"},
     })
 
@@ -758,3 +789,215 @@ def test_maybe_notify_concurrent_different_entries_do_not_clobber():
     assert set(doc.keys()) == {"echo-a", "echo-b"}
     assert doc["echo-a"]["severity"] == "degraded"
     assert doc["echo-b"]["severity"] == "offline"
+
+# -- degraded debounce / grace period --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_brief_degraded_blip_does_not_notify():
+    """A single transient degraded poll (e.g. missed UDP 28930 beacon) that recovers quickly is silent."""
+    hub, device, _driver, mgr = _hub_with_echo()
+    hub.store = FakeStore()
+    sent: list[dict[str, Any]] = []
+
+    async def notifier(payload: dict[str, Any]) -> None:
+        sent.append(payload)
+
+    now = 1_800_000_000.0
+    mgr.in_network = False
+    mgr.reason = "no arbitration beacon from echo-kitchen on UDP 28930"
+    bad = _snapshot(hub, device)
+    assert bad["severity"] == "degraded"  # live severity is still reported immediately
+
+    # A single blip: first sighting, then it recovers before the grace period.
+    assert await hassmic_health.maybe_notify(hub, bad, notifier=notifier, now=now) is False
+    assert await hassmic_health.maybe_notify(hub, bad, notifier=notifier, now=now + 2) is False
+    mgr.in_network = True
+    mgr.reason = None
+    ok = _snapshot(hub, device)
+    assert ok["severity"] == "ok"
+    assert await hassmic_health.maybe_notify(hub, ok, notifier=notifier, now=now + 2) is False
+    assert sent == []
+    # The record was only sub-grace tracking, so recovery cleared it completely.
+    assert hub.store.get_kv(hassmic_health.NOTICE_KV_KEY) == {}
+
+    # A later blip is also silent (fresh grace window, no stale degraded_since).
+    mgr.in_network = False
+    mgr.reason = "no arbitration beacon from echo-kitchen on UDP 28930"
+    bad2 = _snapshot(hub, device)
+    assert await hassmic_health.maybe_notify(hub, bad2, notifier=notifier, now=now + 3600) is False
+    assert await hassmic_health.maybe_notify(hub, bad2, notifier=notifier, now=now + 3602) is False
+    assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_sustained_degraded_past_grace_notifies_once_with_specific_title_and_fix():
+    """Continuous degraded past the grace period notifies once with a specific title and actionable body."""
+    hub, device, _driver, mgr = _hub_with_echo()
+    hub.store = FakeStore()
+    sent: list[dict[str, Any]] = []
+
+    async def notifier(payload: dict[str, Any]) -> None:
+        sent.append(payload)
+
+    now = 1_800_000_000.0
+    mgr.in_network = False
+    mgr.reason = "no arbitration beacon from echo-kitchen on UDP 28930"
+    bad = _snapshot(hub, device)
+    assert bad["severity"] == "degraded"
+
+    # Within the grace window: no notification.
+    assert await hassmic_health.maybe_notify(hub, bad, notifier=notifier, now=now) is False
+    assert await hassmic_health.maybe_notify(hub, bad, notifier=notifier, now=now + 30) is False
+    assert await hassmic_health.maybe_notify(
+        hub, bad, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S - 1) is False
+    assert sent == []
+
+    # Past the grace period: notify once.
+    assert await hassmic_health.maybe_notify(
+        hub, bad, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S) is True
+    assert len(sent) == 1
+    title = sent[0]["title"]
+    body = sent[0]["body"]
+    assert title == "Echo Kitchen: arbitration beacon missing"
+    assert "needs attention" not in title.lower()
+    assert "arbitration beacon" in body.lower()
+    assert "28930" in body
+    assert "wi-fi" in body.lower() or "wifi" in body.lower()
+    assert "reboot" in body.lower()
+
+    # Still degraded, same episode: no repeat.
+    assert await hassmic_health.maybe_notify(
+        hub, bad, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S + 5) is False
+    assert len(sent) == 1
+
+    # The saved record preserves degraded_since.
+    rec = (hub.store.get_kv(hassmic_health.NOTICE_KV_KEY) or {}).get(ENTRY_ID)
+    assert rec is not None
+    assert rec.get("degraded_since") == now
+    assert rec.get("at") == now + hassmic_health.DEGRADED_NOTIFY_GRACE_S
+
+
+@pytest.mark.asyncio
+async def test_degraded_recovery_then_flap_is_protected_by_cooldown():
+    """After a real degraded notification, recovery clears tracking but cooldown blocks flap spam."""
+    hub, device, _driver, mgr = _hub_with_echo()
+    hub.store = FakeStore()
+    sent: list[dict[str, Any]] = []
+
+    async def notifier(payload: dict[str, Any]) -> None:
+        sent.append(payload)
+
+    now = 1_800_000_000.0
+    mgr.in_network = False
+    bad = _snapshot(hub, device)
+    assert await hassmic_health.maybe_notify(hub, bad, notifier=notifier, now=now) is False
+    assert await hassmic_health.maybe_notify(
+        hub, bad, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S) is True
+    assert len(sent) == 1
+
+    # Recovery: clears active episode tracking.
+    mgr.in_network = True
+    ok = _snapshot(hub, device)
+    assert await hassmic_health.maybe_notify(
+        hub, ok, notifier=notifier, now=now + hassmic_health.DEGRADED_NOTIFY_GRACE_S + 1) is False
+    rec = (hub.store.get_kv(hassmic_health.NOTICE_KV_KEY) or {}).get(ENTRY_ID)
+    assert rec is None or "episode" not in rec
+
+    # Rapid flap: degraded again and stays past grace, but still within cooldown -> no spam.
+    mgr.in_network = False
+    bad2 = _snapshot(hub, device)
+    flap_start = now + hassmic_health.DEGRADED_NOTIFY_GRACE_S + 10
+    assert await hassmic_health.maybe_notify(hub, bad2, notifier=notifier, now=flap_start) is False
+    assert await hassmic_health.maybe_notify(
+        hub, bad2, notifier=notifier, now=flap_start + hassmic_health.DEGRADED_NOTIFY_GRACE_S) is False
+    assert len(sent) == 1
+
+    # After the cooldown window, a sustained degraded episode notifies again
+    # (the flap's own grace window and the cooldown window have both elapsed).
+    assert await hassmic_health.maybe_notify(
+        hub, bad2, notifier=notifier,
+        now=now + hassmic_health.NOTICE_COOLDOWN_S + hassmic_health.DEGRADED_NOTIFY_GRACE_S + 1) is True
+    assert len(sent) == 2
+
+
+# -- actionable titles and bodies ------------------------------------------------------------------------------
+
+
+async def _send_notice_for_snapshot(hub: Any, snap: dict[str, Any], *, now: float = 1_800_000_000.0) -> dict[str, Any]:
+    hub.store = FakeStore()
+    sent: list[dict[str, Any]] = []
+
+    async def notifier(payload: dict[str, Any]) -> None:
+        sent.append(payload)
+
+    severity = snap.get("severity")
+    grace = hassmic_health.OFFLINE_NOTIFY_GRACE_S if severity == "offline" else hassmic_health.DEGRADED_NOTIFY_GRACE_S
+    assert await hassmic_health.maybe_notify(hub, snap, notifier=notifier, now=now) is False
+    assert await hassmic_health.maybe_notify(hub, snap, notifier=notifier, now=now + grace) is True
+    assert len(sent) == 1
+    return sent[0]
+
+
+@pytest.mark.asyncio
+async def test_offline_notification_title_and_body_are_actionable():
+    hub, device, driver, _mgr = _hub_with_echo()
+    driver._connected = False
+    snap = _snapshot(hub, device)
+    sent = await _send_notice_for_snapshot(hub, snap)
+    assert sent["title"] == "Echo Kitchen: offline"
+    assert "not connected" in sent["body"].lower()
+    assert "power" in sent["body"].lower() or "wi-fi" in sent["body"].lower()
+    assert "reboot" in sent["body"].lower() or "reconnect" in sent["body"].lower()
+
+
+@pytest.mark.asyncio
+async def test_dead_mic_notification_title_and_body_are_actionable():
+    hub, device, _driver, mgr = _hub_with_echo()
+    mgr.mic = type("Mic", (), {"dead": True, "since": 1000.0, "rebooted_at": None, "notified": False})()
+    hub.states.set("binary_sensor.echo_microphone", "on",
+                   {"reason": "the Echo's processed microphone stream delivers nothing"})
+    snap = _snapshot(hub, device)
+    sent = await _send_notice_for_snapshot(hub, snap)
+    assert sent["title"] == "Echo Kitchen: microphone not streaming"
+    assert "microphone" in sent["body"].lower()
+    assert "reboot" in sent["body"].lower()
+    assert "wake word" in sent["body"].lower()
+
+
+@pytest.mark.asyncio
+async def test_missing_arbitration_beacon_notification_title_and_body_are_actionable():
+    hub, device, _driver, mgr = _hub_with_echo()
+    mgr.in_network = False
+    mgr.reason = "no arbitration beacon from echo-kitchen on UDP 28930"
+    snap = _snapshot(hub, device)
+    sent = await _send_notice_for_snapshot(hub, snap)
+    assert sent["title"] == "Echo Kitchen: arbitration beacon missing"
+    assert "28930" in sent["body"]
+    assert "arbitration beacon" in sent["body"].lower()
+    assert "wi-fi" in sent["body"].lower() or "wifi" in sent["body"].lower()
+    assert "reboot" in sent["body"].lower()
+
+
+@pytest.mark.asyncio
+async def test_settings_login_failure_notification_title_and_body_are_actionable():
+    hub, device, _driver, mgr = _hub_with_echo()
+    mgr.logged_in = False
+    snap = _snapshot(hub, device)
+    sent = await _send_notice_for_snapshot(hub, snap)
+    assert sent["title"] == "Echo Kitchen: wake-word settings unreachable"
+    assert "settings" in sent["body"].lower()
+    assert "credentials" in sent["body"].lower() or "re-authenticate" in sent["body"].lower()
+    assert "devices" in sent["body"].lower()
+
+
+@pytest.mark.asyncio
+async def test_missing_wake_word_models_notification_title_and_body_are_actionable():
+    hub, device, driver, _mgr = _hub_with_echo()
+    driver.entry.options["echo_wake_models"] = ["hey_jarvis", "okay_nabu"]
+    snap = _snapshot(hub, device)
+    sent = await _send_notice_for_snapshot(hub, snap)
+    assert sent["title"] == "Echo Kitchen: wake-word models missing"
+    assert "okay_nabu" in sent["body"]
+    assert "re-sync" in sent["body"].lower() or "reinstall" in sent["body"].lower()
+    assert "devices" in sent["body"].lower()
