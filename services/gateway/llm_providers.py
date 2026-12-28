@@ -618,7 +618,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                 # SSE frames arrive as arbitrary byte chunks, so one read can carry
                 # several "data: ..." lines (or a partial one). Buffer and split on
                 # newlines; treating each read as a single line dropped every event
-                # after the first, which broke ClinePass streaming.
+                # after the first.
                 buffer = ""
                 done = False
                 async for chunk in response.content.iter_any():
@@ -690,9 +690,9 @@ def _cloud_base_url(settings: dict[str, Any], provider_name: str) -> str:
     """Endpoint for a cloud provider.
 
     A custom ``llm_cloud_url`` belongs to the *active* provider only. A mission
-    running on some other provider must not inherit it (that would send a
-    ClinePass key to an OpenRouter URL, or vice versa), so it uses its canonical
-    endpoint instead.
+    running on some other provider must not inherit it (that would send one
+    provider's key to another provider's URL, or vice versa), so it uses its
+    canonical endpoint instead.
     """
     configured_url = str(settings.get("llm_cloud_url", "") or "").strip()
     active_provider = settings.get("active_llm_provider", "ollama")

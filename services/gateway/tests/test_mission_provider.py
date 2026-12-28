@@ -173,11 +173,11 @@ async def test_a_mission_does_not_inherit_another_providers_custom_url():
         {
             "active_llm_provider": "openrouter",
             "llm_cloud_url": "https://custom-openrouter.example/v1/chat/completions",
-            "llm_cloud_api_key_openrouter": "per-provider-key",
+            "llm_cloud_api_key_openai": "per-provider-key",
         },
-        "openrouter",
+        "openai",
     )
-    assert provider.base_url == CLOUD_PROVIDER_DEFAULT_URLS["openrouter"]
+    assert provider.base_url == CLOUD_PROVIDER_DEFAULT_URLS["openai"]
 
 
 @pytest.mark.asyncio
