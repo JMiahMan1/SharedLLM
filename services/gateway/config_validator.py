@@ -35,7 +35,7 @@ GATEWAY_CONFIG_SCHEMA = {
 }
 
 # Providers that route through the shared cloud slot (llm_cloud_url + key).
-CLOUD_PROVIDERS = ("openrouter", "openai", "cline_pass")
+CLOUD_PROVIDERS = ("openrouter", "openai")
 
 
 class ConfigValidationResult:

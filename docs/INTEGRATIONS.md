@@ -212,13 +212,13 @@ The other book catalogue. It needs no key and is **on** unless turned off
   fills in what the first one lacks.
 - **Test** does one lookup of a known book and shows the result.
 
-## Cloud Providers (OpenRouter / ClinePass)
+## Cloud Providers (OpenRouter)
 
 A cloud provider is configured once for the whole household, not per user: pick
 the provider and its API key under Settings > LLM (the `llm_cloud_url` and
-`llm_cloud_api_key` global settings). OpenRouter and ClinePass share this one
-cloud slot; choosing a provider fills in its canonical endpoint automatically,
-so you only need to paste the API key. There is no per-user cloud tile.
+`llm_cloud_api_key` global settings). OpenRouter uses this one cloud slot;
+choosing a provider fills in its canonical endpoint automatically, so you only
+need to paste the API key. There is no per-user cloud tile.
 
 ## External Client Setup
 
