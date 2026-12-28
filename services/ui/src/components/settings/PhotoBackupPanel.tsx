@@ -104,31 +104,60 @@ export default function PhotoBackupPanel() {
     // panel in view while the page is still settling, but stop for good once
     // the layout has been stable for a moment: a later refetch must never
     // yank a reader who has scrolled on back to this panel.
+    let userScrolled = false;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    let hardCapTimer: ReturnType<typeof setTimeout> | undefined;
+    let observer: ResizeObserver | undefined;
+
+    const cleanup = () => {
+      clearTimeout(settleTimer);
+      clearTimeout(hardCapTimer);
+      observer?.disconnect();
+      window.removeEventListener('wheel', onUserScroll);
+      window.removeEventListener('touchstart', onUserScroll);
+      window.removeEventListener('keydown', onUserScroll);
+    };
+
+    const onUserScroll = () => {
+      userScrolled = true;
+      cleanup();
+    };
+
     const scrollInto = () => {
-      const { top, bottom } = el.getBoundingClientRect();
-      if (top < window.innerHeight && bottom > 0) return; // already in view
+      const { top } = el.getBoundingClientRect();
+      if (top >= 0 && top < window.innerHeight) return; // already in view
       el.scrollIntoView({ block: 'start', behavior: 'instant' });
     };
-    scrollInto();
-    if (typeof ResizeObserver === 'undefined') return;
-    const content = document.querySelector('main')?.firstElementChild;
-    if (!content) return;
-    // Keep observing until the panel's rect stops changing, then disconnect
-    // so a later refetch never yanks the reader who has scrolled back here.
-    let lastRect: DOMRect | null = null;
-    const observer = new ResizeObserver(() => {
-      const rect = el.getBoundingClientRect();
-      scrollInto();
-      if (lastRect && lastRect.top === rect.top && lastRect.bottom === rect.bottom) {
-        observer.disconnect();
-        return;
-      }
-      lastRect = rect;
-    });
-    observer.observe(content);
-    return () => {
-      observer.disconnect();
+
+    const scheduleSettle = () => {
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(cleanup, 350);
     };
+
+    scrollInto();
+    scheduleSettle();
+    hardCapTimer = setTimeout(cleanup, 2000);
+
+    window.addEventListener('wheel', onUserScroll, { passive: true });
+    window.addEventListener('touchstart', onUserScroll, { passive: true });
+    window.addEventListener('keydown', onUserScroll);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const content = document.querySelector('main')?.firstElementChild;
+      if (content) {
+        observer = new ResizeObserver(() => {
+          if (userScrolled) return;
+          const { top } = el.getBoundingClientRect();
+          if (top < 0 || top >= window.innerHeight) {
+            scrollInto();
+          }
+          scheduleSettle();
+        });
+        observer.observe(content);
+      }
+    }
+
+    return cleanup;
   }, [shown, hash]);
 
   if (!available || !state) return null;
