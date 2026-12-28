@@ -15002,7 +15002,7 @@ def _video_image_bytes(value: str) -> tuple[bytes | None, str | None]:
         return None, "A reference photo is empty."
     if text.startswith("data:"):
         header, _, payload = text.partition(",")
-        if not payload or (not header.startswith(_VIDEO_IMAGE_PREFIXES) and not header.startswith("data:")):
+        if not payload or not header.startswith(_VIDEO_IMAGE_PREFIXES):
             return None, "A reference photo is not an image a browser would send."
         text = payload
     try:
