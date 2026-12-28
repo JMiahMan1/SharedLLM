@@ -133,11 +133,11 @@ test.describe('chat reactions between two people', () => {
 
     // Robin uses the same emoji on another phone: it reaches me through the long poll, as a second, not a replacement.
     otherReacts(room, ROBIN, 5, '👍');
-    await expect(thumbs).toHaveAccessibleName('👍 2, including you', { timeout: 10000 });
+    await expect(thumbs).toHaveAccessibleName('👍 2, including you', { timeout: 8000 });
     // And a reaction on a message I never touched shows up for me too.
     otherReacts(room, ROBIN, 6, '❤️');
     const heart = chipsOf(page, 'I will, on my way home').filter({ hasText: '❤️' });
-    await expect(heart).toHaveAccessibleName('❤️ 1', { timeout: 10000 });
+    await expect(heart).toHaveAccessibleName('❤️ 1', { timeout: 8000 });
     await expect(heart).toHaveAttribute('aria-pressed', 'false');
     // Reaction updates are never drawn as lines of their own.
     await expect(page.getByTestId('chat-feed').locator('p', { hasText: /👍|❤️/ })).toHaveCount(0);
@@ -162,7 +162,7 @@ test.describe('chat reactions between two people', () => {
 
     // Robin takes theirs back too: the chip goes for everyone.
     otherReacts(room, ROBIN, 5, '👍', false);
-    await expect(chipsOf(page, groceries)).toHaveCount(0, { timeout: 10000 });
+    await expect(chipsOf(page, groceries)).toHaveCount(0, { timeout: 8000 });
 
     found.push(...await screenFindings(page, page.getByTestId('chat-feed'), 'reactions'));
     expect(found, found.join('\n')).toEqual([]);
