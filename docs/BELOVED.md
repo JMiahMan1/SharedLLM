@@ -398,16 +398,14 @@ Two shipped features the table above only summarises:
   the current filter, an album, the selected ones, a range of dates), the order,
   the seconds for each, the transition, repeat and a sleep timer. The choices
   are remembered on the device. The back button closes the show, not the gallery.
-- **Living pictures** (made on the device only): select 2 to 20 photos and choose
-  "Bring to life" to make a short film from them. Frames are aligned and blended
-  from the real photos; no face, body or scene is invented and no model is
-  downloaded. Styles: Moments (shots taken seconds apart flow into each other),
-  Memory film (gentle camera moves and dissolves) and Depth (one view that sways
-  gently, from shots taken side by side). The order, length, pace, repeat, shape, words and
-  date can be chosen, with a live preview; when reduced motion is on, the preview
-  waits for Play. The film is saved as MP4 or WebM, or as a GIF where the browser
-  can record neither. It is encrypted, sent in the private chat and kept in the
-  gallery. Code: `src/lib/livingPicture/`, `src/components/gallery/living/`.
+- **AI video and GIF studio**: select 1 to 10 photos (or tap Animate with AI in
+  the viewer) to generate a photorealistic short video or animated GIF via the
+  local Alpaca video model. Choose reference-photo animation or multi-photo
+  keyframe motion stitching, prompt the motion (and optional audio for video),
+  preview the finished clip, and explicitly choose whether to add it to the
+  gallery, send it to the private chat, both, download it locally, or discard
+  it. Nothing is saved or sent automatically. Code:
+  `src/components/chat/BelovedVideoStudio.tsx`, `src/components/chat/PrivateGallery.tsx`.
 
 ## Files
 
