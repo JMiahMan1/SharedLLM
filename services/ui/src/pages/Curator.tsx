@@ -724,7 +724,7 @@ export default function Curator() {
             onChange={(e) => setJobIdInput(e.target.value)}
             placeholder="Job ID"
             aria-label="Job ID"
-            className="flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-600"
+            className="flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-base text-white placeholder:text-slate-600"
           />
           <button
             type="button"
