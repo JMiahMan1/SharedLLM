@@ -575,6 +575,7 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   await expect(traceDetail).toBeVisible();
   await expect(traceDetail.getByRole('heading', { name: 'Trigger' })).toBeVisible();
   await expect(traceDetail.getByRole('heading', { name: 'Steps' })).toBeVisible();
+  await expect(traceDetail.getByRole('heading', { name: 'Conditions' })).toBeVisible();
   found.push(...await look(page, 'automations-trace-list', zoom, info));
 
   return { errors, found };
