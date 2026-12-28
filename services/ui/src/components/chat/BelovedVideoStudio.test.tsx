@@ -13,10 +13,12 @@ vi.mock('../../lib/privateChatCrypto', () => ({
 
 const LAKE = 'data:image/jpeg;base64,QUFB';
 const HILL = 'data:image/jpeg;base64,QkJC';
+const FIELD = 'data:image/jpeg;base64,REVG';
 const photos: BelovedVideoPhoto[] = [
   { url: LAKE, name: 'At the lake' },
   { url: HILL, name: 'On the hill' },
 ];
+const threePhotos: BelovedVideoPhoto[] = [...photos, { url: FIELD, name: 'In the field' }];
 
 async function open(list: BelovedVideoPhoto[] = photos) {
   const onCancel = vi.fn();
@@ -76,6 +78,39 @@ describe('BelovedVideoStudio', () => {
       mode: 'keyframes',
       keyframes: [HILL, LAKE],
     });
+  });
+
+  it('removes a reference photo and sends only the rest', async () => {
+    await open(threePhotos);
+    expect(screen.getByTestId('beloved-video-reference-photos')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove At the lake' }));
+    expect(screen.queryByRole('button', { name: 'Remove At the lake' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove On the hill' })).toBeEnabled();
+    fireEvent.click(screen.getByTestId('beloved-video-make'));
+    await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+    expect(createVideoJob.mock.calls[0][0]).toMatchObject({ mode: 'reference', ref_images: [HILL, FIELD] });
+    // The last photo cannot be removed (a reference still needs one).
+    fireEvent.click(screen.getByRole('button', { name: 'Remove On the hill' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove In the field' }));
+    expect(screen.getByRole('button', { name: 'Remove In the field' })).toBeDisabled();
+  });
+
+  it('removes one keyframe photo and keeps the rest in order', async () => {
+    await open(threePhotos);
+    fireEvent.click(screen.getByTestId('beloved-video-mode-keyframes'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove On the hill' }));
+    expect(screen.getByTestId('beloved-video-order')).toHaveTextContent('2');
+    fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Turn towards the camera' } });
+    fireEvent.click(screen.getByTestId('beloved-video-make'));
+    await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+    expect(createVideoJob.mock.calls[0][0]).toMatchObject({ mode: 'keyframes', keyframes: [LAKE, FIELD] });
+  });
+
+  it('holds the last two keyframes in place', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId('beloved-video-mode-keyframes'));
+    expect(screen.getByRole('button', { name: 'Remove At the lake' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remove On the hill' })).toBeDisabled();
   });
 
   it('needs two photos to stitch motion', async () => {
