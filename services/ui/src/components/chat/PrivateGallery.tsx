@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Check, CheckSquare, Flame, FolderPlus, Heart, ImageMinus, ImagePlus, Images, Loader2, MessageSquare, Mic, Pencil, Play, Trash2, X, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckSquare, Clapperboard, Flame, FolderPlus, Heart, ImageMinus, ImagePlus, Images, Loader2, MessageSquare, Mic, Pencil, Play, Trash2, X, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { GalleryItemStats } from '../../lib/beloved/activity';
@@ -52,6 +52,8 @@ import { workingSide } from '../../lib/livingPicture/film';
 import type { RgbaPlane } from '../../lib/livingPicture/image';
 import { CollageEditor } from '../gallery/collage/CollageEditor';
 import type { CollageSaveResult } from '../gallery/collage/CollageEditor';
+import { BelovedVideoStudio } from './BelovedVideoStudio';
+import type { BelovedVideoResult } from './BelovedVideoStudio';
 import { errorText } from './privateChatModel';
 import { noSave, useNearScreen, usePrivatePicture } from './usePrivatePicture';
 
@@ -371,6 +373,11 @@ export default function PrivateGallery({
   const [collageLoading, setCollageLoading] = useState(false);
   const [collageSaving, setCollageSaving] = useState(false);
 
+  const [showVideoStudio, setShowVideoStudio] = useState(false);
+  const [videoPictures, setVideoPictures] = useState<Array<{ url: string; name: string }>>([]);
+  const [videoLoading, setVideoLoading] = useState(false);
+  const [videoSaving, setVideoSaving] = useState(false);
+
   const openCollage = async () => {
     const photos = [...livingPhotos].sort((a, b) => (a.takenAt ?? a.when) - (b.takenAt ?? b.when)).slice(0, 9);
     if (photos.length < 2) return;
@@ -425,6 +432,93 @@ export default function PrivateGallery({
       throw new Error(errorText(error, 'The collage was made but could not be stored.'), { cause: error });
     } finally {
       setCollageSaving(false);
+    }
+  };
+
+  const openVideoStudio = async (source: GalleryItem[]) => {
+    const photos = [...source]
+      .filter((item) => !item.video && !item.audio)
+      .sort((a, b) => (a.takenAt ?? a.when) - (b.takenAt ?? b.when))
+      .slice(0, 10);
+    if (photos.length === 0) return;
+    setVideoLoading(true);
+    try {
+      const loaded: Array<{ url: string; name: string }> = [];
+      for (const item of photos) {
+        // A thumbnail as a data URL: the clip request carries it in the body,
+        // and it never touches the disk or the server's storage.
+        const objectUrl = await vault.pictureUrl(await api.getPrivateBlob(token, shownPicture(item).blob), shownPicture(item).mime);
+        try {
+          loaded.push({ url: await thumbnailDataUrl(objectUrl), name: item.name || 'Picture' });
+        } finally {
+          vault.revoke(objectUrl);
+        }
+      }
+      setVideoPictures(loaded);
+      setShowVideoStudio(true);
+    } catch (error) {
+      toast.error(errorText(error, 'Could not open those pictures.'));
+    } finally {
+      setVideoLoading(false);
+    }
+  };
+
+  const closeVideoStudio = () => {
+    if (videoSaving) return;
+    setVideoPictures([]);
+    setShowVideoStudio(false);
+  };
+
+  const saveVideoClip = async (result: BelovedVideoResult) => {
+    setVideoSaving(true);
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      if (result.kind === 'gif') {
+        const bytes = new Uint8Array(await result.blob.arrayBuffer());
+        const sealedGif = await vault.encrypt(bytes);
+        const gifId = (await api.uploadPrivateBlob(token, sealedGif)).id;
+        await api.sendPrivateMessage(token, await vault.seal({
+          t: 'image',
+          blob: gifId,
+          mime: 'image/gif',
+          name: 'AI clip.gif',
+          sent_at: now,
+        }), undefined, [gifId]);
+        await recordMembership(token, vault, 'add', [gifId]);
+      } else {
+        const posterBytes = result.poster ?? new Uint8Array();
+        const posterId = (await api.uploadPrivateBlob(token, await vault.encrypt(posterBytes))).id;
+        const name = result.mime === 'video/webm' ? 'ai-clip.webm' : 'ai-clip.mp4';
+        const source = new File([result.blob], name, { type: result.mime });
+        const sealed = await vault.encryptVideo(source, (bytes) => api.uploadPrivateBlob(token, bytes).then((r) => r.id));
+        await api.sendPrivateMessage(token, await vault.seal({
+          t: 'video',
+          mime: result.mime,
+          size: sealed.size,
+          duration: result.duration ?? 0,
+          width: result.width ?? 0,
+          height: result.height ?? 0,
+          poster: posterId,
+          chunks: sealed.chunks,
+          clip: sealed.clip,
+          chunk_bytes: sealed.chunk_bytes,
+          name,
+          sent_at: now,
+          taken_at: now,
+          hasAudio: Boolean(result.hasAudio),
+        }), undefined, [...sealed.chunks, posterId]);
+        await recordMembership(token, vault, 'add', [posterId]);
+      }
+      await refetchEntries();
+      onChanged();
+      setShowVideoStudio(false);
+      setVideoPictures([]);
+      stopSelecting();
+      toast.success('Sent, and kept in the gallery.');
+    } catch (error) {
+      toast.error(errorText(error, 'The clip could not be stored.'));
+    } finally {
+      setVideoSaving(false);
     }
   };
 
@@ -1213,6 +1307,18 @@ export default function PrivateGallery({
               {livingLoading ? 'Opening...' : 'Bring to life'}
             </button>
           )}
+          {livingPhotos.length >= 1 && livingPhotos.length <= 10 && (
+            <button
+              type="button"
+              disabled={videoLoading}
+              onClick={() => void openVideoStudio(livingPhotos)}
+              data-testid="private-gallery-selection-animate"
+              className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-4 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60"
+            >
+              {videoLoading ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Clapperboard size={15} aria-hidden />}
+              {videoLoading ? 'Opening...' : 'Animate with AI'}
+            </button>
+          )}
           {livingPhotos.length >= 2 && livingPhotos.length <= 9 && (
             <button
               type="button"
@@ -1379,6 +1485,10 @@ export default function PrivateGallery({
             setChosen(undefined);
             openSheet(item);
           }}
+          onAnimate={(item) => {
+            setChosen(undefined);
+            void openVideoStudio([item]);
+          }}
         />
       )}
       {sheetOpen && (
@@ -1432,6 +1542,13 @@ export default function PrivateGallery({
           onSave={saveCollage}
         />
       )}
+      {showVideoStudio && videoPictures.length > 0 && (
+        <BelovedVideoStudio
+          photos={videoPictures}
+          onCancel={closeVideoStudio}
+          onMake={saveVideoClip}
+        />
+      )}
       {importing && (
         <PrivateGalleryImport
           token={token}
@@ -1481,6 +1598,31 @@ function OnThisDayThumb({ token, vault, item }: { token: string; vault: PrivateV
   const { url } = usePrivatePicture(token, shown.blob, shown.mime, vault);
   if (!url) return null;
   return <img src={url} alt="" aria-hidden {...noSave} className="h-full w-full object-cover" />;
+}
+
+/** A decrypted photo as a small JPEG data URL, the form the clip request carries. */
+function thumbnailDataUrl(url: string, side = 1024): Promise<string> {
+  const image = new Image();
+  return new Promise((resolve, reject) => {
+    image.onload = () => {
+      const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Could not read the picture.'));
+        return;
+      }
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    image.onerror = () => reject(new Error('Could not read the picture.'));
+    image.src = url;
+  });
 }
 
 /** Bring a picture's tile into view and focus it (after the slideshow closes on it). */
