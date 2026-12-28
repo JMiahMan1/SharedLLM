@@ -120,6 +120,11 @@ export const CodeEditor = ({
       ext.push(
         EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }),
       );
+    } else {
+      // Code/config editors must never get writing help (owner prose-only rule).
+      ext.push(
+        EditorView.contentAttributes.of({ spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', 'data-no-writing-help': 'true' }),
+      );
     }
     if (vim) ext.push(vimExtension());
     if (wordWrap === 'on') ext.push(EditorView.lineWrapping);

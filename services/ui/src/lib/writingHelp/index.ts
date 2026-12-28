@@ -11,6 +11,7 @@ import type { SpellingRequest } from './spellingWorker';
 export type { Mistake, Span } from './spelling';
 export { useTextareaSpelling } from './useTextareaSpelling';
 export type { AskedPlainWord } from './useTextareaSpelling';
+export { useAutoCorrect } from './useAutoCorrect';
 
 /** One worker and the answers it still owes. */
 function helper<Request extends { id: number }>(start: () => Worker) {
@@ -68,6 +69,9 @@ function mine(what: string): string {
 export const spellingOn = () => storageGetSync(mine('spelling')) !== 'off';
 export const setSpellingOn = (on: boolean) => void storageSet(mine('spelling'), on ? 'on' : 'off');
 
+export const autoCorrectOn = () => storageGetSync(mine('auto_correct')) === 'on';
+export const setAutoCorrectOn = (on: boolean) => void storageSet(mine('auto_correct'), on ? 'on' : 'off');
+
 export function myWords(): string[] {
   try {
     const words = JSON.parse(storageGetSync(mine('words')) ?? '[]') as unknown;
@@ -83,5 +87,5 @@ export function addMyWord(word: string): void {
 export { together } from './grammar';
 export { useImproveText, withChanges } from './useImproveText';
 export type { TextChange } from './useImproveText';
-export { getWritingVoice, saveWritingVoice, deleteWritingVoice, learnWritingVoice, writingVoiceError } from './writingVoice';
-export type { WritingVoice, WritingVoiceDraft } from './writingVoice';
+export { getWritingVoice, saveWritingVoice, deleteWritingVoice, learnWritingVoice, learnWritingVoiceFromDocuments, writingVoiceError } from './writingVoice';
+export type { WritingVoice, WritingVoiceDraft, LearnFromDocuments } from './writingVoice';

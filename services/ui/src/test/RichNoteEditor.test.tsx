@@ -6,6 +6,19 @@ import { describe, expect, it, vi } from 'vitest';
 import RichNoteEditor, { type RichNoteEditorHandle } from '../components/notes/RichNoteEditor';
 import { remarkNoteSpans } from '../lib/remarkNoteSpans';
 
+vi.mock('../lib/writingHelp', () => ({
+  getWritingVoice: vi.fn(() => Promise.resolve({ enabled: false, description: '' })),
+  saveWritingVoice: vi.fn(() => Promise.resolve({ enabled: true, description: '' })),
+  deleteWritingVoice: vi.fn(() => Promise.resolve()),
+  learnWritingVoice: vi.fn(() => Promise.resolve({ ok: true, draft: '', samples_used: 0 })),
+  learnWritingVoiceFromDocuments: vi.fn(() => Promise.resolve({ ok: true, draft: '', samples_used: 0 })),
+  writingVoiceError: vi.fn((e: unknown, fb: string) => (e as { message?: string })?.message || fb),
+  autoCorrectOn: vi.fn(() => false),
+  setAutoCorrectOn: vi.fn(),
+  checkSpelling: vi.fn(() => Promise.resolve([])),
+  myWords: vi.fn(() => []),
+}));
+
 describe('RichNoteEditor', () => {
   it('shows a checklist as tickable rows and saves the tick as markdown', () => {
     const onChange = vi.fn();
@@ -68,6 +81,11 @@ describe('RichNoteEditor', () => {
     await user.click(screen.getByRole('button', { name: 'Text colour' }));
     await user.click(screen.getByRole('button', { name: 'Text Red' }));
     expect(exec).toHaveBeenCalledWith('foreColor', false, '#dc2626');
+  });
+
+  it('shows the My way of writing button', () => {
+    render(<RichNoteEditor initialMarkdown="hello" onChange={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'My way of writing' })).toBeInTheDocument();
   });
 });
 

@@ -7,6 +7,11 @@ faked; no real text leaves this process.
 """
 from __future__ import annotations
 
+import asyncio
+import io
+import zipfile
+from xml.sax.saxutils import escape
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -289,3 +294,201 @@ def test_somebody_who_writes_long_mail_is_learned_from(client, monkeypatch):
     asked = provider.calls[0]["messages"][1]["content"]
     assert asked.count("Dear [name],") == 6 and asked.count("Kind regards,") == 6
     assert "Robin" not in asked and "Jordan" not in asked
+
+
+# --- learn-from-documents access control ------------------------------------
+
+def test_learn_documents_requires_auth(monkeypatch):
+    """Anonymous callers cannot learn from documents (401)."""
+    async def nobody(_key: str):
+        return None
+
+    monkeypatch.setattr(gateway_main, "_resolve_strict_identity", nobody)
+    anon = TestClient(gateway_main.app)
+    resp = anon.post("/api/writing/voice/learn-documents", json={"workspace_id": "ws-1", "file_paths": ["notes/a.md"]})
+    assert resp.status_code == 401
+
+
+def test_learn_documents_rejects_other_workspace(client, monkeypatch):
+    """A user cannot learn from a workspace they cannot access (404) and nothing is read."""
+    _auth_as(monkeypatch, user="person-a")
+
+    async def fake_workspace_access(user: str, workspace_id: str) -> None:
+        raise gateway_main.HTTPException(status_code=404, detail="Workspace not found")
+
+    read_calls: list[dict] = []
+
+    async def fake_workspace_call(method, path, *, user, json=None):
+        read_calls.append({"method": method, "path": path, "user": user, "json": json})
+        return {"content": "should not be read"}
+
+    monkeypatch.setattr(writing_voice_routes, "_require_workspace_access", fake_workspace_access)
+    monkeypatch.setattr(writing_voice_routes, "_workspace_call", fake_workspace_call)
+
+    resp = client.post(
+        "/api/writing/voice/learn-documents",
+        headers={"Authorization": "Bearer token-a", "X-API-Key": "token-a"},
+        json={"workspace_id": "ws-other", "file_paths": ["notes/private.md"]},
+    )
+    assert resp.status_code == 404
+    assert read_calls == []
+
+
+def test_learn_documents_rejects_path_outside_workspace(client, monkeypatch):
+    """A path that escapes the workspace is refused (400) and nothing is read."""
+    _auth_as(monkeypatch, user="person-a")
+
+    access_calls: list[dict] = []
+
+    async def fake_workspace_access(user: str, workspace_id: str) -> None:
+        access_calls.append({"user": user, "workspace_id": workspace_id})
+
+    read_calls: list[dict] = []
+
+    async def fake_workspace_call(method, path, *, user, json=None):
+        read_calls.append({"method": method, "path": path, "user": user, "json": json})
+        return {"content": "should not be read"}
+
+    monkeypatch.setattr(writing_voice_routes, "_require_workspace_access", fake_workspace_access)
+    monkeypatch.setattr(writing_voice_routes, "_workspace_call", fake_workspace_call)
+
+    resp = client.post(
+        "/api/writing/voice/learn-documents",
+        headers={"Authorization": "Bearer token-a", "X-API-Key": "token-a"},
+        json={"workspace_id": "ws-1", "file_paths": ["../secrets.txt"]},
+    )
+    assert resp.status_code == 400
+    assert read_calls == []
+    # Access check ran (workspace is known) but no file read happened.
+    assert access_calls == [{"user": "person-a", "workspace_id": "ws-1"}]
+
+
+def _docx_bytes(paragraphs: list[str]) -> bytes:
+    """A minimal real .docx archive: word/document.xml inside a ZIP."""
+    body = "".join(
+        f"<w:p><w:r><w:t>{escape(paragraph)}</w:t></w:r></w:p>" for paragraph in paragraphs
+    )
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f'<w:document xmlns:w="{writing_voice_routes._W_NS}"><w:body>{body}</w:body></w:document>'
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", xml)
+    return buffer.getvalue()
+
+
+def _odt_bytes(paragraphs: list[str]) -> bytes:
+    """A minimal real .odt archive: content.xml inside a ZIP."""
+    body = "".join(f"<text:p>{escape(paragraph)}</text:p>" for paragraph in paragraphs)
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        f'xmlns:text="{writing_voice_routes._TEXT_NS}"><office:body><office:text>'
+        f"{body}</office:text></office:body></office:document-content>"
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("content.xml", xml)
+    return buffer.getvalue()
+
+
+def _patch_document_learn(monkeypatch, provider: _FakeProvider) -> None:
+    _auth_as(monkeypatch, user="person-a")
+    _patch_local(monkeypatch, provider)
+    monkeypatch.setattr(writing_voice_routes, "get_provider", lambda settings: _async(provider))
+
+    async def fake_workspace_access(user: str, workspace_id: str) -> None:
+        return None
+
+    monkeypatch.setattr(writing_voice_routes, "_require_workspace_access", fake_workspace_access)
+
+
+def test_learn_documents_reads_real_docx_and_odt_text(client, monkeypatch):
+    """Office documents are fetched raw and their ZIP XML text is extracted, not decoded as text."""
+    provider = _FakeProvider("You write clearly and warmly.")
+    _patch_document_learn(monkeypatch, provider)
+    paragraphs = [
+        "Walking through the garden in the early morning shows how the seasons change the colours of the leaves and the shape of every flower along the path.",
+        "Reading a good book beside the window brings a quiet kind of happiness that makes the whole afternoon feel slower and much more peaceful.",
+        "Planning a simple meal for friends is one of the small joys that turns an ordinary evening into a warm and memorable time together.",
+        "Writing a short note to somebody you love takes only a minute and yet it can brighten the whole day for both of you.",
+    ]
+    odt_paragraphs = [
+        "Cooking a warm soup on a cold evening fills the house with a gentle smell that brings everyone into the kitchen to talk.",
+        "Sorting old photographs on the floor is a slow and happy way to spend a rainy Sunday afternoon together.",
+        "Planting seeds in small pots by the back door is a hopeful habit that makes the spring feel close even in winter.",
+        "Taking a long walk after dinner helps the mind settle and makes it easier to sleep well through the night.",
+    ]
+    raw_calls: list[str] = []
+    read_calls: list[dict] = []
+
+    async def fake_workspace_raw(user: str, workspace_id: str, path: str) -> bytes:
+        raw_calls.append(path)
+        assert user == "person-a" and workspace_id == "ws-1"
+        if path == "notes/story.docx":
+            return _docx_bytes(paragraphs)
+        if path == "notes/recipe.odt":
+            return _odt_bytes(odt_paragraphs)
+        raise AssertionError(f"unexpected raw read: {path}")
+
+    async def fake_workspace_call(method, path, *, user, json=None):
+        read_calls.append({"method": method, "path": path})
+        raise AssertionError("office documents must not be read through /files/read")
+
+    monkeypatch.setattr(writing_voice_routes, "_workspace_raw", fake_workspace_raw)
+    monkeypatch.setattr(writing_voice_routes, "_workspace_call", fake_workspace_call)
+
+    resp = client.post(
+        "/api/writing/voice/learn-documents",
+        json={"workspace_id": "ws-1", "file_paths": ["notes/story.docx", "notes/recipe.odt"]},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["ok"] is True
+    assert resp.json()["draft"] == "You write clearly and warmly."
+    assert raw_calls == ["notes/story.docx", "notes/recipe.odt"]
+    assert read_calls == []
+    asked = provider.calls[0]["messages"][1]["content"]
+    assert "Walking through the garden in the early morning" in asked
+    assert "Cooking a warm soup on a cold evening" in asked
+    assert "PK" not in asked and "word/document.xml" not in asked
+
+
+@pytest.mark.parametrize("filename", ["notes/broken.docx", "notes/broken.odt"])
+def test_learn_documents_corrupt_office_file_is_refused(client, monkeypatch, filename):
+    """A corrupt .docx/.odt returns 422 instead of sending binary garbage to the model."""
+    provider = _FakeProvider("should not be called")
+    _patch_document_learn(monkeypatch, provider)
+
+    async def fake_workspace_raw(user: str, workspace_id: str, path: str) -> bytes:
+        return b"PK\x03\x04 this is not a real office archive"
+
+    monkeypatch.setattr(writing_voice_routes, "_workspace_raw", fake_workspace_raw)
+
+    resp = client.post(
+        "/api/writing/voice/learn-documents",
+        json={"workspace_id": "ws-1", "file_paths": [filename]},
+    )
+    assert resp.status_code == 422
+    assert "could not be read" in resp.json()["detail"].lower()
+    assert provider.calls == []
+
+
+def test_gather_document_samples_caps_by_characters_not_words(monkeypatch):
+    """The sample cap is measured in characters (the prompt size), not words."""
+    long_word = "a" * 85
+    para = " ".join([long_word] * 6)
+
+    async def fake_workspace_call(method, path, *, user, json=None):
+        return {"content": para}
+
+    monkeypatch.setattr(writing_voice_routes, "_workspace_call", fake_workspace_call)
+    paths = [f"notes/note-{number}.txt" for number in range(30)]
+    samples = asyncio.run(
+        writing_voice_routes._gather_document_samples("person-a", "ws-1", paths)
+    )
+    total_chars = sum(len(sample) for sample in samples)
+    max_chars = writing_voice_routes._MAX_SAMPLE_CHARS
+    # With word counting the old bug kept all 30 samples; the char cap stops around 12000 chars.
+    assert len(samples) < 30
+    assert max_chars <= total_chars < max_chars + len(para)
