@@ -72,6 +72,7 @@ MISSION_WAITING = (
 BACKGROUND_PAUSED = "Paused until the local AI is back. Nothing was lost; it will carry on by itself."
 ARCADE_OFFLINE = "The arcade is offline right now because the game computer is off. The games will be back when it is."
 IMAGES_OFFLINE = "Picture making is offline right now because the computer that draws them is off. Please try again later."
+VIDEOS_OFFLINE = "Video making is offline right now because the computer that makes them is off. Please try again later."
 AUDIO_OFFLINE = "Music and voice making are offline right now because that computer is off. Please try again later."
 #: A model call that failed for another reason (the model server was busy, or
 #: answered with an error): the detail is logged under the error id.
@@ -145,8 +146,14 @@ AUDIO = BackendHealth(
 IMAGES = BackendHealth(
     "images", "Picture making", probe_path="/", message=IMAGES_OFFLINE, settings=SETTINGS, logger=log,
 )
+# Short videos are made behind the same proxy as pictures (Alpaca video models),
+# so they get their own breaker on the same address, judged on any answer, for
+# the same reason as IMAGES.
+VIDEOS = BackendHealth(
+    "videos", "Video making", probe_path="/", message=VIDEOS_OFFLINE, settings=SETTINGS, logger=log,
+)
 
-BACKENDS: dict[str, BackendHealth] = {b.name: b for b in (LLM, ARCADE, AUDIO, IMAGES)}
+BACKENDS: dict[str, BackendHealth] = {b.name: b for b in (LLM, ARCADE, AUDIO, IMAGES, VIDEOS)}
 
 #: What each feature still does while the local AI is offline (for the status endpoint).
 STILL_WORKING = ["home control", "time and date", "weather", "timers", "music playback", "chat with family"]
@@ -280,6 +287,8 @@ __all__ = [
     "BACKENDS",
     "IMAGES",
     "LLM",
+    "VIDEOS",
+    "VIDEOS_OFFLINE",
     "BackendUnavailable",
     "configure",
     "is_unreachable",
