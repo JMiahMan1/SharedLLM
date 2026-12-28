@@ -332,7 +332,7 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1" role="status">
                 <p className="flex items-center gap-2 text-sm">
-                  <Loader2 size={16} className="animate-spin" aria-hidden /> Making your clip...
+                  <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden /> Making your clip...
                 </p>
               </div>
               <button
@@ -352,7 +352,7 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
               data-testid="beloved-video-save"
               className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 text-lg font-bold shadow-lg shadow-rose-900/30 transition hover:bg-rose-500 disabled:opacity-60"
             >
-              {saving && <Loader2 size={16} className="animate-spin" aria-hidden />}
+              {saving && <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden />}
               Save to gallery
             </button>
           ) : (
