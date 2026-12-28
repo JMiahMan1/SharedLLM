@@ -100,6 +100,7 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
   const [duration, setDuration] = useState(5);
   const [sequence, setSequence] = useState<number[]>(() => photos.map((_, i) => i));
   const [generating, setGenerating] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
   const [result, setResult] = useState<BelovedVideoResult | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -109,9 +110,14 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
     if (previewUrl) URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
 
+  // Stop only ends the generation; closing the dialog also ends it.
+  const stop = () => {
+    abortRef.current?.abort();
+  };
   const close = () => {
-    if (abortRef.current) abortRef.current.abort();
-    else onCancel();
+    if (saving) return;
+    abortRef.current?.abort();
+    onCancel();
   };
   useBackCloses(close);
 
@@ -130,6 +136,16 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
     const next = [...sequence];
     next.splice(to, 0, ...next.splice(from, 1));
     setSequence(next);
+  };
+
+  const save = async () => {
+    if (!result || saving) return;
+    setSaving(true);
+    try {
+      await onMake(result);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const make = async () => {
@@ -201,8 +217,9 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
             type="button"
             onClick={close}
             aria-label="Close"
+            disabled={saving}
             data-testid="beloved-video-close"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-300 hover:bg-white/10"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-300 hover:bg-white/10 disabled:opacity-40"
           >
             <X size={20} aria-hidden />
           </button>
@@ -320,7 +337,7 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
               </div>
               <button
                 type="button"
-                onClick={close}
+                onClick={stop}
                 data-testid="beloved-video-stop"
                 className="min-h-11 rounded-2xl bg-white/10 px-4 text-sm font-semibold hover:bg-white/15"
               >
@@ -330,10 +347,12 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
           ) : result ? (
             <button
               type="button"
-              onClick={() => void onMake(result)}
+              onClick={() => void save()}
+              disabled={saving}
               data-testid="beloved-video-save"
-              className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-rose-600 text-lg font-bold shadow-lg shadow-rose-900/30 transition hover:bg-rose-500"
+              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 text-lg font-bold shadow-lg shadow-rose-900/30 transition hover:bg-rose-500 disabled:opacity-60"
             >
+              {saving && <Loader2 size={16} className="animate-spin" aria-hidden />}
               Save to gallery
             </button>
           ) : (
