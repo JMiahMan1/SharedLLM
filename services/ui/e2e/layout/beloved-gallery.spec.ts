@@ -456,9 +456,11 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await expect(gallery.getByTestId('private-gallery-tile')).toHaveCount(2);
 
     // Keyframes: two ordered photos, stitched into one GIF.
+    // The old browser-side morph ("Bring to life") is removed; only AI animation is offered.
     await gallery.getByTestId('private-gallery-select').click();
     await gallery.getByTestId('private-gallery-tile').nth(0).click();
     await gallery.getByTestId('private-gallery-tile').nth(1).click();
+    await expect(gallery.getByTestId('private-gallery-selection-bring-to-life')).toHaveCount(0);
     const animBtnBox = await gallery.getByTestId('private-gallery-selection-animate').boundingBox();
     expect(animBtnBox?.height ?? 0, 'the selection button keeps a 44px target').toBeGreaterThanOrEqual(44);
     await gallery.getByTestId('private-gallery-selection-animate').click();
@@ -476,14 +478,24 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await studio.getByRole('button', { name: 'Move picture 1 later' }).click();
     await studio.getByTestId('beloved-video-prompt').fill('She turns towards the camera and smiles');
     await check(page, info, run, 'beloved video studio keyframes', studio);
+    const beforePosted = server.posted.length;
+    const beforeEntries = (server.entries ?? []).length;
     await studio.getByTestId('beloved-video-make').click();
     await expect(studio.getByTestId('beloved-video-preview')).toBeVisible();
     await expect(await studio.getByTestId('beloved-video-preview').evaluate((el) => el.tagName)).toBe('IMG');
+    // Nothing is auto-added to chat or gallery after generation.
+    expect(server.posted.length).toBe(beforePosted);
+    await expect(studio.getByTestId('beloved-video-dest-gallery')).not.toBeChecked();
+    await expect(studio.getByTestId('beloved-video-dest-chat')).not.toBeChecked();
+    await expect(studio.getByTestId('beloved-video-save')).toBeDisabled();
     await check(page, info, run, 'beloved video gif preview', studio);
-    const beforePosted = server.posted.length;
+    // Save to gallery only: no chat message is sent.
+    await studio.getByTestId('beloved-video-dest-gallery').check();
+    await expect(studio.getByTestId('beloved-video-save')).toBeEnabled();
     await studio.getByTestId('beloved-video-save').click();
     await expect(studio).toHaveCount(0);
-    await expect.poll(() => server.posted.length).toBeGreaterThan(beforePosted);
+    expect(server.posted.length).toBe(beforePosted);
+    await expect.poll(() => (server.entries ?? []).length).toBeGreaterThan(beforeEntries);
 
     // The backend was asked for a keyframe GIF, the photos in the moved order, never the originals themselves.
     const asked = server.videoRequests![0] as { mode: string; keyframes: string[]; output_format: string; prompt: string };
@@ -496,16 +508,17 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
       expect(frame).toMatch(/^data:image\/jpeg;base64,/);
     }
 
-    // The saved GIF is sealed: readable only with the key, and kept in the gallery.
-    const sent = await openMessage(key, server.posted[server.posted.length - 1]);
-    expect(sent).toMatchObject({ t: 'image', mime: 'image/gif' });
-    const gifId = (sent as { blob: string }).blob;
+    // The gallery-only GIF is sealed as a direct gallery entry, readable only with the key, and kept in the gallery.
+    const addedGifEntry = (server.entries ?? []).at(-1)!;
+    const openedGif = await openMessage(key, addedGifEntry.sealed);
+    expect(openedGif).toMatchObject({ t: 'added', mime: 'image/gif' });
+    const gifId = (openedGif as { blob: string }).blob;
     expect(server.blobs[gifId].subarray(0, 3).toString('ascii')).not.toBe('GIF');
     const plainGif = Buffer.from(await decryptBytes(key, new Uint8Array(server.blobs[gifId])));
     expect(plainGif.subarray(0, 3).toString('ascii')).toBe('GIF');
     await expect.poll(async () => gallery.getByTestId('private-gallery-tile').count()).toBe(3);
 
-    // Reference: one photo from its viewer, a short video.
+    // Reference: one photo from its viewer, a short video saved to both gallery and chat.
     await gallery.getByTestId('private-gallery-tile').nth(0).click();
     const viewer = page.getByTestId('private-gallery-viewer');
     await expect(viewer).toBeVisible();
@@ -521,6 +534,8 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await expect(await studio.getByTestId('beloved-video-preview').evaluate((el) => el.tagName)).toBe('VIDEO');
     await check(page, info, run, 'beloved video clip preview', studio);
     const beforeVideoPosted = server.posted.length;
+    await studio.getByTestId('beloved-video-dest-gallery').check();
+    await studio.getByTestId('beloved-video-dest-chat').check();
     await studio.getByTestId('beloved-video-save').click();
     await expect(studio).toHaveCount(0);
     await expect.poll(() => server.posted.length).toBeGreaterThan(beforeVideoPosted);
