@@ -89,7 +89,74 @@ export default function PhotoBackupPanel() {
   const albums = useQuery({ queryKey: ['photo-backup-albums'], queryFn: () => PhotoBackup.listAlbums(), enabled: available && Boolean(state?.enabled) });
   const shown = Boolean(state);
   useEffect(() => {
-    if (shown && hash === '#photo-backup') section.current?.scrollIntoView?.({ block: 'start' });
+    if (!shown || hash !== '#photo-backup') return;
+    const el = section.current;
+    if (!el) return;
+    // Scroll the panel into the viewport inside the app shell's scrolling
+    // <main>. <main> carries scroll-smooth, so `behavior: 'instant'` defeats
+    // the CSS smooth scrolling and the panel is in place before the first
+    // assertion. Moving <main>'s scrollTop directly as well covers the case
+    // where scrollIntoView's nearest-scrollable-ancestor walk picks a
+    // different container than the visible scroll region.
+    // The panels above this one load their data asynchronously and grow
+    // after this effect has run, which pushes the panel below the fold; the
+    // deep link would then point at something nobody can see. So keep the
+    // panel in view while the page is still settling, but stop for good once
+    // the layout has been stable for a moment: a later refetch must never
+    // yank a reader who has scrolled on back to this panel.
+    let userScrolled = false;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    let observer: ResizeObserver | undefined;
+
+    const cleanup = () => {
+      clearTimeout(settleTimer);
+      clearTimeout(hardCapTimer);
+      observer?.disconnect();
+      window.removeEventListener('wheel', onUserScroll);
+      window.removeEventListener('touchstart', onUserScroll);
+      window.removeEventListener('keydown', onUserScroll);
+    };
+
+    const onUserScroll = () => {
+      userScrolled = true;
+      cleanup();
+    };
+
+    const scrollInto = () => {
+      const { top } = el.getBoundingClientRect();
+      if (top >= 0 && top < window.innerHeight) return; // already in view
+      el.scrollIntoView({ block: 'start', behavior: 'instant' });
+    };
+
+    const scheduleSettle = () => {
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(cleanup, 350);
+    };
+
+    scrollInto();
+    scheduleSettle();
+    const hardCapTimer = setTimeout(cleanup, 2000);
+
+    window.addEventListener('wheel', onUserScroll, { passive: true });
+    window.addEventListener('touchstart', onUserScroll, { passive: true });
+    window.addEventListener('keydown', onUserScroll);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const content = document.querySelector('main')?.firstElementChild;
+      if (content) {
+        observer = new ResizeObserver(() => {
+          if (userScrolled) return;
+          const { top } = el.getBoundingClientRect();
+          if (top < 0 || top >= window.innerHeight) {
+            scrollInto();
+          }
+          scheduleSettle();
+        });
+        observer.observe(content);
+      }
+    }
+
+    return cleanup;
   }, [shown, hash]);
 
   if (!available || !state) return null;

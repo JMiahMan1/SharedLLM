@@ -125,6 +125,16 @@ def _macs(device: Any) -> set[str]:
     return {m for t, v in (device.connections or []) if t == "mac" and (m := _norm(str(v)))}
 
 
+def _entry_macs(entry: Any) -> set[str]:
+    """MACs kept on the entry itself (e.g. webOS stores options["mac"] for Wake-on-LAN)."""
+    out: set[str] = set()
+    for src in (getattr(entry, "options", None) or {}, getattr(entry, "data", None) or {}):
+        mac = _norm(str(src.get("mac") or ""))
+        if mac:
+            out.add(mac)
+    return out
+
+
 def working(hub: Any, entry: Any) -> bool:
     """Loaded, and at least one of its entities answers."""
     if entry.state != "loaded" or entry.disabled_by:
@@ -164,7 +174,7 @@ def plan(hub: Any, neighbours: dict[str, str], proxied: set[str]) -> tuple[list[
         if len(devices) != 1:
             continue  # a hub or bridge entry with many devices has no one address to follow
         device = devices[0]
-        macs = _macs(device)
+        macs = _macs(device) | _entry_macs(entry)
         if not macs:
             mac = neighbours.get(ip)
             if mac and mac not in proxied and working(hub, entry):
