@@ -613,7 +613,7 @@ const MissionsPane = () => {
             }
             dispatch();
           }}
-          rows={3}
+          rows={4}
           enterKeyHint="enter"
           aria-label="Mission"
           placeholder="Describe the task, e.g. 'Convert the PNGs in my Assets workspace to WebP'"
