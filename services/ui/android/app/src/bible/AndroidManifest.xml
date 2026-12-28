@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Standalone Bible app: the main launcher already opens /bible, so hide the
+         Bible section alias to avoid a duplicate Bible icon in the drawer. -->
+    <application>
+        <activity-alias
+            android:name=".AppIconBible"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+    </application>
+</manifest>
