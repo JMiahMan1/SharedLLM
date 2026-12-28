@@ -75,6 +75,22 @@ describe('GamePlayer', () => {
     expect(screen.getByTestId('family-player')).toBeInTheDocument();
   });
 
+  it('clicking the confirmation backdrop keeps the game running', async () => {
+    const { onClose } = renderPlayer();
+    await markReady();
+
+    window.history.back();
+    const dialog = await screen.findByTestId('family-player-exit-confirm');
+
+    fireEvent.click(dialog);
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('family-player-exit-confirm')).not.toBeInTheDocument(),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('family-player')).toBeInTheDocument();
+  });
+
   it('clicking Exit game calls onClose', async () => {
     const { onClose } = renderPlayer();
     await markReady();
