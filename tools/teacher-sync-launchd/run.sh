@@ -5,8 +5,8 @@
 #
 # The config file (written by install.sh, no secrets in it) names the SharedLLM
 # checkout, the gateway, the key FILE and the python to use. This script syncs
-# every opencode and Cline session touched since the last run, flushes the
-# upload queue, and appends both results to a log it rotates itself.
+# every opencode session touched since the last run, flushes the upload queue,
+# and appends both results to a log it rotates itself.
 set -u
 
 CONFIG="${1:?usage: run.sh <config file>}"

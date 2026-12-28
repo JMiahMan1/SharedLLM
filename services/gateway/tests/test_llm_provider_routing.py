@@ -1,9 +1,9 @@
-"""Provider routing + ClinePass support.
+"""Provider routing.
 
-Covers the cloud-slot generalization: OpenRouter, OpenAI and ClinePass all
-speak /v1/chat/completions and share llm_cloud_url + llm_cloud_api_key, so
-selecting a provider in the UI must resolve to that provider's canonical
-endpoint without a second setting, while a custom typed URL is still honored.
+Covers the cloud-slot generalization: OpenRouter and OpenAI both speak
+/v1/chat/completions and share llm_cloud_url + llm_cloud_api_key, so selecting
+a provider in the UI must resolve to that provider's canonical endpoint without
+a second setting, while a custom typed URL is still honored.
 """
 from __future__ import annotations
 
@@ -26,20 +26,6 @@ def test_openrouter_alias_points_at_generic_provider():
 
 
 @pytest.mark.asyncio
-async def test_get_provider_cline_pass_uses_canonical_url():
-    provider = await get_provider({
-        "active_llm_provider": "cline_pass",
-        "llm_cloud_api_key": "sk_54-test",
-        # Stale OpenRouter default left in the field must not leak through.
-        "llm_cloud_url": "https://openrouter.ai/api/v1/chat/completions",
-    })
-    assert isinstance(provider, OpenAICompatibleProvider)
-    assert provider.provider_name == "cline_pass"
-    assert provider.base_url == CLOUD_PROVIDER_DEFAULT_URLS["cline_pass"]
-    assert provider.api_key == "sk_54-test"
-
-
-@pytest.mark.asyncio
 async def test_get_provider_openrouter_uses_canonical_url():
     provider = await get_provider({"active_llm_provider": "openrouter"})
     assert isinstance(provider, OpenAICompatibleProvider)
@@ -50,11 +36,11 @@ async def test_get_provider_openrouter_uses_canonical_url():
 @pytest.mark.asyncio
 async def test_get_provider_honors_custom_cloud_url():
     provider = await get_provider({
-        "active_llm_provider": "cline_pass",
+        "active_llm_provider": "openrouter",
         "llm_cloud_url": "https://my-gateway.internal/v1/chat/completions",
     })
     assert provider.base_url == "https://my-gateway.internal/v1/chat/completions"
-    assert provider.provider_name == "cline_pass"
+    assert provider.provider_name == "openrouter"
 
 
 @pytest.mark.asyncio
@@ -118,7 +104,7 @@ async def _generate(provider: OpenAICompatibleProvider, captured: dict) -> str:
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("services.gateway.main.shared_http_client", _fake_shared_client)
         return await provider.generate(
-            model="cline-pass/some-model",
+            model="openrouter/some-model",
             messages=[{"role": "user", "content": "hi"}],
         )
 
@@ -133,37 +119,23 @@ async def test_openrouter_sends_referer_header():
     assert captured["headers"]["Authorization"] == "Bearer k"
 
 
-@pytest.mark.asyncio
-async def test_cline_pass_omits_referer_header():
-    captured: dict = {}
-    provider = OpenAICompatibleProvider(
-        api_key="sk_54",
-        base_url=CLOUD_PROVIDER_DEFAULT_URLS["cline_pass"],
-        provider_name="cline_pass",
-    )
-    result = await _generate(provider, captured)
-    assert result == "hello"
-    assert "HTTP-Referer" not in captured["headers"]
-    assert captured["url"] == CLOUD_PROVIDER_DEFAULT_URLS["cline_pass"]
-
-
-def test_config_validator_accepts_cline_pass():
+def test_config_validator_accepts_openrouter():
     result = validate_config({
-        "active_llm_provider": "cline_pass",
+        "active_llm_provider": "openrouter",
         "identity_svc_url": "http://identity:8000",
         "redis_url": "redis://redis:6379",
         "llm_cloud_api_key": "sk_54",
     })
-    # ClinePass is a valid cloud provider: no critical provider failure, and
+    # OpenRouter is a valid cloud provider: no critical provider failure, and
     # llm_local_url is not demanded while a cloud provider is active.
     assert result.is_functional
     assert not any("active_llm_provider" in f for f in result.critical_failures)
     assert not any("llm_local_url" in f for f in result.required_failures)
 
 
-def test_config_validator_requires_cloud_key_for_cline_pass():
+def test_config_validator_requires_cloud_key_for_openrouter():
     result = validate_config({
-        "active_llm_provider": "cline_pass",
+        "active_llm_provider": "openrouter",
         "identity_svc_url": "http://identity:8000",
         "redis_url": "redis://redis:6379",
     })
@@ -180,7 +152,7 @@ def test_config_validator_rejects_unknown_provider():
     assert any("active_llm_provider" in f for f in result.critical_failures)
 
 
-def test_unwrap_envelope_handles_cline_pass_shape():
+def test_unwrap_envelope_handles_nested_completion_shape():
     enveloped = {"data": {"choices": [{"message": {"content": "PONG"}}]}, "success": True}
     assert OpenAICompatibleProvider._unwrap_envelope(enveloped) == {
         "choices": [{"message": {"content": "PONG"}}]
@@ -196,9 +168,9 @@ def test_unwrap_envelope_passes_through_flat_and_other_shapes():
 
 
 @pytest.mark.asyncio
-async def test_generate_unwraps_cline_pass_envelope():
-    # ClinePass nests the non-streaming completion under "data"; generate() must
-    # still return the visible content instead of an empty string.
+async def test_generate_unwraps_nested_envelope():
+    # A nested completion under "data" must still return the visible content
+    # instead of an empty string.
     class _EnvelopedResponse(_FakeResponse):
         async def json(self):
             return {"data": {"choices": [{"message": {"content": "PONG"}}]}, "success": True}
@@ -218,8 +190,8 @@ async def test_generate_unwraps_cline_pass_envelope():
 
     provider = OpenAICompatibleProvider(
         api_key="sk_54",
-        base_url=CLOUD_PROVIDER_DEFAULT_URLS["cline_pass"],
-        provider_name="cline_pass",
+        base_url=CLOUD_PROVIDER_DEFAULT_URLS["openrouter"],
+        provider_name="openrouter",
     )
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("services.gateway.main.shared_http_client", _fake_shared_client)
@@ -276,7 +248,7 @@ async def _stream_generate(chunks) -> tuple[str, list[str]]:
     async def _fake_shared_client():
         yield client
 
-    provider = OpenAICompatibleProvider(api_key="k", provider_name="cline_pass")
+    provider = OpenAICompatibleProvider(api_key="k", provider_name="openrouter")
     seen: list[str] = []
 
     async def cb(t):

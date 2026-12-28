@@ -511,14 +511,13 @@ class OllamaProvider(BaseLLMProvider):
 CLOUD_PROVIDER_DEFAULT_URLS: dict[str, str] = {
     "openrouter": "https://openrouter.ai/api/v1/chat/completions",
     "openai": "https://api.openai.com/v1/chat/completions",
-    "cline_pass": "https://api.cline.bot/api/v1/chat/completions",
 }
 
 
 class OpenAICompatibleProvider(BaseLLMProvider):
     """Generic OpenAI-compatible chat-completions client.
 
-    Backs OpenRouter, OpenAI, ClinePass and any other endpoint that speaks
+    Backs OpenRouter, OpenAI and any other endpoint that speaks
     the /v1/chat/completions contract. Provider-specific headers (e.g. the
     OpenRouter HTTP-Referer attribution) are only added when provider_name
     matches.
@@ -540,12 +539,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
     @staticmethod
     def _unwrap_envelope(data: Any) -> Any:
-        """Unwrap a {"data": {...}} completion envelope.
-
-        ClinePass returns non-streaming completions nested one level deep
-        ({"data": {"choices": [...]}}) instead of the flat OpenAI shape, while
-        its streaming SSE is flat. Unwrap the envelope so both parse alike.
-        """
+        """Unwrap a {"data": {...}} completion envelope if needed."""
         if isinstance(data, dict) and "choices" not in data:
             inner = data.get("data")
             if isinstance(inner, dict) and "choices" in inner:
@@ -624,7 +618,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                 # SSE frames arrive as arbitrary byte chunks, so one read can carry
                 # several "data: ..." lines (or a partial one). Buffer and split on
                 # newlines; treating each read as a single line dropped every event
-                # after the first, which broke ClinePass streaming.
+                # after the first.
                 buffer = ""
                 done = False
                 async for chunk in response.content.iter_any():
@@ -674,12 +668,11 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
 
 # Context window used for a cloud provider when no per-provider override is set.
-# ClinePass serves 128K-context models, so a mission on it gets the full window
+# OpenRouter serves 128K-context models, so a mission on it gets the full window
 # instead of the local model's conservative VRAM cap.
 CLOUD_PROVIDER_DEFAULT_CTX: dict[str, int] = {
     "openrouter": 131072,
     "openai": 128000,
-    "cline_pass": 131072,
 }
 DEFAULT_CLOUD_CTX = 131072
 
@@ -697,9 +690,9 @@ def _cloud_base_url(settings: dict[str, Any], provider_name: str) -> str:
     """Endpoint for a cloud provider.
 
     A custom ``llm_cloud_url`` belongs to the *active* provider only. A mission
-    running on some other provider must not inherit it (that would send a
-    ClinePass key to an OpenRouter URL, or vice versa), so it uses its canonical
-    endpoint instead.
+    running on some other provider must not inherit it (that would send one
+    provider's key to another provider's URL, or vice versa), so it uses its
+    canonical endpoint instead.
     """
     configured_url = str(settings.get("llm_cloud_url", "") or "").strip()
     active_provider = settings.get("active_llm_provider", "ollama")
