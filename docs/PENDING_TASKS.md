@@ -147,12 +147,13 @@ before). .docx/.odt files are fetched as raw bytes from workspace runtime
 archives return HTTP 422 instead of feeding binary data to the model. "Correct
 while I type" is off by default per person, fixes plain spelling mistakes only
 (close match, not names/numbers/dates/links/quoted/Bible quotes/code), each with
-undo.
+undo. Gateway pytest for the writing-voice routes (docx/odt extraction via
+`/files/raw`, the character cap, and HTTP 422 on corrupt archives) was run and
+passed.
 
 Still open: end-to-end owner browser proof (prose correction vs terminal/.py/.json
 letter-for-letter; 3-sentence undo round) on hermetic-mobile/small-phone/desktop;
-visual audit/fix pass for touched screenshots; gateway pytest execution in an
-environment with gateway deps; full UI/gateway service test suites.
+visual audit/fix pass for touched screenshots; full UI/gateway service test suites.
 
 Rule (owner): writing help exists only where a person writes prose (mail, notes,
 Markdown, Word/OpenDocument). Never in terminal, code/config editor, git
