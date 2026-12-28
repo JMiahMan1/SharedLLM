@@ -53,10 +53,14 @@ for (const zoom of [1, 1.3]) {
     await openMail(page);
     await page.getByRole('button', { name: 'My way of writing' }).click();
     const dialog = page.getByRole('dialog', { name: 'My way of writing' });
-    await expect(dialog.getByRole('switch', { name: 'Use my way of writing' })).toHaveAttribute('aria-checked', 'false');
+    const useSwitch = dialog.getByRole('switch', { name: 'Use my way of writing' });
+    await expect(useSwitch).toHaveAttribute('aria-checked', 'false');
 
     await dialog.getByRole('button', { name: 'Learn from my sent mail' }).click();
     await expect(dialog.getByLabel(/Your description/)).toHaveValue('You usually keep messages short and friendly.');
+    await expect(dialog.getByText('Draft ready. Read it, change it if you like, then press Save.')).toBeVisible();
+    // Learning fills a draft only - it must not switch on or save by itself.
+    await expect(useSwitch).toHaveAttribute('aria-checked', 'false');
     expect(saved, 'a draft is not saved by itself').toEqual([]);
 
     if (zoom !== 1) await enlargeText(page, zoom);
@@ -65,7 +69,9 @@ for (const zoom of [1, 1.3]) {
     if (page.viewportSize()!.width < 1024) await expectTapTargets(dialog); // A mouse needs no finger-sized buttons.
     await snap(page, info, `writing-voice-${zoom * 100}`);
 
-    await expect(dialog.getByRole('switch', { name: 'Use my way of writing' })).toHaveAttribute('aria-checked', 'true');
+    // The person turns it on and saves explicitly.
+    await useSwitch.click();
+    await expect(useSwitch).toHaveAttribute('aria-checked', 'true');
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog.getByText('Saved.')).toBeVisible();
     expect(saved).toEqual([{ enabled: true, description: 'You usually keep messages short and friendly.' }]);

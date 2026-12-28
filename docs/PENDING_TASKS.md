@@ -141,10 +141,33 @@ The writer's own voice has its first piece: "My way of writing" in the mail
 composer, in the person's own words or learned from their sent mail; "Improve my
 text" keeps to it in mail and in documents.
 
-Still open: learning from documents too, the same button in the document
-editors, and "correct while I type".
+Status (after repairs, 2026-12-27): "My way of writing" is in the same shared
+button in the mail composer and the Word/OpenDocument, Markdown and rich note
+editors. "Learn from my documents" drafts from workspace documents the person
+chooses (path list, supported .md/.txt/.docx/.odt/.html), on the local model,
+with workspace-access/path checks and draft-only save (read/correct/delete as
+before). .docx/.odt files are fetched as raw bytes from workspace runtime
+`/files/raw` and their text is extracted with stdlib `zipfile` + `ElementTree`
+(`word/document.xml` / `content.xml`, size-limited against zip bombs); corrupt
+archives return HTTP 422 instead of feeding binary data to the model. "Correct
+while I type" is off by default per person, fixes plain spelling mistakes only
+(close match, not names/numbers/dates/links/quoted/Bible quotes/code), each with
+undo. Gateway pytest for the writing-voice routes (docx/odt extraction via
+`/files/raw`, the character cap, and HTTP 422 on corrupt archives) was run and
+passed.
 
-What "done" means:
+Still open: end-to-end owner browser proof (prose correction vs terminal/.py/.json
+letter-for-letter; 3-sentence undo round) on hermetic-mobile/small-phone/desktop;
+visual audit/fix pass for touched screenshots; full UI/gateway service test suites.
+
+Rule (owner): writing help exists only where a person writes prose (mail, notes,
+Markdown, Word/OpenDocument). Never in terminal, code/config editor, git
+message, search field, address/name/user name/password/number/code field, chat
+with commands, or code files (`.py`, `.json`, `.yaml`, `.sh`, `.env`). Terminal
+and code editors carry `data-no-writing-help` and `autocorrect="off"
+autocapitalize="off" spellcheck="false"` on the key-receiving element.
+
+What "done" means (target):
 
 1. **While typing.** Spelling and grammar mistakes are underlined after a short
    pause, without slowing the typing. A tap shows the correction and a short

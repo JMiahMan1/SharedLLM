@@ -13,7 +13,9 @@ import {
   Strikethrough,
   Type,
   X,
+  Zap,
 } from 'lucide-react';
+import WritingVoice from '../writing/WritingVoice';
 import {
   NOTE_HIGHLIGHT_COLORS,
   NOTE_TEXT_COLORS,
@@ -21,6 +23,7 @@ import {
   htmlToMarkdown,
   markdownToHtml,
 } from '../../lib/noteRichText';
+import { useAutoCorrect } from '../../lib/writingHelp/useAutoCorrect';
 
 type Menu = 'color' | 'highlight' | 'size' | null;
 
@@ -97,8 +100,9 @@ const RichNoteEditor = forwardRef<
     label?: string;
     /** Draws an attachment line (`![](.attachments....)`) as its picture, player or file. */
     renderAttachment?: (link: string) => ReactNode;
+    readOnly?: boolean;
   }
->(function RichNoteEditor({ initialMarkdown, onChange, label = 'Note content', renderAttachment }, handle) {
+>(function RichNoteEditor({ initialMarkdown, onChange, label = 'Note content', renderAttachment, readOnly = false }, handle) {
   const ref = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<Menu>(null);
   // Attachment blocks are not editable text: React draws each one into its
@@ -175,6 +179,8 @@ const RichNoteEditor = forwardRef<
     if (ref.current) onChange(htmlToMarkdown(ref.current));
     measure();
   };
+
+  const autoCorrect = useAutoCorrect(ref, !readOnly, emit);
 
   /** Move checklist row `from` to position `to` among the checklist rows. */
   const moveTask = (from: number, to: number) => {
@@ -417,6 +423,15 @@ const RichNoteEditor = forwardRef<
         {tool('Text colour', <Palette size={16} />, () => setMenu(menu === 'color' ? null : 'color'), menu === 'color')}
         {tool('Highlight', <Highlighter size={16} />, () => setMenu(menu === 'highlight' ? null : 'highlight'), menu === 'highlight')}
         {tool('Text size', <Type size={16} />, () => setMenu(menu === 'size' ? null : 'size'), menu === 'size')}
+        <WritingVoice />
+        {autoCorrect.available && (
+          <button
+            type="button" role="switch" aria-checked={autoCorrect.on} aria-label="Correct while I type" onClick={autoCorrect.toggle}
+            className={`flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium hover:bg-white/10 ${autoCorrect.on ? 'text-emerald-300' : 'text-slate-400'}`}
+          >
+            <Zap size={14} className="shrink-0" aria-hidden /> Correct while I type
+          </button>
+        )}
       </div>
       {menu && (
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label={menu === 'color' ? 'Text colours' : menu === 'highlight' ? 'Highlight colours' : 'Text sizes'}>
