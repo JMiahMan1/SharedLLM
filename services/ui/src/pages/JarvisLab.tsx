@@ -635,7 +635,7 @@ const MissionsPane = () => {
           launchBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
           launchBoxRef.current?.focus({ preventScroll: true });
         }}
-        className="lg:hidden fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] min-h-14 z-40 glass-button flex items-center gap-2 px-5 text-indigo-300"
+        className="md:hidden fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] min-h-14 z-40 glass-button flex items-center gap-2 px-5 text-indigo-300"
       >
         <Plus size={18} /> New mission
       </button>
