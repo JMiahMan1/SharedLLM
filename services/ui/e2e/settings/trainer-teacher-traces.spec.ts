@@ -21,7 +21,7 @@ const TRACES = [
     scrub_masked: 4, scrub_dropped_steps: 0, drop_reason: null, lesson_id: null, case_id: 'teacher-aaaaaaaaaaaa',
   },
   {
-    id: 'tt-bbbbbbbbbbbb', source: 'cline', model: 'cline/teacher-flash', model_location: 'cloud',
+    id: 'tt-bbbbbbbbbbbb', source: 'opencode', model: 'openrouter/teacher-ultra', model_location: 'cloud',
     started_at: '2026-11-19T10:00:00Z', imported_at: '2026-11-21T08:00:00Z',
     goal: 'Make the page size configurable with a very long description that has to wrap on a small phone screen without pushing anything sideways',
     outcome: 'failure', outcome_evidence: ['the next message corrected this task'], step_count: 3, tools: ['editor'],
@@ -39,7 +39,7 @@ const TRACES = [
 const SUMMARY = {
   traces: {
     total: 3, by_status: { masked: 1, clean: 1, dropped: 1 }, by_outcome: { success: 1, failure: 1, unverified: 1 },
-    by_source: { opencode: 2, cline: 1 }, by_location: { cloud: 3 }, by_model: {}, masked_values: 4, dropped_steps: 6,
+    by_source: { opencode: 3 }, by_location: { cloud: 3 }, by_model: {}, masked_values: 4, dropped_steps: 6,
   },
   lessons: { written: 0, last_written_at: null, eligible: 1 },
   eval_cases: 1,

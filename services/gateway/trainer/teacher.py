@@ -1,7 +1,7 @@
 """Teacher traces in the trainer: store, worked-example lessons, eval cases, fine-tune rows.
 
 Strong cloud models (the *teachers*) do agentic work on this repository in
-opencode and Cline. ``scripts/collect_teacher_traces.py`` turns those sessions
+opencode. ``scripts/collect_teacher_traces.py`` turns those sessions
 into scrubbed traces on the machine that holds them (see
 :mod:`teacher_traces` and :mod:`teacher_scrub`) and posts them here. This module
 uses them three ways, all through the trainer that already exists:

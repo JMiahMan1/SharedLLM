@@ -61,7 +61,7 @@ const LLMSettings: React.FC = () => {
   const rawProvider = getSetting('active_llm_provider') || 'ollama';
   const activeProvider = rawProvider === 'llama_server' ? 'ollama' : rawProvider;
   // Providers that use the shared cloud slot (llm_cloud_url + llm_cloud_api_key).
-  const CLOUD_PROVIDERS = ['openrouter', 'cline_pass'];
+  const CLOUD_PROVIDERS = ['openrouter'];
   const isCloudProvider = CLOUD_PROVIDERS.includes(activeProvider);
 
   if (isLoading) {
@@ -107,8 +107,7 @@ const LLMSettings: React.FC = () => {
             <div className="space-y-3">
               {[
                 { id: 'ollama', label: 'Local (Ollama / llama.cpp)', icon: Cpu, desc: 'Privacy-first, low latency local inference. Works with Ollama, llama.cpp server, or any /api/chat compatible endpoint.' },
-                { id: 'openrouter', label: 'Cloud (OpenRouter)', icon: Cloud, desc: 'High-power inference via cloud providers.' },
-                { id: 'cline_pass', label: 'Cloud (ClinePass)', icon: Cloud, desc: 'Inference through ClinePass. Uses the Cloud API URL and Key below (defaults to the ClinePass endpoint).' }
+                { id: 'openrouter', label: 'Cloud (OpenRouter)', icon: Cloud, desc: 'High-power inference via cloud providers.' }
               ].map(provider => (
                 <button
                   key={provider.id}

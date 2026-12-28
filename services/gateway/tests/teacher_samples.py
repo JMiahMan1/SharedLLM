@@ -1,4 +1,4 @@
-"""Synthetic opencode and Cline sessions in the shapes those tools store.
+"""Synthetic opencode sessions in the shape opencode stores.
 
 Only the structure is real (learned from the schemas); every value is made up.
 """
@@ -78,37 +78,3 @@ def make_opencode_db(path: pathlib.Path, *, session_id: str = "ses_synthetic01",
     conn.commit()
     conn.close()
     return path
-
-
-def cline_session(folder: pathlib.Path, session_id: str = "1790000000000_abcde") -> pathlib.Path:
-    target = folder / session_id
-    target.mkdir(parents=True, exist_ok=True)
-    meta = {
-        "session_id": session_id, "provider": "cline", "model": "deepseek/teacher-flash",
-        "cwd": ROOT_DIR, "workspace_root": ROOT_DIR, "started_at": "2026-11-20T10:00:00.000Z",
-    }
-    messages = {"messages": [
-        {"id": "1", "role": "user", "ts": 1_790_000_000_000, "content": [{"type": "text", "text": "Add a health check test for the pager"}]},
-        {"id": "2", "role": "assistant", "content": [
-            {"type": "thinking", "thinking": "Find the tests."},
-            {"type": "tool_use", "id": "t1", "name": "search_codebase", "input": {"queries": ["test_pager"]}},
-        ]},
-        {"id": "3", "role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": "t1", "name": "search_codebase",
-             "content": [{"query": "test_pager", "result": "services/gateway/tests/test_pager.py", "success": True}]},
-        ]},
-        {"id": "4", "role": "assistant", "content": [
-            {"type": "tool_use", "id": "t2", "name": "editor", "input": {
-                "path": f"{ROOT_DIR}/services/gateway/tests/test_pager_health.py", "new_text": "def test_health():\n    assert True\n"}},
-            {"type": "tool_use", "id": "t3", "name": "run_commands", "input": {"commands": ["pytest services/gateway/tests -q"]}},
-        ]},
-        {"id": "5", "role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": "t2", "name": "editor", "content": "created"},
-            {"type": "tool_result", "tool_use_id": "t3", "name": "run_commands",
-             "content": [{"query": "pytest", "result": "4 passed in 0.3s", "success": True}]},
-        ]},
-        {"id": "6", "role": "assistant", "content": [{"type": "text", "text": "Added test_pager_health.py; 4 passed."}]},
-    ]}
-    (target / f"{session_id}.json").write_text(json.dumps(meta), encoding="utf-8")
-    (target / f"{session_id}.messages.json").write_text(json.dumps(messages), encoding="utf-8")
-    return target

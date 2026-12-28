@@ -1,6 +1,6 @@
 """The secret scrubber for teacher traces. Standard library only.
 
-Teacher traces are transcripts of strong cloud models (opencode, Cline) working
+Teacher traces are transcripts of strong cloud models (opencode) working
 on this repository. They are full of things that must never be stored, retrieved
 by a mission, or trained into a model: API keys a command printed, a decrypted
 column, the contents of ``.env``, an email address, the household's names.

@@ -72,15 +72,15 @@ def _create(client, provider=None, user="admin"):
     )
 
 
-def test_admin_can_create_a_mission_on_cline_pass(client):
-    resp = _create(client, "cline_pass")
+def test_admin_can_create_a_mission_on_openrouter(client):
+    resp = _create(client, "openrouter")
     assert resp.status_code == 200, resp.text
-    assert client.enqueued[-1]["provider"] == "cline_pass"
-    assert resp.json()["mission"]["provider"] == "cline_pass"
+    assert client.enqueued[-1]["provider"] == "openrouter"
+    assert resp.json()["mission"]["provider"] == "openrouter"
 
 
 def test_non_admin_cannot_create_a_mission_on_a_cloud_provider(client):
-    resp = _create(client, "cline_pass", user="alex")
+    resp = _create(client, "openrouter", user="alex")
     assert resp.status_code == 403
     assert "admin" in resp.json()["detail"].lower()
     assert client.enqueued == []
@@ -110,15 +110,15 @@ async def test_mission_provider_is_local_to_the_mission():
     settings = {
         "active_llm_provider": "ollama",
         "llm_local_url": "http://localhost:11434",
-        "llm_cloud_api_key_cline_pass": "per-provider-key",
+        "llm_cloud_api_key_openrouter": "per-provider-key",
     }
     # Other callers keep the household provider ...
     assert isinstance(await get_provider(settings), OllamaProvider)
     # ... while this mission runs on its own cloud provider.
-    mission_provider = await get_mission_provider(settings, "cline_pass")
+    mission_provider = await get_mission_provider(settings, "openrouter")
     assert isinstance(mission_provider, OpenAICompatibleProvider)
-    assert mission_provider.provider_name == "cline_pass"
-    assert mission_provider.base_url == CLOUD_PROVIDER_DEFAULT_URLS["cline_pass"]
+    assert mission_provider.provider_name == "openrouter"
+    assert mission_provider.base_url == CLOUD_PROVIDER_DEFAULT_URLS["openrouter"]
     assert mission_provider.api_key == "per-provider-key"
     assert settings["active_llm_provider"] == "ollama"
 
@@ -127,11 +127,11 @@ async def test_mission_provider_is_local_to_the_mission():
 async def test_per_provider_key_wins_over_the_shared_key():
     provider = await get_mission_provider(
         {
-            "active_llm_provider": "cline_pass",
+            "active_llm_provider": "openrouter",
             "llm_cloud_api_key": "shared-key",
-            "llm_cloud_api_key_cline_pass": "per-provider-key",
+            "llm_cloud_api_key_openrouter": "per-provider-key",
         },
-        "cline_pass",
+        "openrouter",
     )
     assert provider.api_key == "per-provider-key"
 
@@ -140,8 +140,8 @@ async def test_per_provider_key_wins_over_the_shared_key():
 async def test_shared_key_is_only_used_when_the_provider_is_active():
     # Active provider matches: the shared key is a legitimate fallback.
     provider = await get_mission_provider(
-        {"active_llm_provider": "cline_pass", "llm_cloud_api_key": "shared-key"},
-        "cline_pass",
+        {"active_llm_provider": "openrouter", "llm_cloud_api_key": "shared-key"},
+        "openrouter",
     )
     assert provider.api_key == "shared-key"
 
@@ -149,9 +149,9 @@ async def test_shared_key_is_only_used_when_the_provider_is_active():
     with pytest.raises(RuntimeError) as exc:
         await get_mission_provider(
             {"active_llm_provider": "openai", "llm_cloud_api_key": "shared-key"},
-            "cline_pass",
+            "openrouter",
         )
-    assert "llm_cloud_api_key_cline_pass" in str(exc.value)
+    assert "llm_cloud_api_key_openrouter" in str(exc.value)
     assert "shared-key" not in str(exc.value)
 
 
@@ -160,10 +160,10 @@ async def test_a_missing_key_fails_clearly_without_the_key():
     with pytest.raises(RuntimeError) as exc:
         await get_mission_provider(
             {"active_llm_provider": "ollama", "llm_cloud_api_key": "unrelated-secret"},
-            "cline_pass",
+            "openrouter",
         )
     message = str(exc.value)
-    assert "No API key configured for mission provider 'cline_pass'" in message
+    assert "No API key configured for mission provider 'openrouter'" in message
     assert "unrelated-secret" not in message
 
 
@@ -173,11 +173,11 @@ async def test_a_mission_does_not_inherit_another_providers_custom_url():
         {
             "active_llm_provider": "openrouter",
             "llm_cloud_url": "https://custom-openrouter.example/v1/chat/completions",
-            "llm_cloud_api_key_cline_pass": "per-provider-key",
+            "llm_cloud_api_key_openai": "per-provider-key",
         },
-        "cline_pass",
+        "openai",
     )
-    assert provider.base_url == CLOUD_PROVIDER_DEFAULT_URLS["cline_pass"]
+    assert provider.base_url == CLOUD_PROVIDER_DEFAULT_URLS["openai"]
 
 
 @pytest.mark.asyncio
@@ -190,7 +190,7 @@ async def test_cloud_missions_skip_local_vram_probing(monkeypatch):
     params = await agent_loop.get_vram_safe_params(
         "deepseek-chat",
         {"llm_local_url": "http://localhost:11434", "llm_local_max_ctx": "16384"},
-        "cline_pass",
+        "openrouter",
     )
     assert params["num_ctx"] == 131072
     assert params["num_predict"] == 3072
@@ -206,8 +206,8 @@ async def test_cloud_context_can_be_overridden_per_provider(monkeypatch):
 
     params = await agent_loop.get_vram_safe_params(
         "deepseek-chat",
-        {"llm_cloud_max_ctx_cline_pass": "65536"},
-        "cline_pass",
+        {"llm_cloud_max_ctx_openrouter": "65536"},
+        "openrouter",
     )
     assert params["num_ctx"] == 65536
 
@@ -242,13 +242,13 @@ async def test_cloud_generation_never_touches_local_slots(monkeypatch):
     monkeypatch.setattr("services.gateway.main.shared_http_client", _fake_shared_client)
 
     provider = await get_mission_provider(
-        {"active_llm_provider": "ollama", "llm_cloud_api_key_cline_pass": "key"},
-        "cline_pass",
+        {"active_llm_provider": "ollama", "llm_cloud_api_key_openrouter": "key"},
+        "openrouter",
     )
     result = await provider.generate("deepseek-chat", [{"role": "user", "content": "hi"}])
 
     assert result == "hello"
-    assert calls == [("post", CLOUD_PROVIDER_DEFAULT_URLS["cline_pass"])]
+    assert calls == [("post", CLOUD_PROVIDER_DEFAULT_URLS["openrouter"])]
     assert not any("/api/ps" in url for _, url in calls)
 
 
@@ -259,7 +259,7 @@ async def test_the_mission_row_is_the_source_of_the_provider(monkeypatch):
     class _Client:
         async def get(self, url, headers=None, timeout=None):
             requested.append(url)
-            return _FakeJsonResponse({"id": 5, "provider": "cline_pass"})
+            return _FakeJsonResponse({"id": 5, "provider": "openrouter"})
 
     @asynccontextmanager
     async def _fake_shared_client():
@@ -267,7 +267,7 @@ async def test_the_mission_row_is_the_source_of_the_provider(monkeypatch):
 
     monkeypatch.setattr("services.gateway.agent_loop.shared_http_client", _fake_shared_client)
 
-    assert await agent_loop._mission_provider_name(5) == "cline_pass"
+    assert await agent_loop._mission_provider_name(5) == "openrouter"
     assert requested and requested[0].endswith("/api/raven/missions/5")
     assert await agent_loop._mission_provider_name(None) is None
 
