@@ -386,6 +386,57 @@ async def test_echo_offline_grace_brief_blip_vs_sustained_disconnect() -> None:
     assert hub.store.get_kv(hassmic_health.NOTICE_KV_KEY) == {}
 
 
+@pytest.mark.asyncio
+async def test_echo_degraded_grace_brief_blip_vs_sustained_degraded() -> None:
+    """A single transient degraded poll (one missed UDP 28930 arbitration beacon) does NOT notify;
+    a sustained degraded condition past DEGRADED_NOTIFY_GRACE_S does (once), with a specific title.
+    """
+    hub, device, driver = _echo_hub()
+    hub.store = FakeStore()
+    sent: list[dict[str, object]] = []
+
+    async def notifier(payload: dict[str, object]) -> None:
+        sent.append(payload)
+
+    now = 1_800_000_000.0
+    driver.hassmic.in_network = False
+    driver.hassmic.reason = "no arbitration beacon from rv-echo on UDP 28930"
+
+    # --- Brief blip: one missed arbitration beacon, then recovery before the grace period ---
+    bad = _echo_snapshot(hub, device)
+    assert bad["severity"] == "degraded"
+    assert await hassmic_health.maybe_notify(hub, bad, notifier=notifier, now=now) is False
+    assert await hassmic_health.maybe_notify(hub, bad, notifier=notifier, now=now + 2) is False
+    driver.hassmic.in_network = True
+    driver.hassmic.reason = None
+    ok = _echo_snapshot(hub, device)
+    assert ok["severity"] != "degraded"
+    assert await hassmic_health.maybe_notify(hub, ok, notifier=notifier, now=now + 3) is False
+    assert sent == []  # no notification for a blip
+    assert hub.store.get_kv(hassmic_health.NOTICE_KV_KEY) == {}
+
+    # --- Sustained degraded (the missed arbitration beacon persists) ---
+    driver.hassmic.in_network = False
+    driver.hassmic.reason = "no arbitration beacon from rv-echo on UDP 28930"
+    bad2 = _echo_snapshot(hub, device)
+    assert bad2["severity"] == "degraded"
+    assert await hassmic_health.maybe_notify(hub, bad2, notifier=notifier, now=now + 100) is False
+    # Still degraded but not past the grace period.
+    assert await hassmic_health.maybe_notify(
+        hub, bad2, notifier=notifier, now=now + 100 + hassmic_health.DEGRADED_NOTIFY_GRACE_S - 1) is False
+    # Past the grace period: notify once, with a title that names the specific problem.
+    assert await hassmic_health.maybe_notify(
+        hub, bad2, notifier=notifier, now=now + 100 + hassmic_health.DEGRADED_NOTIFY_GRACE_S) is True
+    assert len(sent) == 1
+    assert "arbitration beacon missing" in sent[0]["title"]
+    assert "needs attention" not in sent[0]["title"].lower()
+    assert "28930" in sent[0]["body"]
+    # Continued degraded does not spam.
+    assert await hassmic_health.maybe_notify(
+        hub, bad2, notifier=notifier, now=now + 100 + hassmic_health.DEGRADED_NOTIFY_GRACE_S + 30) is False
+    assert len(sent) == 1
+
+
 # ---------------------------------------------------------------------------
 # TV / Echo playback target: disconnected offline state is surfaced, not used
 # ---------------------------------------------------------------------------

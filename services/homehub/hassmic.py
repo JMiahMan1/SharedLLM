@@ -41,7 +41,7 @@ import re
 import secrets
 import socket
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -418,7 +418,16 @@ class BeaconScanner:
         finally:
             transport.close()
 
-    async def scan(self, own_pub: bytes, *, fresh: bool = False, timeout: float = SCAN_S) -> list[Beacon]:
+    async def scan(self, own_pub: bytes, *, fresh: bool = False, timeout: float = SCAN_S,
+                   extra_targets: Sequence[tuple[str, int]] = ()) -> list[Beacon]:
+        """One probe round: the broadcast target, then a second probe past the Echoes' 1 s reply rate limit.
+
+        Broadcasts get no 802.11 MAC ACK or AP retry (unicast does), and an Echo answers a probe at most once a
+        second, so one dropped broadcast or a rate-limit race used to lose beacons. A second probe sent more
+        than a second after the first catches an Echo that dropped or rate-limited the first one; short
+        (test) timeouts send the two probes proportionally. ``extra_targets`` are probed too (typically one
+        Echo's ``(host, ARB_PORT)`` via unicast, which gets the full unicast reliability).
+        """
         async with self._lock:
             now = time.monotonic()
             if not fresh and self._last is not None and now - self._last[0] < SCAN_CACHE_S:
@@ -431,9 +440,29 @@ class BeaconScanner:
                                    "run on the host network, on the Echos' subnet.") from exc
             loop = asyncio.get_running_loop()
             transport, _ = await loop.create_datagram_endpoint(lambda: _BeaconProtocol(heard, own_pub), sock=sock)
+            probe = probe_beacon(own_pub)
             try:
-                transport.sendto(probe_beacon(own_pub), self.target)
-                await asyncio.sleep(timeout)
+                targets: list[tuple[str, int]] = [self.target, *extra_targets]
+                # Two probes past the Echoes' 1 s reply rate limit when the wait allows it: the second probe
+                # must land more than a second after the first, so for short waits the first wait is stretched
+                # to 1.05 s; short test timeouts send the two probes proportionally instead.
+                if timeout >= 1.2:
+                    wait = min(1.1, timeout / 2)
+                    if wait <= 1.0:
+                        wait = min(1.05, timeout - 0.05)
+                    transport.sendto(probe, self.target)
+                    await asyncio.sleep(wait)
+                    for target in targets[1:]:
+                        transport.sendto(probe, target)
+                    transport.sendto(probe, self.target)
+                    await asyncio.sleep(timeout - wait)
+                else:
+                    transport.sendto(probe, self.target)
+                    await asyncio.sleep(timeout / 2)
+                    for target in targets[1:]:
+                        transport.sendto(probe, target)
+                    transport.sendto(probe, self.target)
+                    await asyncio.sleep(timeout / 2)
             finally:
                 transport.close()
             found = list(heard.values())
@@ -1329,6 +1358,18 @@ class HassmicManager:
         node = str(getattr(self.device_info, "name", "") or self.driver.device_name)
         scanner = self.scanner or scanner_for(self.hub)
         beacons = [b for b in await scanner.scan(auth.hub_pk, fresh=fresh) if b.node == node]
+        if not beacons and getattr(self.driver, "host", None):
+            # One dropped Wi-Fi broadcast or the Echoes' 1 s reply rate limit must not fail the bring-up when a
+            # unicast ping would pass: probe the Echo's own address directly (unicast gets the 802.11 ACK and
+            # AP retry a broadcast does not). Test doubles whose scan() takes only (own_pub, fresh=...) keep
+            # working: they are only asked for a fresh scan with extra_targets when they accept it.
+            host = str(self.driver.host)
+            try:
+                retry = await scanner.scan(auth.hub_pk, fresh=True,
+                                           extra_targets=[(host, ARB_PORT)])
+            except TypeError:
+                retry = await scanner.scan(auth.hub_pk, fresh=True)
+            beacons = [b for b in retry if b.node == node]
         if not beacons:
             raise HassmicError(f"no arbitration beacon from {node} on UDP {ARB_PORT}. HomeHub must run on the host "
                                "network on the Echo's subnet, and the Echo must be running arbitration.")
