@@ -170,10 +170,10 @@ function ItemRow({ item, canEdit, onOpen, onTraces, onRun, onEnabled, running }:
       <div className="flex items-start gap-3">
         <button type="button" className="min-h-11 min-w-0 flex-1 text-left" onClick={onOpen} aria-label={`Open ${name}`}>
           <span className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-semibold text-white">{name}</span>
-            <span className="rounded-full border border-white/10 px-2 py-0.5 text-[10px] uppercase text-slate-400">{KIND_LABELS[item.kind]}</span>
+            <span className="[overflow-wrap:anywhere] text-sm font-semibold text-white">{name}</span>
+            <span className="rounded-full border border-white/10 px-2 py-0.5 text-xs uppercase text-slate-400">{KIND_LABELS[item.kind]}</span>
             {item.running > 0 && (
-              <span className="inline-flex items-center gap-1 text-[11px] text-sky-300" role="status">
+              <span className="inline-flex items-center gap-1 text-xs text-sky-300" role="status">
                 <Loader2 size={11} className="animate-spin" aria-hidden />Running{item.running > 1 ? ` (${item.running})` : ''}
               </span>
             )}
@@ -183,19 +183,19 @@ function ItemRow({ item, canEdit, onOpen, onTraces, onRun, onEnabled, running }:
             {item.description ? ` | ${item.description}` : ''}
           </span>
           {item.unsupported_reason && (
-            <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-200">
+            <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-200">
               <AlertTriangle size={11} aria-hidden />{item.unsupported_reason}
             </span>
           )}
           {item.waiting_reason && (
-            <span className="mt-1 block text-[11px] text-slate-400" data-testid="automation-waiting">
+            <span className="mt-1 block text-xs text-slate-400" data-testid="automation-waiting">
               <span className="mr-2 inline-flex items-center gap-1 rounded-full border border-sky-400/30 bg-sky-400/10 px-2 py-0.5 text-sky-200">
                 <Hourglass size={11} aria-hidden />Device away
               </span>
               <span className="[overflow-wrap:anywhere]">{item.waiting_reason}</span>
             </span>
           )}
-          {item.last_error && <span className="mt-1 block text-[11px] text-red-300">{item.last_error}</span>}
+          {item.last_error && <span className="mt-1 block text-xs text-red-300">{item.last_error}</span>}
         </button>
         {item.kind === 'automation' && (
           <div className="flex min-h-11 items-center">
@@ -225,12 +225,12 @@ function NewItemButton({ onPick, onBlueprint }: { onPick: (kind: ItemKind) => vo
       {open && (
         <div className="absolute right-0 z-20 mt-1 w-44 rounded-xl border border-white/10 bg-slate-900 p-1 shadow-xl">
           {ITEM_KINDS.map((k) => (
-            <button key={k} type="button" className="min-h-11 w-full rounded-lg px-3 text-left text-sm text-slate-200 hover:bg-white/5"
+            <button key={k} type="button" className="min-h-11 w-full rounded-lg px-3 text-left text-base text-slate-200 hover:bg-white/5"
               onClick={() => { setOpen(false); onPick(k); }}>
               {KIND_LABELS[k]}
             </button>
           ))}
-          <button type="button" className="min-h-11 w-full rounded-lg px-3 text-left text-sm text-slate-200 hover:bg-white/5"
+          <button type="button" className="min-h-11 w-full rounded-lg px-3 text-left text-base text-slate-200 hover:bg-white/5"
             onClick={() => { setOpen(false); onBlueprint(); }}>
             From a blueprint
           </button>
@@ -305,13 +305,13 @@ function BlueprintPicker({ onClose, onPick }: { onClose: () => void; onPick: (bp
               <button type="button" className="min-h-11 w-full rounded-xl border border-white/10 p-3 text-left hover:bg-white/5"
                 onClick={() => onPick(bp)}>
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className="break-words text-sm font-semibold text-white">{bp.name}</span>
-                  <span className="rounded-full border border-white/10 px-2 py-0.5 text-[10px] uppercase text-slate-400">
+                  <span className="[overflow-wrap:anywhere] text-sm font-semibold text-white">{bp.name}</span>
+                  <span className="rounded-full border border-white/10 px-2 py-0.5 text-xs uppercase text-slate-400">
                     {KIND_LABELS[bp.domain as ItemKind] ?? bp.domain}
                   </span>
                 </span>
-                {bp.description && <span className="mt-1 line-clamp-2 block break-words text-xs text-slate-400">{bp.description}</span>}
-                <span className="mt-1 block break-all text-[11px] text-slate-500">{bp.path}</span>
+                {bp.description && <span className="mt-1 [overflow-wrap:anywhere] block break-words text-xs text-slate-400">{bp.description}</span>}
+                <span className="mt-1 block break-all text-xs text-slate-500">{bp.path}</span>
               </button>
             </li>
           ))}

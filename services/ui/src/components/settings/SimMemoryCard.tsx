@@ -130,7 +130,7 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
           <button
             type="button"
             onClick={() => simQuery.refetch()}
-            className="mt-2 flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-500/30 px-3 text-xs font-black uppercase tracking-widest"
+            className="mt-2 flex min-h-11 items-center gap-1.5 rounded-lg border border-amber-500/30 px-3 text-xs font-black uppercase tracking-widest"
           >
             <RefreshCcw size={12} /> Try again
           </button>
@@ -154,7 +154,7 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
                 aria-label="SIM scope"
                 value={scope}
                 onChange={(event) => setScope(event.target.value as SimScopeFilter)}
-                className="mt-1 block min-h-9 rounded-lg border border-white/10 bg-black/30 px-2 text-base font-normal normal-case tracking-normal text-white"
+                className="mt-1 block min-h-11 rounded-lg border border-white/10 bg-black/30 px-2 text-base font-normal normal-case tracking-normal text-white"
               >
                 {SCOPE_FILTERS.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -169,7 +169,7 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
                 aria-label="SIM harness"
                 value={harness}
                 onChange={(event) => setHarness(event.target.value as SimHarnessFilter)}
-                className="mt-1 block min-h-9 rounded-lg border border-white/10 bg-black/30 px-2 text-base font-normal normal-case tracking-normal text-white"
+                className="mt-1 block min-h-11 rounded-lg border border-white/10 bg-black/30 px-2 text-base font-normal normal-case tracking-normal text-white"
               >
                 {HARNESS_FILTERS.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -178,7 +178,7 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
                 ))}
               </select>
             </label>
-            <label className="flex min-h-9 items-center gap-2 text-xs text-slate-300">
+            <label className="flex min-h-11 items-center gap-2 text-xs text-slate-300">
               <input
                 type="checkbox"
                 checked={showRetired}

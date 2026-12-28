@@ -95,7 +95,7 @@ export default function RepairsPanel({ onSaved }: { onSaved: () => void }) {
   const rows = preview ?? remap.data?.report ?? [];
   return (
     <section className="glass-panel space-y-3 rounded-2xl border border-white/10 p-4" data-testid="repairs">
-      <h2 className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-amber-300">
+      <h2 className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-amber-300">
         <Wrench size={14} /> Repairs
       </h2>
       {remap.isLoading && <Loader2 className="animate-spin text-slate-500" />}
