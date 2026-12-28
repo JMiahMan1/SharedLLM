@@ -127,7 +127,7 @@ export default function TeacherTracesCard() {
             {failureKinds(summary.raven_failures.by_kind).map((item) => (
               <span
                 key={item.kind}
-                className="rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-xs font-black uppercase tracking-wider text-slate-400"
+                className="rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-xs font-black uppercase tracking-widest text-slate-400"
               >
                 {item.label} | {item.count}
               </span>
@@ -157,7 +157,7 @@ export default function TeacherTracesCard() {
         <ul className="mt-3 space-y-1" data-testid="teacher-scores">
           {summary.scores.slice(-8).map((row) => (
             <li key={row.report_id} className="flex items-center gap-3">
-              <span className="w-24 shrink-0 text-xs font-black uppercase tracking-wider text-slate-400">
+              <span className="w-24 shrink-0 text-xs font-black uppercase tracking-widest text-slate-400">
                 {row.started_at ? new Date(row.started_at).toLocaleDateString() : '-'}
               </span>
               <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10">
@@ -221,7 +221,7 @@ export default function TeacherTracesCard() {
             role="tab"
             aria-selected={filter === item.key}
             onClick={() => setFilter(item.key)}
-            className={`min-h-11 rounded-lg px-3 text-xs font-black uppercase tracking-wider ${
+            className={`min-h-11 rounded-lg px-3 text-xs font-black uppercase tracking-widest ${
               filter === item.key ? 'bg-indigo-600/40 text-white' : 'border border-white/10 text-slate-500 hover:text-white'
             }`}
           >
@@ -245,7 +245,7 @@ export default function TeacherTracesCard() {
                 {row.goal || <span className="italic text-slate-500">content removed by the scrubber</span>}
               </p>
               <span
-                className={`shrink-0 rounded-lg border px-2 py-1 text-xs font-black uppercase tracking-wider ${scrubTone(row.scrub_status)}`}
+                className={`shrink-0 rounded-lg border px-2 py-1 text-xs font-black uppercase tracking-widest ${scrubTone(row.scrub_status)}`}
               >
                 {scrubLabel(row)}
               </span>
