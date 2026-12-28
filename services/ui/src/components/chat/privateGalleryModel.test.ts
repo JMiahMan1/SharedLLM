@@ -168,6 +168,18 @@ describe('video clips in the gallery', () => {
     expect(items).toEqual([]);
   });
 
+  it('includes a video added straight to the gallery without a chat message', () => {
+    const added: OpenedEntry[] = [
+      { id: 'v1', at: day(2026, 11, 4, 12), own: true, byName: 'Alex', payload: clip('poster_direct', { sent_at: day(2026, 11, 4, 12), taken_at: day(2026, 11, 4, 12), name: 'ai-clip.mp4' }) },
+    ];
+    const items = buildGallery([], {}, me, added);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ messageId: 0, entryId: 'v1', blob: 'poster_direct', mime: 'image/jpeg', name: 'ai-clip.mp4', own: true });
+    expect(items[0].video?.chunks).toHaveLength(2);
+    expect(inGallery(items, new Set())).toHaveLength(1);
+    expect(itemBlobs(items[0])).toEqual([...(items[0].video?.chunks ?? []), 'poster_direct']);
+  });
+
   it('counts photos and videos', () => {
     const items = buildGallery(
       [msg(1, 'sam', day(2026, 11, 1)), msg(2, 'sam', day(2026, 11, 2)), msg(3, 'sam', day(2026, 11, 3))],
