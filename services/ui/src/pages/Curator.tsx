@@ -713,7 +713,7 @@ export default function Curator() {
             <h2 className="text-lg font-bold text-white flex items-center gap-2"><Clock3 size={18} className="text-indigo-300" /> Per-job view</h2>
             <p className="text-xs text-slate-500 mt-1">Inspect jobs, events, progress, and review status via Curator operator tools.</p>
           </div>
-          <Link to="/workspaces" className="inline-flex items-center gap-2 text-sm text-indigo-300 hover:text-indigo-200">
+          <Link to="/workspaces" className="inline-flex min-h-11 items-center gap-2 text-sm text-indigo-300 hover:text-indigo-200">
             Open Workspaces <ExternalLink size={14} />
           </Link>
         </div>
@@ -730,7 +730,7 @@ export default function Curator() {
             type="button"
             disabled={jobBusy || !jobIdInput.trim()}
             onClick={() => void loadJob(jobIdInput)}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
+            className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
           >
             {jobBusy ? <Loader2 size={14} className="animate-spin" /> : <ChevronDown size={14} />} Load job
           </button>
@@ -738,7 +738,7 @@ export default function Curator() {
             type="button"
             disabled={jobBusy}
             onClick={() => void loadJobsList()}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-slate-200 font-bold text-sm disabled:opacity-50"
+            className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-slate-200 font-bold text-sm disabled:opacity-50"
           >
             List jobs
           </button>
