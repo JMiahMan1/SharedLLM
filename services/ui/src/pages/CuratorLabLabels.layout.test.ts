@@ -37,9 +37,9 @@ describe('Curator/Lab/Automations label layout (7dffc5f base contract)', () => {
     expect(curator).toContain('className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"');
     // List jobs
     expect(curator).toContain('className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-white/5 border border-white/10 text-slate-200 font-bold text-sm disabled:opacity-50"');
-    // Job ID input: no min-h-11 (base 7dffc5f)
-    expect(curator).toContain('className="flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-base text-white placeholder:text-slate-600"');
-    expect(curator).not.toContain('className="min-h-11 flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-base text-white placeholder:text-slate-600"');
+    // Job ID input: no min-h-11 (base 7dffc5f), text-sm per fixup point 7
+    expect(curator).toContain('className="flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-600"');
+    expect(curator).not.toContain('className="min-h-11 flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5');
   });
 
   it('keeps no pb-20 or h-20 lg:hidden padding anywhere in JarvisLab', () => {
