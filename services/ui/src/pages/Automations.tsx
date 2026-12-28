@@ -230,7 +230,7 @@ function NewItemButton({ onPick, onBlueprint }: { onPick: (kind: ItemKind) => vo
               {KIND_LABELS[k]}
             </button>
           ))}
-          <button type="button" className="min-h-11 w-full rounded-lg px-3 text-left text-sm text-slate-200 hover:bg-white/5"
+          <button type="button" className="min-h-11 w-full rounded-lg px-3 text-left text-base text-slate-200 hover:bg-white/5"
             onClick={() => { setOpen(false); onBlueprint(); }}>
             From a blueprint
           </button>
