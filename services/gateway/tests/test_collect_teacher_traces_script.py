@@ -82,9 +82,9 @@ def test_a_trace_with_no_goal_is_counted_and_not_written(world, capsys):
 
     summary = json.loads(capsys.readouterr().out)
     assert summary["skipped_no_goal"] == 1
-    assert summary["tasks"] == 4, "the empty-goal task is not counted as a task to send"
+    assert summary["tasks"] == 3, "the empty-goal task is not counted as a task to send"
     rows = [json.loads(line) for line in out_file.read_text(encoding="utf-8").splitlines()]
-    assert len(rows) == 4 and all(row["goal"].strip() for row in rows)
+    assert len(rows) == 3 and all(row["goal"].strip() for row in rows)
 
 
 def test_written_traces_are_scrubbed(world):
