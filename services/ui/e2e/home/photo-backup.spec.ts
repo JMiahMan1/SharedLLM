@@ -54,17 +54,44 @@ test('phone small viewport: #photo-backup panel stays in view after panels settl
   await phone(page, {});
   await page.goto('/settings#photo-backup');
   const card = page.getByTestId('photo-backup-panel');
+  // Wait for panels above to settle and panel to land in view.
   await expect(card).toBeInViewport();
-  // Scroll the page down so the panel is pushed out of view.
-  await page.evaluate(() => {
-    const main = document.querySelector('main');
-    if (main) { main.scrollTop = main.scrollHeight; }
-  });
-  // Wait for panels above to load and settle; ResizeObserver should
-  // re-scroll the panel back into view as their layout changes.
-  await page.waitForTimeout(2000);
-  // Verify the panel is back in viewport after panels settle.
-  await expect(card).toBeInViewport();
+  await page.waitForTimeout(400);
+  const box = await card.boundingBox();
+  const vp = page.viewportSize();
+  expect(box).toBeDefined();
+  expect(vp).toBeDefined();
+  // Panel is landed visibly in the viewport.
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y).toBeLessThan(vp!.height);
+  if (box!.height <= vp!.height) {
+    expect(box!.y + box!.height).toBeLessThanOrEqual(vp!.height);
+  }
+
+  // Simulate a real user scroll (wheel) away from the panel.
+  const main = page.locator('main');
+  const beforeScrollTop = await main.evaluate((el) => el.scrollTop);
+  // Dispatch wheel event to trigger userScrolled detection in the component.
+  await page.mouse.wheel(0, 600);
+  // Also scroll main directly to ensure the scroll position actually moves.
+  await main.evaluate((el) => { el.scrollTop = el.scrollTop + 600; });
+  await page.waitForTimeout(200);
+  const afterScrollTop = await main.evaluate((el) => el.scrollTop);
+  // Confirm scroll actually happened.
+  expect(afterScrollTop).toBeGreaterThan(beforeScrollTop);
+  const boxAfterScroll = await card.boundingBox();
+  expect(boxAfterScroll).toBeDefined();
+
+  // Wait to ensure no yank-back happens after settle.
+  await page.waitForTimeout(800);
+  const afterWaitScrollTop = await main.evaluate((el) => el.scrollTop);
+  const boxAfterWait = await card.boundingBox();
+  expect(boxAfterWait).toBeDefined();
+  // Page stayed where the user scrolled (panel was NOT yanked back).
+  // Allow small layout-shift drift, but scroll must not jump back near top.
+  expect(afterWaitScrollTop).toBeGreaterThan(beforeScrollTop + 100);
+  // Panel should remain above the viewport (scrolled past), not yanked back into view.
+  expect(boxAfterWait!.y).toBeLessThan(0);
 });
 
 test('says plainly when something keeps it from going on', async ({ page }) => {
