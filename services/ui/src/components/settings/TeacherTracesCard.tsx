@@ -268,7 +268,7 @@ export default function TeacherTracesCard() {
 
 function Stat({ label, value, testId }: { label: string; value: number | string; testId?: string }) {
   return (
-    <div className="min-w-0 rounded-xl border border-white/10 bg-black/20 p-2 sm:p-3" data-testid={testId}>
+    <div className="min-w-0 rounded-xl border border-white/10 bg-black/20 p-3" data-testid={testId}>
       <p className="min-w-0 break-words text-xs font-black uppercase tracking-widest text-slate-500">{label}</p>
       <p className="mt-1 text-2xl font-black text-white">{value}</p>
     </div>
