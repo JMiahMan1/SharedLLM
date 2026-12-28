@@ -11,7 +11,6 @@ function read(rel: string): string {
 describe('Curator/Lab/Automations label layout (7dffc5f base contract)', () => {
   const lab = read('src/pages/JarvisLab.tsx');
   const curator = read('src/pages/Curator.tsx');
-  const ttc = read('src/components/settings/TeacherTracesCard.tsx');
 
   it('keeps mission textarea at rows={3} with base class string', () => {
     expect(lab).toContain('rows={3}');
