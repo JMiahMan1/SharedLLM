@@ -108,8 +108,10 @@ provider defaults).
 ### Workspaces: modes and audio (ui + gateway + workspace + Alpaca) - in progress
 
 Shipped (see the feature map): modes, chords and sheet music, podcasts, and the
-steps behind every finished work. Planned addition: `social` Workspace mode and
-per-user Instagram/Facebook/Threads publishing integrations (see P1 below).
+steps behind every finished work. Planned additions: `social` Workspace mode and
+per-user Instagram/Facebook/Threads publishing integrations, plus Chamilo
+("Chameleon") learning webtool integration for generating lessons/curriculum and
+rewarding kids for passing assignments (see P1 below).
 
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 
@@ -443,6 +445,61 @@ client/wrapper**, built on a shared outlet adapter so **Facebook Pages** and
   - Explicit preview + confirm publish gate (verified by backend + Vitest +
     Playwright E2E tests, including 100%/130% readable labels and zero live
     external network calls in CI).
+
+### Workspaces & Guardian: Chamilo ("Chameleon") Learning Webtool, Curriculum Generator, and Kid Rewards (workspace + gateway + identity + guardian + ui + automation + bible + Alpaca) - planned
+
+Asked for on 2026-12-27. Integrate the household **Chamilo LMS** ("Chameleon",
+hosted at `https://learn.sumemail.com` on `192.168.2.10`, proxied through
+`192.168.2.30`) as a Learning webtool inside SharedLLM and Workspaces so parents
+can generate lessons and full curriculum in Workspaces, assign them to kids, and
+automatically reward kids with bonus screen time or prizes when they pass.
+
+- **Household Chamilo integration and account linking (identity + gateway + ui)**:
+  - Admin-configured household connection (base URL `https://learn.sumemail.com`
+    and API/service credentials, Fernet-encrypted in `services/identity`, tested
+    before save, never returned to the browser, audited on change) following the
+    same admin integration pattern as MailCow and Audiobookshelf.
+  - Map household parents (teacher/author role) and kids (learner role) to their
+    Chamilo accounts, with strict parental role gating so only parents/admins
+    can publish courses, assign work, or edit reward rules.
+- **Lesson and curriculum generation in Workspaces (workspace_runtime + gateway + ui + bible + Alpaca)**:
+  - Add Learning / Curriculum creation tools in Workspaces to draft full
+    age-appropriate curricula, multi-step lessons, study guides, practice
+    worksheets, and auto-graded quizzes/exercises tailored to each child's grade
+    level and subject (including optional Bible/faith studies verified via
+    `services/bible`, illustrations via Alpaca `sd-server`, and narrated audio
+    lessons via Breeze TTS 2).
+  - Live preview and explicit parent-confirmed publish/sync of courses, learning
+    paths, lesson pages, and quizzes into Chamilo (`learn.sumemail.com`), keeping
+    source drafts and revision history in Workspaces.
+- **Kid assignments, pass verification, and time/prize rewards (gateway + guardian + ui + automation)**:
+  - Assign published Chamilo lessons, learning paths, or quizzes to one or more
+    kids with an optional due date, minimum passing score (for example, `>= 80%`),
+    and configured reward:
+    - **Bonus screen/device time**: automatically credit bonus minutes to the
+      child's Guardian time allowance when a passing grade is confirmed.
+    - **Prizes and reward points**: award family points/tokens or unlock a
+      parent-defined prize (tracked in a household reward ledger, with optional
+      parent approval/fulfillment notice).
+  - Background sync/polling of Chamilo completion status and quiz grades with
+    strict idempotency so each passed assignment grants its bonus time or prize
+    exactly once and writes an audit entry.
+  - Dedicated parent view for managing assignments, scores, and reward payouts,
+    plus a child-friendly view on the child's own page showing current
+    assignments, direct link to open the lesson on `learn.sumemail.com`, passing
+    target, and the bonus time or prize they will win.
+- **What "done" means**:
+  - Fernet-encrypted Chamilo household connection in `identity` with admin UI,
+    connection test, household member linking, and purge tests.
+  - Hermetic Chamilo API client/adapter with unit and contract tests for
+    publishing lessons/quizzes, creating assignments, and syncing pass/fail
+    grades.
+  - Workspaces curriculum and lesson generator with explicit preview + confirm
+    publish flow into Chamilo.
+  - End-to-end kid assignment and idempotent Guardian bonus-time / prize payout
+    flow with parent/child UIs, audit logging, and backend + Vitest + Playwright
+    E2E tests (100%/130% readable labels, zero live external network calls in
+    CI).
 
 ### Family chat: text from other apps (ui, android) - text and links done, pictures and files open
 
