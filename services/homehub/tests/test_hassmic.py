@@ -531,7 +531,169 @@ async def test_no_beacon_is_a_reason_not_a_silence(env):
         await mgr.bring_up()
 
 
+# -- the beacon scan: two probes, unicast retry ----------------------------------------------------------------
+
+
+class FlakyScanner:
+    """Answers the first scan with nothing (a dropped broadcast), later scans with the Echo's beacon."""
+
+    def __init__(self, echo: FakeEcho, ip: str = "127.0.0.1") -> None:
+        self.echo, self.ip = echo, ip
+        self.scans: list[dict[str, Any]] = []
+        self.announced: list[bytes] = []
+
+    async def announce(self, packet):
+        self.announced.append(packet)
+
+    async def scan(self, own_pub, *, fresh=False, timeout=0.0, extra_targets=()):
+        self.scans.append({"fresh": fresh, "extra_targets": tuple(extra_targets)})
+        if len(self.scans) == 1:
+            return []
+        return [b for b in [hassmic.parse_beacon(self.echo.beacon(), self.ip)] if b]
+
+
+def test_a_scan_sends_two_probes_past_the_rate_limit():
+    """The scan probes twice (>= 1 s apart) so one dropped broadcast or rate-limit race still hears the Echo."""
+    sent: list[tuple[bytes, tuple[str, int]]] = []
+    sleeps: list[float] = []
+    scanner = hassmic.BeaconScanner(target=("255.255.255.255", hassmic.ARB_PORT))
+    loop = asyncio.new_event_loop()
+
+    async def run():
+        orig_endpoint = loop.create_datagram_endpoint
+
+        async def endpoint(protocol_factory, *, sock=None, **kw):
+            transport, protocol = await orig_endpoint(protocol_factory, sock=sock, **kw)
+            orig_sendto = transport.sendto
+
+            def sendto(data, addr=None):
+                sent.append((data, addr))
+                return orig_sendto(data, addr)
+
+            transport.sendto = sendto  # type: ignore[method-assign]
+            return transport, protocol
+
+        loop.create_datagram_endpoint = endpoint  # type: ignore[method-assign]
+        real_sleep = asyncio.sleep
+
+        async def short_sleep(delay, *a, **kw):
+            sleeps.append(delay)
+            return await real_sleep(min(delay, 0.01), *a, **kw)
+
+        asyncio.sleep = short_sleep  # type: ignore[assignment]
+        try:
+            await scanner.scan(b"\x11" * 32, fresh=True, timeout=1.5)
+        finally:
+            asyncio.sleep = real_sleep  # type: ignore[assignment]
+            loop.create_datagram_endpoint = orig_endpoint  # type: ignore[method-assign]
+
+    try:
+        loop.run_until_complete(run())
+    finally:
+        loop.close()
+    assert len(sent) == 2, f"expected 2 probes, sent {len(sent)}"
+    assert [round(s, 2) for s in sleeps] == [1.05, 0.45]  # first wait past the 1 s rate limit, then the rest
+    # Every probe goes to the broadcast target with the same probe payload.
+    assert all(addr == ("255.255.255.255", hassmic.ARB_PORT) for _data, addr in sent)
+    assert sent[0][0] == sent[1][0]
+
+
+def test_a_scan_accepts_extra_targets_and_probes_them():
+    """extra_targets are probed alongside the broadcast target (unicast to a known Echo IP)."""
+    sent: list[tuple[str, int]] = []
+    scanner = hassmic.BeaconScanner(target=("255.255.255.255", hassmic.ARB_PORT))
+    loop = asyncio.new_event_loop()
+
+    async def run():
+        created: list[Any] = []
+        orig_endpoint = loop.create_datagram_endpoint
+
+        async def endpoint(protocol_factory, *, sock=None, **kw):
+            transport, protocol = await orig_endpoint(protocol_factory, sock=sock, **kw)
+            orig_sendto = transport.sendto
+
+            def sendto(data, addr=None):
+                sent.append(addr)
+                return orig_sendto(data, addr)
+
+            transport.sendto = sendto  # type: ignore[method-assign]
+            created.append(transport)
+            return transport, protocol
+
+        loop.create_datagram_endpoint = endpoint  # type: ignore[method-assign]
+        try:
+            await scanner.scan(b"\x22" * 32, fresh=True, timeout=0.05,
+                               extra_targets=[("192.168.10.21", hassmic.ARB_PORT)])
+        finally:
+            loop.create_datagram_endpoint = orig_endpoint  # type: ignore[method-assign]
+            for t in created:
+                t.close()
+
+    try:
+        loop.run_until_complete(run())
+    finally:
+        loop.close()
+    assert ("192.168.10.21", hassmic.ARB_PORT) in sent, f"unicast target not probed: {sent}"
+    assert ("255.255.255.255", hassmic.ARB_PORT) in sent
+
+
+async def test_find_beacon_retries_with_a_unicast_target_when_the_broadcast_misses(env):
+    """A dropped broadcast is not fatal: _find_beacon re-scans with the Echo's own address as a target."""
+    hub, drv = env.build()
+    hub._hassmic_scanner = FlakyScanner(env.echo)
+    mgr = await env.up(drv)
+    await mgr.bring_up()
+    scanner = hub._hassmic_scanner
+    assert len(scanner.scans) >= 2, f"expected a unicast retry scan, got {len(scanner.scans)}"
+    assert scanner.scans[0]["extra_targets"] == ()
+    assert scanner.scans[1]["fresh"] is True
+    assert scanner.scans[1]["extra_targets"] == (("127.0.0.1", hassmic.ARB_PORT),)
+    assert mgr.in_network is True
+
+
+async def test_find_beacon_raises_when_even_the_unicast_retry_misses(env):
+    """No beacon from broadcast or unicast is still the clear HassmicError, after exactly one retry."""
+    hub, drv = env.build()
+    hub._hassmic_scanner = FlakyScanner(env.echo)
+
+    class NeverAnswer(FlakyScanner):
+        async def scan(self, own_pub, *, fresh=False, timeout=0.0, extra_targets=()):
+            await super().scan(own_pub, fresh=fresh, timeout=timeout, extra_targets=extra_targets)
+            return []
+
+    hub._hassmic_scanner = NeverAnswer(env.echo)
+    mgr = await env.up(drv)
+    with pytest.raises(hassmic.HassmicError, match="no arbitration beacon from echo-kitchen"):
+        await mgr.bring_up()
+    scanner = hub._hassmic_scanner
+    assert len(scanner.scans) == 2, "one broadcast scan plus one unicast retry, no more"
+
+
+async def test_find_beacon_still_works_with_a_test_double_scan_signature(env):
+    """A scanner whose scan() only accepts (own_pub, fresh=...) keeps working (TypeError fallback)."""
+    hub, drv = env.build()
+
+    class OldStyleScanner:
+        def __init__(self, echo: FakeEcho) -> None:
+            self.echo, self.ip, self.scans = echo, "127.0.0.1", []
+            self.announced: list[bytes] = []
+
+        async def announce(self, packet):
+            self.announced.append(packet)
+
+        async def scan(self, own_pub, *, fresh=False, timeout=0.0):
+            self.scans.append(fresh)
+            return [b for b in [hassmic.parse_beacon(self.echo.beacon(), self.ip)] if b]
+
+    hub._hassmic_scanner = OldStyleScanner(env.echo)
+    mgr = await env.up(drv)
+    await mgr.bring_up()
+    assert mgr.in_network is True
+    assert hub._hassmic_scanner.scans == [False, True]
+
+
 async def test_an_echo_in_an_older_network_is_reported(env):
+    env.echo.net_id = 5
     env.echo.net_id = 5
     _hub, drv = env.build()
     mgr = await env.up(drv)
