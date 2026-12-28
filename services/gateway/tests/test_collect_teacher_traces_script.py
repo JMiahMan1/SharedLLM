@@ -1,9 +1,9 @@
 """``scripts/collect_teacher_traces.py``: read-only, scrub before write, counts-only dry run.
 
-The opencode database and the Cline sessions are synthetic and carry secrets
-from the shared fixture. Nothing the script writes, prints or posts may contain
-them, the source database is never modified, and a failed upload is queued
-(scrubbed) and retried instead of being lost.
+The opencode database is synthetic and carries secrets from the shared fixture.
+Nothing the script writes, prints or posts may contain them, the source database
+is never modified, and a failed upload is queued (scrubbed) and retried instead
+of being lost.
 """
 from __future__ import annotations
 
@@ -36,18 +36,16 @@ collect = _load()
 @pytest.fixture
 def world(tmp_path):
     db = samples.make_opencode_db(tmp_path / "opencode.db", extra_output=f"\nwarning: key {SECRET} for {NAME}")
-    cline = tmp_path / "cline"
-    samples.cline_session(cline)
     names = tmp_path / "names.txt"
     names.write_text("\n".join(FIX["names"]), encoding="utf-8")
     key = tmp_path / "key"
     key.write_text("synthetic-key-value\n", encoding="utf-8")
-    return {"tmp": tmp_path, "db": db, "cline": cline, "names": names, "key": key}
+    return {"tmp": tmp_path, "db": db, "names": names, "key": key}
 
 
 def _base(world, *extra: str) -> list[str]:
     return [
-        "--opencode-db", str(world["db"]), "--cline-dir", str(world["cline"]),
+        "--opencode-db", str(world["db"]),
         "--names-file", str(world["names"]), "--work-dir", str(world["tmp"] / "work"),
         "--exclude-file", str(world["tmp"] / "no-exclude.txt"), *extra,
     ]
@@ -65,8 +63,8 @@ def test_a_dry_run_prints_counts_and_nothing_else(world, capsys):
     out = capsys.readouterr().out
     assert code == 0
     summary = json.loads(out)
-    assert summary["tasks"] == 4 and summary["sessions"] == 2
-    assert summary["by_source"] == {"opencode": 3, "cline": 1}
+    assert summary["tasks"] == 3 and summary["sessions"] == 1
+    assert summary["by_source"] == {"opencode": 3}
     assert SECRET not in out and NAME not in out and "off-by-one" not in out, "a dry run prints no content"
     assert _digest(world["db"]) == before, "the source database must not change"
     assert not list((world["tmp"] / "work").glob("snapshot-*")), "the snapshot is removed"
@@ -109,18 +107,15 @@ def test_a_missing_names_file_stops_before_reading(world, capsys):
     assert "names file" in capsys.readouterr().err
 
 
-def test_selecting_one_session_and_a_source(world, capsys):
-    collect.main(["collect", *_base(world), "--source", "cline", "--dry-run"])
-    assert json.loads(capsys.readouterr().out)["by_source"] == {"cline": 1}
-
-    collect.main(["collect", *_base(world), "--session", "ses_synthetic01", "--source", "opencode", "--dry-run"])
+def test_selecting_one_session(world, capsys):
+    collect.main(["collect", *_base(world), "--session", "ses_synthetic01", "--dry-run"])
     assert json.loads(capsys.readouterr().out)["tasks"] == 3
 
 
 def test_an_excluded_session_is_never_read(world, capsys):
     collect.main(["collect", *_base(world), "--exclude-session", "ses_synthetic01", "--dry-run"])
 
-    assert json.loads(capsys.readouterr().out)["by_source"] == {"cline": 1}
+    assert json.loads(capsys.readouterr().out)["by_source"] == {}
 
 
 @pytest.fixture
@@ -300,7 +295,7 @@ def test_a_full_sync_covers_every_source_once(world, gateway, monkeypatch):
     monkeypatch.setattr(collect, "post_batch", lambda url, key, batch, timeout=60.0: posted.extend(batch) or {})
 
     assert collect.main(_sync_args(world)) == 0
-    assert {t["source"] for t in posted} == {"opencode", "cline"}
+    assert {t["source"] for t in posted} == {"opencode"}
     count = len(posted)
 
     assert collect.main(_sync_args(world)) == 0
