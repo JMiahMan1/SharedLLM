@@ -54,6 +54,27 @@ describe('mealPlan', () => {
     expect(parseMealPlan(body)).toEqual(plan);
   });
 
+  it('reads the exact pipe-formatted meal plan used by the library E2E mock', () => {
+    // Mirrors services/ui/e2e/fixtures/libraryPagesMocks.ts MEAL_PLAN: the recipes
+    // "This week" view reads titles through parseMealPlan, so Beef tacos must survive.
+    const mockBody = [
+      '# Meal plan', 'Category: Recipes', '', '#meal-plan', '',
+      '- [x] Mon | Roast chicken with garden herbs and a very long note about how to make it properly',
+      '- [ ] Tue | Beef tacos',
+      '- [ ] Wed',
+      '- [ ] Thu | A-recipe-name-so-long-it-has-no-place-to-break-and-would-push-a-row-wide',
+      '- [ ] Fri | Pancakes',
+      '- [ ] Sat',
+      '- [ ] Sun',
+    ].join('\n');
+
+    const plan = parseMealPlan(mockBody);
+    expect(plan.Tue).toEqual({ title: 'Beef tacos', cooked: false });
+    expect(plan.Mon.cooked).toBe(true);
+    expect(plan.Mon.title).toContain('Roast chicken');
+    expect(plan.Thu.title).toContain('no-place-to-break');
+  });
+
   it('reads the level tag from a stored recipe', () => {
     const body = '# Pancakes\nCategory: Recipes\nTags: #level-2 #30-minutes\n\nflour';
     expect(planLevel(body)).toBe('2');
