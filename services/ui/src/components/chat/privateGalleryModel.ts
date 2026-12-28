@@ -178,7 +178,28 @@ export function buildGallery(
   }
   for (const entry of added) {
     const payload = entry.payload;
-    if (payload === 'unreadable' || payload.t !== 'added' || items.has(payload.blob)) continue;
+    if (payload === 'unreadable') continue;
+    if (payload.t === 'video') {
+      if (items.has(payload.poster)) continue;
+      const at = seconds(payload.sent_at) ?? seconds(entry.at) ?? Math.floor(now / 1000);
+      const takenAt = seconds(payload.taken_at);
+      items.set(payload.poster, {
+        messageId: 0,
+        entryId: entry.id,
+        video: payload,
+        blob: payload.poster,
+        mime: 'image/jpeg',
+        ...(payload.name ? { name: payload.name } : {}),
+        at,
+        ...(takenAt ? { takenAt } : {}),
+        when: takenAt ?? at,
+        own: entry.own,
+        actorName: entry.byName,
+        comments: [],
+      });
+      continue;
+    }
+    if (payload.t !== 'added' || items.has(payload.blob)) continue;
     const at = seconds(payload.added_at) ?? seconds(entry.at) ?? Math.floor(now / 1000);
     const takenAt = seconds(payload.taken_at);
     const details: NonNullable<GalleryItem['details']> = {};

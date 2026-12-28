@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { BelovedVideoStudio, type BelovedVideoPhoto, type BelovedVideoResult } from './BelovedVideoStudio';
+import { BelovedVideoStudio, type BelovedVideoDestination, type BelovedVideoPhoto, type BelovedVideoResult } from './BelovedVideoStudio';
 
 const createVideoJob = vi.hoisted(() => vi.fn());
 const readClip = vi.hoisted(() => vi.fn());
@@ -31,7 +31,10 @@ const threePhotos: BelovedVideoPhoto[] = [...photos, { url: FIELD, name: 'In the
 
 async function open(list: BelovedVideoPhoto[] = photos) {
   const onCancel = vi.fn();
-  const onMake = vi.fn(async (_result: BelovedVideoResult) => { void _result; });
+  const onMake = vi.fn(async (_result: BelovedVideoResult, _dest: BelovedVideoDestination) => {
+    void _result;
+    void _dest;
+  });
   render(<BelovedVideoStudio photos={list} onCancel={onCancel} onMake={onMake} />);
   await waitFor(() => expect(screen.getByTestId('beloved-video-prompt')).toBeEnabled());
   fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Move naturally' } });
@@ -57,12 +60,12 @@ describe('BelovedVideoStudio', () => {
     URL.revokeObjectURL = vi.fn();
   });
 
-  it('asks for a reference clip from the photos with the prompt and the length', async () => {
+  it('asks for a reference clip and requires choosing gallery and/or chat before saving', async () => {
     const { onMake } = await open();
     fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'She waves and laughs' } });
     fireEvent.change(screen.getByTestId('beloved-video-length'), { target: { value: '8' } });
     fireEvent.click(screen.getByTestId('beloved-video-make'));
-    await waitFor(() => expect(screen.getByTestId('beloved-video-save')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('beloved-video-preview')).toBeInTheDocument());
     expect(createVideoJob.mock.calls[0][0]).toEqual({
       mode: 'reference',
       prompt: 'She waves and laughs',
@@ -71,9 +74,47 @@ describe('BelovedVideoStudio', () => {
       ref_images: [LAKE, HILL],
     });
     expect(screen.getByTestId('beloved-video-preview').tagName).toBe('VIDEO');
+    // Neither destination is selected automatically.
+    expect(screen.getByTestId('beloved-video-dest-gallery')).not.toBeChecked();
+    expect(screen.getByTestId('beloved-video-dest-chat')).not.toBeChecked();
+    expect(screen.getByTestId('beloved-video-save')).toBeDisabled();
+    expect(onMake).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('beloved-video-dest-gallery'));
+    expect(screen.getByTestId('beloved-video-save')).toBeEnabled();
+    expect(screen.getByTestId('beloved-video-save')).toHaveTextContent('Add to gallery');
     fireEvent.click(screen.getByTestId('beloved-video-save'));
     await waitFor(() => expect(onMake).toHaveBeenCalledTimes(1));
     expect(onMake.mock.calls[0][0]).toMatchObject({ kind: 'video', mime: 'video/mp4', duration: 6 });
+    expect(onMake.mock.calls[0][1]).toEqual({ gallery: true, chat: false });
+  });
+
+  it('supports sending only to chat or to both gallery and chat', async () => {
+    const { onMake } = await open();
+    fireEvent.click(screen.getByTestId('beloved-video-make'));
+    await waitFor(() => expect(screen.getByTestId('beloved-video-preview')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('beloved-video-dest-chat'));
+    expect(screen.getByTestId('beloved-video-save')).toHaveTextContent('Send to chat');
+    fireEvent.click(screen.getByTestId('beloved-video-save'));
+    await waitFor(() => expect(onMake).toHaveBeenCalledTimes(1));
+    expect(onMake.mock.calls[0][1]).toEqual({ gallery: false, chat: true });
+
+    fireEvent.click(screen.getByTestId('beloved-video-dest-gallery'));
+    expect(screen.getByTestId('beloved-video-save')).toHaveTextContent('Add to gallery & send to chat');
+    fireEvent.click(screen.getByTestId('beloved-video-save'));
+    await waitFor(() => expect(onMake).toHaveBeenCalledTimes(2));
+    expect(onMake.mock.calls[1][1]).toEqual({ gallery: true, chat: true });
+  });
+
+  it('lets the user download or discard without saving to gallery or chat', async () => {
+    const { onCancel, onMake } = await open();
+    fireEvent.click(screen.getByTestId('beloved-video-make'));
+    await waitFor(() => expect(screen.getByTestId('beloved-video-download')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('beloved-video-download'));
+    expect(onMake).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('beloved-video-close'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onMake).not.toHaveBeenCalled();
   });
 
   it('sends the keyframes in the order shown', async () => {
@@ -133,12 +174,14 @@ describe('BelovedVideoStudio', () => {
     fireEvent.click(screen.getByTestId('beloved-video-format-gif'));
     fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Blow a kiss' } });
     fireEvent.click(screen.getByTestId('beloved-video-make'));
-    await waitFor(() => expect(screen.getByTestId('beloved-video-save')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('beloved-video-preview')).toBeInTheDocument());
     expect(createVideoJob.mock.calls[0][0]).toMatchObject({ output_format: 'gif' });
     expect(screen.getByTestId('beloved-video-preview').tagName).toBe('IMG');
+    fireEvent.click(screen.getByTestId('beloved-video-dest-gallery'));
     fireEvent.click(screen.getByTestId('beloved-video-save'));
     await waitFor(() => expect(onMake).toHaveBeenCalled());
     expect(onMake.mock.calls[0][0]).toMatchObject({ kind: 'gif', mime: 'image/gif' });
+    expect(onMake.mock.calls[0][1]).toEqual({ gallery: true, chat: false });
   });
 
   it('sends audio only for a video, with its prompt', async () => {
@@ -162,7 +205,7 @@ describe('BelovedVideoStudio', () => {
     fireEvent.click(screen.getByTestId('beloved-video-make'));
     expect(await screen.findByRole('alert')).toHaveTextContent('The video server is busy');
     fireEvent.click(screen.getByTestId('beloved-video-make'));
-    await waitFor(() => expect(screen.getByTestId('beloved-video-save')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('beloved-video-preview')).toBeInTheDocument());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 

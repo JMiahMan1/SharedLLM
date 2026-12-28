@@ -4,11 +4,12 @@
  * Options: reference photos or keyframes (2+ ordered), output format
  * (Short Video or GIF), a motion prompt, an optional audio prompt (video
  * only), and the clip length. The generation is an ephemeral gateway job;
- * this component asks the api, shows the finished clip's preview, and hands
- * the result to the caller for storage in the chat and gallery.
+ * this component asks the api, shows the finished clip's preview, and lets the
+ * person choose whether to add it to the gallery, send it to the chat, both,
+ * download it locally, or close without storing it.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Loader2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Loader2, X } from 'lucide-react';
 import { useBackCloses } from '../../hooks/useBackCloses';
 import { api, type VideoJobResult } from '../../services/api';
 import { fromBase64 } from '../../lib/privateChatCrypto';
@@ -41,13 +42,19 @@ export interface BelovedVideoResult {
   poster?: Uint8Array<ArrayBuffer>;
 }
 
+/** Where the person chose to store the finished clip (nothing is chosen automatically). */
+export interface BelovedVideoDestination {
+  gallery: boolean;
+  chat: boolean;
+}
+
 export interface BelovedVideoStudioProps {
   /** The chosen photos, as data URLs. */
   photos: BelovedVideoPhoto[];
   /** Called when the person closes the studio without saving the clip. */
   onCancel: () => void;
-  /** Receives the finished clip. */
-  onMake: (result: BelovedVideoResult) => void | Promise<void>;
+  /** Receives the finished clip and the chosen destination(s). */
+  onMake: (result: BelovedVideoResult, destination: BelovedVideoDestination) => void | Promise<void>;
 }
 
 const MIN_SECONDS = 1;
@@ -110,6 +117,8 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
   const [problem, setProblem] = useState('');
   const [result, setResult] = useState<BelovedVideoResult | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [saveToGallery, setSaveToGallery] = useState(false);
+  const [sendToChat, setSendToChat] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => {
@@ -152,11 +161,32 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
     setSequence((current) => current.filter((at) => at !== id));
   };
 
+  const hasDestination = saveToGallery || sendToChat;
+
+  const saveLabel = saveToGallery && sendToChat
+    ? 'Add to gallery & send to chat'
+    : saveToGallery
+      ? 'Add to gallery'
+      : sendToChat
+        ? 'Send to chat'
+        : 'Choose gallery or chat';
+
+  const download = () => {
+    if (!result || !previewUrl) return;
+    const ext = result.kind === 'gif' ? 'gif' : result.mime === 'video/webm' ? 'webm' : 'mp4';
+    const link = document.createElement('a');
+    link.href = previewUrl;
+    link.download = `ai-clip.${ext}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
   const save = async () => {
-    if (!result || saving) return;
+    if (!result || saving || !hasDestination) return;
     setSaving(true);
     try {
-      await onMake(result);
+      await onMake(result, { gallery: saveToGallery, chat: sendToChat });
     } finally {
       setSaving(false);
     }
@@ -168,6 +198,8 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
     abortRef.current = controller;
     setGenerating(true);
     setProblem('');
+    setSaveToGallery(false);
+    setSendToChat(false);
     try {
       const payload: Parameters<typeof api.createVideoJob>[0] = {
         mode,
@@ -369,6 +401,52 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
                 ) : (
                   <img src={previewUrl ?? undefined} alt="The GIF the AI made" className="w-full rounded-xl" data-testid="beloved-video-preview" />
                 )}
+                <div className="mt-3 rounded-2xl border border-white/10 bg-white/5 p-3" data-testid="beloved-video-destinations">
+                  <p className="text-xs text-slate-300">
+                    Nothing is added automatically. Choose where to keep this clip, download it, or close to discard it.
+                  </p>
+                  <div className="mt-2 flex flex-col gap-1">
+                    <label className="flex min-h-11 items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={saveToGallery}
+                        onChange={(event) => setSaveToGallery(event.target.checked)}
+                        className="h-5 w-5 shrink-0 accent-rose-500"
+                        data-testid="beloved-video-dest-gallery"
+                      />
+                      <span className="text-sm font-medium text-white">Add to gallery</span>
+                    </label>
+                    <label className="flex min-h-11 items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={sendToChat}
+                        onChange={(event) => setSendToChat(event.target.checked)}
+                        className="h-5 w-5 shrink-0 accent-rose-500"
+                        data-testid="beloved-video-dest-chat"
+                      />
+                      <span className="text-sm font-medium text-white">Send to chat</span>
+                    </label>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={download}
+                      data-testid="beloved-video-download"
+                      className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white/10 px-3 text-sm font-semibold text-white hover:bg-white/15"
+                    >
+                      <Download size={16} aria-hidden /> Download
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void make()}
+                      disabled={!canMake || saving}
+                      data-testid="beloved-video-remake"
+                      className="flex min-h-11 items-center justify-center rounded-xl bg-white/10 px-3 text-sm font-semibold text-slate-200 hover:bg-white/15 disabled:opacity-40"
+                    >
+                      Make another
+                    </button>
+                  </div>
+                </div>
               </Section>
             )}
           </fieldset>
@@ -395,12 +473,12 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
             <button
               type="button"
               onClick={() => void save()}
-              disabled={saving}
+              disabled={saving || !hasDestination}
               data-testid="beloved-video-save"
-              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 text-lg font-bold shadow-lg shadow-rose-900/30 transition hover:bg-rose-500 disabled:opacity-60"
+              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 px-3 text-base font-bold shadow-lg shadow-rose-900/30 transition hover:bg-rose-500 disabled:opacity-50"
             >
               {saving && <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden />}
-              Save to gallery
+              {saveLabel}
             </button>
           ) : (
             <button

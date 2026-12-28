@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Check, CheckSquare, Clapperboard, Flame, FolderPlus, Heart, ImageMinus, ImagePlus, Images, Loader2, MessageSquare, Mic, Pencil, Play, Trash2, X, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckSquare, Clapperboard, Flame, FolderPlus, Heart, ImageMinus, ImagePlus, Images, Loader2, MessageSquare, Mic, Pencil, Play, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { GalleryItemStats } from '../../lib/beloved/activity';
@@ -46,22 +46,15 @@ import ComparePictures from '../gallery/ComparePictures';
 import OnThisDayCard from '../gallery/OnThisDayCard';
 import { onThisDay } from '../gallery/onThisDay';
 import type { GalleryAlbum, GalleryPicture, SlideshowOrder, SlideshowSettings, SlideshowSource, SlideshowStartOptions } from '../gallery/types';
-import { LivingPictureEditor } from '../gallery/living/LivingPictureEditor';
-import type { LivingPictureResult } from '../gallery/living/LivingPictureEditor';
-import { workingSide } from '../../lib/livingPicture/film';
-import type { RgbaPlane } from '../../lib/livingPicture/image';
 import { CollageEditor } from '../gallery/collage/CollageEditor';
 import type { CollageSaveResult } from '../gallery/collage/CollageEditor';
 import { BelovedVideoStudio } from './BelovedVideoStudio';
-import type { BelovedVideoResult } from './BelovedVideoStudio';
+import type { BelovedVideoDestination, BelovedVideoResult } from './BelovedVideoStudio';
 import { errorText } from './privateChatModel';
 import { noSave, useNearScreen, usePrivatePicture } from './usePrivatePicture';
 
 /** The gateway answers at most this many messages a page; the gallery reads one page. */
 const GALLERY_HISTORY = 200;
-
-/** A living picture is made of at most this many photos. */
-const MAX_LIVING_PICTURES = 20;
 
 /** Where this device remembers the slideshow choices (only the choices, never the pictures). */
 const SLIDESHOW_CHOICES_KEY = 'private-slideshow-choices';
@@ -363,11 +356,6 @@ export default function PrivateGallery({
       .map((entry) => ({ yearsAgo: entry.yearsAgo, picture: { ...byBlob.get(entry.picture.id)!, id: entry.picture.id } }))
       .filter((entry): entry is { yearsAgo: number; picture: GalleryItem & { id: string } } => Boolean(entry.picture));
   }, [items, onThisDayAway]);
-  const [showLivingPicture, setShowLivingPicture] = useState(false);
-  const [livingImages, setLivingImages] = useState<RgbaPlane[]>([]);
-  const [livingLoading, setLivingLoading] = useState(false);
-  const [livingSaving, setLivingSaving] = useState(false);
-
   const [showCollage, setShowCollage] = useState(false);
   const [collagePictures, setCollagePictures] = useState<Array<{ url: string; name: string }>>([]);
   const [collageLoading, setCollageLoading] = useState(false);
@@ -379,7 +367,7 @@ export default function PrivateGallery({
   const [videoSaving, setVideoSaving] = useState(false);
 
   const openCollage = async () => {
-    const photos = [...livingPhotos].sort((a, b) => (a.takenAt ?? a.when) - (b.takenAt ?? b.when)).slice(0, 9);
+    const photos = [...selectedPhotos].sort((a, b) => (a.takenAt ?? a.when) - (b.takenAt ?? b.when)).slice(0, 9);
     if (photos.length < 2) return;
     setCollageLoading(true);
     const loaded: Array<{ url: string; name: string }> = [];
@@ -469,7 +457,8 @@ export default function PrivateGallery({
     setShowVideoStudio(false);
   };
 
-  const saveVideoClip = async (result: BelovedVideoResult) => {
+  const saveVideoClip = async (result: BelovedVideoResult, destination: BelovedVideoDestination) => {
+    if (!destination.gallery && !destination.chat) return;
     setVideoSaving(true);
     try {
       const now = Math.floor(Date.now() / 1000);
@@ -477,22 +466,33 @@ export default function PrivateGallery({
         const bytes = new Uint8Array(await result.blob.arrayBuffer());
         const sealedGif = await vault.encrypt(bytes);
         const gifId = (await api.uploadPrivateBlob(token, sealedGif)).id;
-        await api.sendPrivateMessage(token, await vault.seal({
-          t: 'image',
-          blob: gifId,
-          mime: 'image/gif',
-          name: 'AI clip.gif',
-          sent_at: now,
-        }), undefined, [gifId]);
-        await recordMembership(token, vault, 'add', [gifId]);
+        if (destination.chat) {
+          await api.sendPrivateMessage(token, await vault.seal({
+            t: 'image',
+            blob: gifId,
+            mime: 'image/gif',
+            name: 'AI clip.gif',
+            sent_at: now,
+          }), undefined, [gifId]);
+          await recordMembership(token, vault, destination.gallery ? 'add' : 'remove', [gifId]);
+        } else {
+          await api.addPrivateGalleryEntry(token, await vault.seal({
+            t: 'added',
+            blob: gifId,
+            mime: 'image/gif',
+            name: 'AI clip.gif',
+            added_at: now,
+            taken_at: now,
+          }));
+        }
       } else {
         const posterBytes = result.poster ?? new Uint8Array();
         const posterId = (await api.uploadPrivateBlob(token, await vault.encrypt(posterBytes))).id;
         const name = result.mime === 'video/webm' ? 'ai-clip.webm' : 'ai-clip.mp4';
         const source = new File([result.blob], name, { type: result.mime });
         const sealed = await vault.encryptVideo(source, (bytes) => api.uploadPrivateBlob(token, bytes).then((r) => r.id));
-        await api.sendPrivateMessage(token, await vault.seal({
-          t: 'video',
+        const videoPayload = {
+          t: 'video' as const,
           mime: result.mime,
           size: sealed.size,
           duration: result.duration ?? 0,
@@ -506,116 +506,26 @@ export default function PrivateGallery({
           sent_at: now,
           taken_at: now,
           hasAudio: Boolean(result.hasAudio),
-        }), undefined, [...sealed.chunks, posterId]);
-        await recordMembership(token, vault, 'add', [posterId]);
+        };
+        if (destination.chat) {
+          await api.sendPrivateMessage(token, await vault.seal(videoPayload), undefined, [...sealed.chunks, posterId]);
+          await recordMembership(token, vault, destination.gallery ? 'add' : 'remove', [posterId]);
+        } else {
+          await api.addPrivateGalleryEntry(token, await vault.seal(videoPayload));
+        }
       }
       await refetchEntries();
-      onChanged();
+      if (destination.chat) onChanged();
       setShowVideoStudio(false);
       setVideoPictures([]);
       stopSelecting();
-      toast.success('Sent, and kept in the gallery.');
+      if (destination.gallery && destination.chat) toast.success('Sent to the chat and added to the gallery.');
+      else if (destination.gallery) toast.success('Added to the gallery.');
+      else toast.success('Sent to the chat.');
     } catch (error) {
       toast.error(errorText(error, 'The clip could not be stored.'));
     } finally {
       setVideoSaving(false);
-    }
-  };
-
-  async function loadRgbaFromUrl(url: string, side: number): Promise<RgbaPlane> {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('Could not load a selected picture.'));
-      image.src = url;
-    });
-    const canvas = document.createElement('canvas');
-    const scale = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Could not read the selected picture.');
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    const rgba = new Float32Array(canvas.width * canvas.height * 4);
-    for (let i = 0; i < rgba.length; i++) rgba[i] = data[i] / 255;
-    return { width: canvas.width, height: canvas.height, data: rgba };
-  }
-
-  const openLivingPicture = async () => {
-    // The gallery shows the newest first; a film runs the way the day did.
-    const photos = [...livingPhotos].sort((a, b) => (a.takenAt ?? a.when) - (b.takenAt ?? b.when));
-    setLivingLoading(true);
-    try {
-      const planes: RgbaPlane[] = [];
-      for (const item of photos) {
-        const url = await vault.pictureUrl(await api.getPrivateBlob(token, item.blob), item.mime);
-        try {
-          planes.push(await loadRgbaFromUrl(url, workingSide(photos.length)));
-        } finally {
-          vault.revoke(url);
-        }
-      }
-      setLivingImages(planes);
-      setShowLivingPicture(true);
-    } catch (error) {
-      toast.error(errorText(error, 'Could not open those pictures.'));
-    } finally {
-      setLivingLoading(false);
-    }
-  };
-
-  const saveLivingPicture = async (result: LivingPictureResult) => {
-    setLivingSaving(true);
-    try {
-      const now = Math.floor(Date.now() / 1000);
-      if (result.mode === 'gif') {
-        // GIF fallback: store as an encrypted image (animated) in the gallery.
-        const gifBytes = new Uint8Array(await result.blob.arrayBuffer());
-        const sealedGif = await vault.encrypt(gifBytes);
-        const gifId = (await api.uploadPrivateBlob(token, sealedGif)).id;
-        await api.sendPrivateMessage(token, await vault.seal({
-          t: 'image',
-          blob: gifId,
-          mime: 'image/gif',
-          name: 'Living picture.gif',
-          sent_at: now,
-        }), undefined, [gifId]);
-        await recordMembership(token, vault, 'add', [gifId]);
-      } else {
-        const posterId = (await api.uploadPrivateBlob(token, await vault.encrypt(new Uint8Array(await result.poster.arrayBuffer())))).id;
-        const source = new File([result.blob], `living-picture.${result.mode === 'mp4' ? 'mp4' : 'webm'}`, { type: result.mime });
-        const sealed = await vault.encryptVideo(source, (bytes) => api.uploadPrivateBlob(token, bytes).then((r) => r.id));
-        await api.sendPrivateMessage(token, await vault.seal({
-          t: 'video',
-          mime: result.mime,
-          size: sealed.size,
-          duration: result.duration,
-          width: result.width,
-          height: result.height,
-          poster: posterId,
-          chunks: sealed.chunks,
-          clip: sealed.clip,
-          chunk_bytes: sealed.chunk_bytes,
-          name: source.name,
-          sent_at: now,
-          taken_at: now,
-          hasAudio: false,
-        }), undefined, [...sealed.chunks, posterId]);
-        await recordMembership(token, vault, 'add', [posterId]);
-      }
-
-      await refetchEntries();
-      onChanged();
-      setShowLivingPicture(false);
-      setLivingImages([]);
-      stopSelecting();
-      toast.success('Sent, and kept in the gallery.');
-    } catch (error) {
-      throw new Error(errorText(error, 'The film is made but could not be stored.'), { cause: error });
-    } finally {
-      setLivingSaving(false);
     }
   };
 
@@ -627,12 +537,14 @@ export default function PrivateGallery({
     void history.refetch();
   };
 
-  /** Remove a picture that was added to the gallery: its entry, then its encrypted blob (and its edits). */
+  /** Remove a picture or clip that was added straight to the gallery: its entry, encrypted blobs, and edits. */
   const removeEntry = async (item: GalleryItem, quiet = false) => {
     if (!item.entryId) return;
     try {
       await api.deletePrivateGalleryEntry(token, item.entryId);
-      await api.deletePrivateBlob(token, item.blob).catch(() => {});
+      for (const blob of itemBlobs(item)) {
+        await api.deletePrivateBlob(token, blob).catch(() => {});
+      }
       await deleteGalleryEdits(token, added, [item.blob]);
       setChosen(undefined);
       void entries.refetch();
@@ -668,7 +580,7 @@ export default function PrivateGallery({
   const [takingOut, setTakingOut] = useState(false);
 
   const chosenItems = shown.filter((item) => selectedSet.has(item.blob));
-  const livingPhotos = chosenItems.filter((item) => !item.video && !item.audio);
+  const selectedPhotos = chosenItems.filter((item) => !item.video && !item.audio);
   const takeOutable = chosenItems.filter(removable);
   const deletable = chosenItems.filter((item) => item.own);
   const deleteSelected = async () => {
@@ -1295,23 +1207,11 @@ export default function PrivateGallery({
           >
             <Play size={15} className="fill-white" aria-hidden /> Slideshow
           </button>
-          {livingPhotos.length >= 2 && livingPhotos.length <= MAX_LIVING_PICTURES && (
-            <button
-              type="button"
-              disabled={livingLoading}
-              onClick={() => void openLivingPicture()}
-              data-testid="private-gallery-selection-bring-to-life"
-              className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-4 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60"
-            >
-              {livingLoading ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Sparkles size={15} aria-hidden />}
-              {livingLoading ? 'Opening...' : 'Bring to life'}
-            </button>
-          )}
-          {livingPhotos.length >= 1 && livingPhotos.length <= 10 && (
+          {selectedPhotos.length >= 1 && selectedPhotos.length <= 10 && (
             <button
               type="button"
               disabled={videoLoading}
-              onClick={() => void openVideoStudio(livingPhotos)}
+              onClick={() => void openVideoStudio(selectedPhotos)}
               data-testid="private-gallery-selection-animate"
               className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-4 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60"
             >
@@ -1319,7 +1219,7 @@ export default function PrivateGallery({
               {videoLoading ? 'Opening...' : 'Animate with AI'}
             </button>
           )}
-          {livingPhotos.length >= 2 && livingPhotos.length <= 9 && (
+          {selectedPhotos.length >= 2 && selectedPhotos.length <= 9 && (
             <button
               type="button"
               disabled={collageLoading}
@@ -1521,18 +1421,6 @@ export default function PrivateGallery({
             // once the slideshow (and its full screen) is gone, or leaving it would take the focus back.
             if (last) window.requestAnimationFrame(() => landOnTile(last.blob));
           }}
-        />
-      )}
-      {showLivingPicture && (
-        <LivingPictureEditor
-          images={livingImages}
-          onCancel={() => {
-            if (livingSaving) return;
-            setShowLivingPicture(false);
-            setLivingImages([]);
-          }}
-          note="It is sent in your chat, encrypted, and kept in the gallery."
-          onMake={saveLivingPicture}
         />
       )}
       {showCollage && collagePictures.length >= 2 && (
