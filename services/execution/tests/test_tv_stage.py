@@ -799,29 +799,36 @@ def test_webos_app_never_coming_to_the_front_is_a_failure_so_the_browser_tries(m
 
 def test_show_via_webos_app_reports_did_not_answer_when_no_host(monkeypatch, tmp_path):
     """When _webos_find_host returns no host, show_via_webos_app says the TV did not answer."""
-    async def host_returns_none(*_a, **_k):
-        # Return no host and no key: the host check runs first after our reorder.
-        return "", None
+    import sys as _sys
+    import types as _types
+
+    monkeypatch.setitem(_sys.modules, "aiowebostv", _types.SimpleNamespace(WebOsClient=None))
 
     monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    async def host_returns_none(*_a, **_k):
+        return "", None
+
     monkeypatch.setattr(tv_stage, "_webos_find_host", host_returns_none)
     monkeypatch.setattr(tv_stage, "WEBOS_APP_FRONT_WAIT_S", 0.05)
 
     screen = tv_stage.build_screens([_ha_tv("media_player.living_room_tv", "Living Room TV", "webos")], [])[0]
 
-    async def fake_find(_eid, _ha_url, _ha_token):
-        return screen
-
-    monkeypatch.setattr(tv_stage, "find_screen", fake_find)
-
-    out = asyncio.run(tv_stage.show("ha:media_player.living_room_tv", "http://h/tv/ZION", "", ""))
-    # show() returns {"success": False, "error": ..., "attempts": [...]}
-    assert out["success"] is False
-    assert "did not answer on the network" in out["error"], f"Expected 'did not answer on the network' but got: {out['error']}"
+    out = asyncio.run(tv_stage.show_via_webos_app(screen, "http://h/tv/ZION", "", ""))
+    assert out["ok"] is False
+    assert out["detail"] == f"{screen['name']} did not answer on the network. Is it on?", \
+        f"Expected 'did not answer on the network' but got: {out['detail']}"
 
 
 def test_show_via_webos_app_reports_not_allowed_when_host_found_but_key_mismatch(monkeypatch, tmp_path):
     """When _webos_find_host returns a host but trusted_key is None (id mismatch), show_via_webos_app says has not allowed Jarvis yet."""
+    import sys as _sys
+    import types as _types
+
+    monkeypatch.setitem(_sys.modules, "aiowebostv", _types.SimpleNamespace(WebOsClient=None))
+
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
     # First ensure there IS a stored key so we test the id-mismatch path, not the no-key path.
     tv_stage._webos_remember("media_player.living_room_tv", client_key="granted-key")
 
@@ -829,21 +836,15 @@ def test_show_via_webos_app_reports_not_allowed_when_host_found_but_key_mismatch
         # Return a host but with trusted_key None to simulate stable id mismatch
         return "192.168.1.50", None
 
-    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
     monkeypatch.setattr(tv_stage, "_webos_find_host", host_returns_with_key)
     monkeypatch.setattr(tv_stage, "WEBOS_APP_FRONT_WAIT_S", 0.05)
 
     screen = tv_stage.build_screens([_ha_tv("media_player.living_room_tv", "Living Room TV", "webos")], [])[0]
 
-    async def fake_find(_eid, _ha_url, _ha_token):
-        return screen
-
-    monkeypatch.setattr(tv_stage, "find_screen", fake_find)
-
-    out = asyncio.run(tv_stage.show("ha:media_player.living_room_tv", "http://h/tv/ZION", "", ""))
-    # show() returns {"success": False, "error": ..., "attempts": [...]}
-    assert out["success"] is False
-    assert "has not allowed Jarvis yet" in out["error"], f"Expected 'has not allowed Jarvis yet' but got: {out['error']}"
+    out = asyncio.run(tv_stage.show_via_webos_app(screen, "http://h/tv/ZION", "", ""))
+    assert out["ok"] is False
+    assert out["detail"] == "This TV has not allowed Jarvis yet", \
+        f"Expected 'has not allowed Jarvis yet' but got: {out['detail']}"
 
 
 def test_closing_closes_the_games_app_when_it_is_the_one_in_front(monkeypatch, tmp_path):
