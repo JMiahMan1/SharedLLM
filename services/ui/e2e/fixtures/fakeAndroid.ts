@@ -182,6 +182,7 @@ export async function fakeAndroid(page: Page, state: FakeAndroidState): Promise<
       nativePromise: (plugin: string, method: string, options: Bag) =>
         new Promise((resolve) => setTimeout(() => resolve(answer(plugin, method, options)), 10)),
       nativeCallback: () => 'cb',
+      isPluginAvailable: (plugin: string) => Boolean((plugins as Record<string, string[]>)[plugin]),
     };
   }, { plugins: state.photoBackup ? { ...PLUGINS, ...PHOTO_BACKUP } : PLUGINS, initial: { ...state, nearby: { ...NEARBY_DEVICE, ...(state.nearby ?? {}) } } });
 }
