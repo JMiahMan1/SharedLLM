@@ -542,7 +542,7 @@ export default function Curator() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link to="/admin" className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10">Back to Admin</Link>
+          <Link to="/admin" className="inline-flex min-h-11 items-center px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10">Back to Admin</Link>
           <button
             type="button"
             onClick={() => {
@@ -552,7 +552,7 @@ export default function Curator() {
               void queryClient.invalidateQueries({ queryKey: ['curator-operator-models', activeSessionId] });
               void queryClient.invalidateQueries({ queryKey: ['curator-operator-confirmations'] });
             }}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10"
+            className="inline-flex min-h-11 items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-200 hover:bg-white/10"
           >
             <RefreshCw size={14} /> Refresh
           </button>
@@ -625,7 +625,7 @@ export default function Curator() {
                 type="button"
                 disabled={sendMutation.isPending || !messageText.trim() || !activeSessionId}
                 onClick={() => sendMutation.mutate()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm disabled:opacity-50"
+                className="inline-flex min-h-11 items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm disabled:opacity-50"
               >
                 {sendMutation.isPending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
                 Send message
