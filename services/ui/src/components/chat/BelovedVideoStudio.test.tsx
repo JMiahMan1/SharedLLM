@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { BelovedVideoStudio, type BelovedVideoPhoto } from './BelovedVideoStudio';
+import { BelovedVideoStudio, type BelovedVideoPhoto, type BelovedVideoResult } from './BelovedVideoStudio';
 
 const createVideoJob = vi.hoisted(() => vi.fn());
 const readClip = vi.hoisted(() => vi.fn());
@@ -11,14 +11,7 @@ vi.mock('../../services/api', async (importOriginal) => {
     ...actual,
     api: {
       ...(actual.api as Record<string, unknown>),
-      createVideoJob: vi.fn().mockImplementation(async (payload: { output_format?: string; ref_images?: string[]; keyframes?: string[] }) => {
-        return {
-          status: 'SUCCESS',
-          data: [{ b64_json: payload.ref_images?.[0] || payload.keyframes?.[0] || '' }],
-          mime: payload.output_format === 'gif' ? 'image/gif' : 'video/mp4',
-          model: payload.model,
-        };
-      }),
+      createVideoJob,
     },
   };
 });
@@ -38,7 +31,7 @@ const threePhotos: BelovedVideoPhoto[] = [...photos, { url: FIELD, name: 'In the
 
 async function open(list: BelovedVideoPhoto[] = photos) {
   const onCancel = vi.fn();
-  const onMake = vi.fn(async (result: { kind: string; blob: Blob; mime: string }) => result);
+  const onMake = vi.fn(async (_result: BelovedVideoResult) => { void _result; });
   render(<BelovedVideoStudio photos={list} onCancel={onCancel} onMake={onMake} />);
   await waitFor(() => expect(screen.getByTestId('beloved-video-prompt')).toBeEnabled());
   fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Move naturally' } });
