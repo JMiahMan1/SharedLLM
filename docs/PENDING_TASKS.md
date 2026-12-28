@@ -47,11 +47,10 @@ Mail actions (mark read/unread, star/unstar, move, archive, delete) shipped
 in `f31affa33`. Remaining: Outlook Graph support, admin console/logs/spam,
 P4 automations, P5 opt-in insights/CalDAV/CardDAV. Owner: new `mail`
 service + gateway + identity + ui + automation + control_plane; cross-service
-with storage/rag/telemetry and calendar.
-mailbox/app passwords. Identity currently has no MailCow configuration or
-linked users yet. Remaining working questions are in the plan (Nextcloud
-private calendar migration, Azure app registration, shared/family mailboxes,
-provider defaults).
+with storage/rag/telemetry, calendar, mailbox/app passwords. Identity currently
+has no MailCow configuration or linked users yet; remaining working questions
+are in the plan (Nextcloud private calendar migration, Azure app registration,
+shared/family mailboxes, provider defaults).
 
 - A full mail client like K-9 Mail, inside Jarvis (requested 2026-12-23): push
   and offline mail, all folder and message actions, swipe, identities and

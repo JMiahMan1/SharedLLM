@@ -20,7 +20,7 @@ function Section({ title, count, children }: { title: string; count: number; chi
     <div className="rounded-xl border border-white/10">
       <button type="button" className="flex min-h-11 w-full items-center justify-between px-3 text-left" aria-expanded={open}
         onClick={() => setOpen((v) => !v)}>
-        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{title}{count ? ` (${count})` : ''}</span>
+        <span className="text-xs font-black uppercase tracking-widest text-slate-400">{title}{count ? ` (${count})` : ''}</span>
         {open ? <ChevronUp size={16} className="text-slate-400" /> : <ChevronDown size={16} className="text-slate-400" />}
       </button>
       {open && <div className="space-y-2 border-t border-white/5 p-3">{children}</div>}
