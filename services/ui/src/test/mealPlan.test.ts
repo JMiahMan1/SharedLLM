@@ -34,6 +34,26 @@ describe('mealPlan', () => {
     expect(parseMealPlan(body)).toEqual(plan);
   });
 
+  it('reads pipe-separated day lines as well as middle-dot saved plans', () => {
+    const pipePlan = [
+      '# Meal plan',
+      'Tags: #meal-plan',
+      '',
+      '- [x] Mon | Chicken Chili',
+      '- [ ] Tue | Beef tacos',
+      '- [ ] Wed',
+    ].join('\n');
+    const plan = parseMealPlan(pipePlan);
+    expect(plan.Mon).toEqual({ title: 'Chicken Chili', cooked: true });
+    expect(plan.Tue).toEqual({ title: 'Beef tacos', cooked: false });
+    expect(plan.Wed).toEqual({ title: null, cooked: false });
+
+    // Saved notes keep the original middle-dot format and still round-trip.
+    const body = buildMealPlan(plan);
+    expect(body).toContain('- [ ] Tue \u00b7 Beef tacos');
+    expect(parseMealPlan(body)).toEqual(plan);
+  });
+
   it('reads the level tag from a stored recipe', () => {
     const body = '# Pancakes\nCategory: Recipes\nTags: #level-2 #30-minutes\n\nflour';
     expect(planLevel(body)).toBe('2');
