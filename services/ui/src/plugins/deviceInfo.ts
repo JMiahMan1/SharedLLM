@@ -11,7 +11,7 @@ export interface DeviceInfoPluginInterface {
   getFormFactor(): Promise<{ formFactor: MobileFormFactor | null }>;
   /** Build-time app flavor / default start route (native Android only). */
   getAppInfo(): Promise<{ appFlavor: string; defaultStartRoute: string }>;
-  /** Launch an installed companion split APK (beloved/family/kiosk) from the main app. */
+  /** Launch an installed companion split APK (beloved/family/bible/kiosk) from the main app. */
   launchCompanionApp(options: { flavor: string; route?: string }): Promise<{ launched: boolean; packageName?: string }>;
 }
 

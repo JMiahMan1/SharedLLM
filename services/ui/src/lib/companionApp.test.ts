@@ -36,6 +36,8 @@ describe('companionApp', () => {
     expect(companionFlavorForPath('/beloved')).toBe('beloved');
     expect(companionFlavorForPath('/family')).toBe('family');
     expect(companionFlavorForPath('/family/member/alex')).toBe('family');
+    expect(companionFlavorForPath('/bible')).toBe('bible');
+    expect(companionFlavorForPath('/bible/plan/1')).toBe('bible');
     expect(companionFlavorForPath('/family-circle')).toBeNull();
     expect(companionFlavorForPath('/devices')).toBeNull();
   });

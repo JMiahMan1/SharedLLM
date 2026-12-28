@@ -4,12 +4,13 @@ import { Capacitor } from '@capacitor/core';
 import { getAppFlavor } from './appUpdater';
 import DeviceInfo from '../plugins/deviceInfo';
 
-export type CompanionFlavor = 'beloved' | 'family';
+export type CompanionFlavor = 'beloved' | 'family' | 'bible';
 
 /** Map an in-app route to its standalone companion APK flavor, if any. */
 export function companionFlavorForPath(pathname: string): CompanionFlavor | null {
   if (pathname === '/beloved' || pathname.startsWith('/beloved/')) return 'beloved';
   if (pathname === '/family' || pathname.startsWith('/family/')) return 'family';
+  if (pathname === '/bible' || pathname.startsWith('/bible/')) return 'bible';
   return null;
 }
 
@@ -34,7 +35,7 @@ export async function tryLaunchCompanionApp(pathname: string, search = ''): Prom
 }
 
 /**
- * Route watcher that hands off /beloved and /family navigation to an installed
+ * Route watcher that hands off /beloved, /family, and /bible navigation to an installed
  * companion APK when running inside the main ("full") Android app.
  */
 export function CompanionAppRedirect() {

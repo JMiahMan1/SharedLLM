@@ -21,6 +21,12 @@
       "route": "/family",
       "launcherBackground": "#4f8fdc"
     },
+    "bible": {
+      "applicationIdSuffix": ".bible",
+      "displayName": "Jarvis Bible",
+      "route": "/bible",
+      "launcherBackground": "#5B21B6"
+    },
     "kiosk": {
       "applicationIdSuffix": ".kiosk",
       "displayName": "Jarvis Kiosk",
