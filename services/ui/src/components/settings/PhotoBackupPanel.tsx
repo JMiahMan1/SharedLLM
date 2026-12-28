@@ -106,7 +106,6 @@ export default function PhotoBackupPanel() {
     // yank a reader who has scrolled on back to this panel.
     let userScrolled = false;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
-    let hardCapTimer: ReturnType<typeof setTimeout> | undefined;
     let observer: ResizeObserver | undefined;
 
     const cleanup = () => {
@@ -136,7 +135,7 @@ export default function PhotoBackupPanel() {
 
     scrollInto();
     scheduleSettle();
-    hardCapTimer = setTimeout(cleanup, 2000);
+    const hardCapTimer = setTimeout(cleanup, 2000);
 
     window.addEventListener('wheel', onUserScroll, { passive: true });
     window.addEventListener('touchstart', onUserScroll, { passive: true });
