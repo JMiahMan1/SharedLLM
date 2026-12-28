@@ -233,7 +233,7 @@ function ConfirmationCard({
             id={`curator-confirmation-note-${confirmation.id}`}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
+            className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-base text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
             placeholder="Why you approved or rejected this action"
             aria-label="Decision note"
           />
@@ -242,7 +242,7 @@ function ConfirmationCard({
               type="button"
               disabled={busy}
               onClick={() => onDecide(confirmation.id, 'approved', note)}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500/30 text-emerald-200 text-sm font-bold disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl min-h-11 bg-emerald-600/20 border border-emerald-500/30 text-emerald-200 text-sm font-bold disabled:opacity-50"
             >
               <ShieldCheck size={14} /> Approve
             </button>
@@ -250,7 +250,7 @@ function ConfirmationCard({
               type="button"
               disabled={busy}
               onClick={() => onDecide(confirmation.id, 'rejected', note)}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-red-600/20 border border-red-500/30 text-red-200 text-sm font-bold disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl min-h-11 bg-red-600/20 border border-red-500/30 text-red-200 text-sm font-bold disabled:opacity-50"
             >
               <XCircle size={14} /> Reject
             </button>
@@ -572,7 +572,7 @@ export default function Curator() {
                 id="curator-operator-session"
                 value={activeSessionId}
                 onChange={(e) => setSelectedSessionId(e.target.value)}
-                className="bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white max-w-[260px]"
+                className="bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-base text-white max-w-[260px]"
               >
                 {(sessionsQuery.data?.chats || []).map((s) => (
                   <option key={s.id} value={s.id}>{shortId(s.id, 24)}{s.title ? ` - ${s.title}` : ''}</option>
@@ -605,7 +605,7 @@ export default function Curator() {
                   onChange={(e) => setMessageText(e.target.value)}
                   rows={4}
                   placeholder="Describe what you want the Curator Operator to do..."
-                  className="w-full bg-black/20 border border-white/10 rounded-2xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
+                  className="w-full bg-black/20 border border-white/10 rounded-2xl px-4 py-3 text-base text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
                 />
               </div>
               <div className="w-full sm:w-44">
@@ -614,7 +614,7 @@ export default function Curator() {
                   id="curator-operator-delivery"
                   value={delivery}
                   onChange={(e) => setDelivery(e.target.value as CuratorDelivery)}
-                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-3 text-sm text-white"
+                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-3 text-base text-white"
                 >
                   {DELIVERY_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </select>
@@ -916,7 +916,7 @@ export default function Curator() {
                   rows={3}
                   placeholder="Message to the job session..."
                   aria-label="Message to job session"
-                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
+                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-base text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
                 />
               </div>
               <div className="w-full md:w-40">
@@ -937,7 +937,7 @@ export default function Curator() {
                 type="button"
                 disabled={jobActionBusy || !jobMessageText.trim()}
                 onClick={() => void sendJobMessage()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
               >
                 {jobActionBusy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Send to job
               </button>
@@ -945,7 +945,7 @@ export default function Curator() {
                 type="button"
                 disabled={jobActionBusy}
                 onClick={() => void cancelJob()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-600/15 border border-red-500/30 text-red-200 font-bold text-sm disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-red-600/15 border border-red-500/30 text-red-200 font-bold text-sm disabled:opacity-50"
               >
                 {jobActionBusy ? <Loader2 size={14} className="animate-spin" /> : <XCircle size={14} />}
                 {cancelConfirmationId ? 'Retry cancel (awaiting confirmation)' : 'Cancel job'}
