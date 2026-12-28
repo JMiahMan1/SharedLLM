@@ -15033,9 +15033,14 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         return None, "output_format must be 'video' or 'gif'."
 
     def _images(field: str) -> tuple[list[bytes], str | None]:
+        """Decode an optional list of photos; absent is fine, invalid is not."""
         values = body.get(field)
-        if not isinstance(values, list) or not values:
+        if values is None:
+            return [], None
+        if not isinstance(values, list):
             return [], f"{field} must be a list of base64 images."
+        if not values:
+            return [], None
         if len(values) > _VIDEO_JOB_MAX_IMAGES:
             return [], f"{field} is limited to {_VIDEO_JOB_MAX_IMAGES} photos."
         decoded: list[bytes] = []
