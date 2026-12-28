@@ -542,7 +542,8 @@ def test_the_lg_browser_opens_directly_and_the_pairing_key_is_kept(monkeypatch, 
     monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
 
     async def host(*_a, **_k):
-        return "172.16.4.156"
+        stored = tv_stage._webos_store().get("media_player.living_room_tv") or {}
+        return "172.16.4.156", stored.get("client_key")
 
     async def no_sleep(*_a, **_k):
         return None
@@ -717,7 +718,8 @@ def _games_tv_fakes(monkeypatch, tmp_path):
     _FakeGamesTV.raise_on_list = False
 
     async def host(*_a, **_k):
-        return "172.16.4.156"
+        stored = tv_stage._webos_store().get("media_player.living_room_tv") or {}
+        return "172.16.4.156", stored.get("client_key")
 
     async def no_sleep(*_a, **_k):
         return None
@@ -795,6 +797,56 @@ def test_webos_app_never_coming_to_the_front_is_a_failure_so_the_browser_tries(m
     assert _FakeGamesTV.instances[0].launches == [("com.alpaca.familygames", {"contentTarget": "http://h/tv/ZION"})]
 
 
+def test_show_via_webos_app_reports_did_not_answer_when_no_host(monkeypatch, tmp_path):
+    """When _webos_find_host returns no host, show_via_webos_app says the TV did not answer."""
+    import sys as _sys
+    import types as _types
+
+    monkeypatch.setitem(_sys.modules, "aiowebostv", _types.SimpleNamespace(WebOsClient=None))
+
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    async def host_returns_none(*_a, **_k):
+        return "", None
+
+    monkeypatch.setattr(tv_stage, "_webos_find_host", host_returns_none)
+    monkeypatch.setattr(tv_stage, "WEBOS_APP_FRONT_WAIT_S", 0.05)
+
+    screen = tv_stage.build_screens([_ha_tv("media_player.living_room_tv", "Living Room TV", "webos")], [])[0]
+
+    out = asyncio.run(tv_stage.show_via_webos_app(screen, "http://h/tv/ZION", "", ""))
+    assert out["ok"] is False
+    assert out["detail"] == f"{screen['name']} did not answer on the network. Is it on?", \
+        f"Expected 'did not answer on the network' but got: {out['detail']}"
+
+
+def test_show_via_webos_app_reports_not_allowed_when_host_found_but_key_mismatch(monkeypatch, tmp_path):
+    """When _webos_find_host returns a host but trusted_key is None (id mismatch), show_via_webos_app says has not allowed Jarvis yet."""
+    import sys as _sys
+    import types as _types
+
+    monkeypatch.setitem(_sys.modules, "aiowebostv", _types.SimpleNamespace(WebOsClient=None))
+
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    # First ensure there IS a stored key so we test the id-mismatch path, not the no-key path.
+    tv_stage._webos_remember("media_player.living_room_tv", client_key="granted-key")
+
+    async def host_returns_with_key(*_a, **_k):
+        # Return a host but with trusted_key None to simulate stable id mismatch
+        return "192.168.1.50", None
+
+    monkeypatch.setattr(tv_stage, "_webos_find_host", host_returns_with_key)
+    monkeypatch.setattr(tv_stage, "WEBOS_APP_FRONT_WAIT_S", 0.05)
+
+    screen = tv_stage.build_screens([_ha_tv("media_player.living_room_tv", "Living Room TV", "webos")], [])[0]
+
+    out = asyncio.run(tv_stage.show_via_webos_app(screen, "http://h/tv/ZION", "", ""))
+    assert out["ok"] is False
+    assert out["detail"] == "This TV has not allowed Jarvis yet", \
+        f"Expected 'has not allowed Jarvis yet' but got: {out['detail']}"
+
+
 def test_closing_closes_the_games_app_when_it_is_the_one_in_front(monkeypatch, tmp_path):
     _games_tv_fakes(monkeypatch, tmp_path)
     tv_stage._webos_remember("media_player.living_room_tv", host="172.16.4.156", client_key="k")
@@ -833,3 +885,323 @@ def test_a_tv_is_said_to_have_the_games_app_only_when_it_said_so(monkeypatch, tm
     _FakeGamesTV.app_list = []
     _show_on_webos(monkeypatch)
     assert listed() is False
+
+
+# --------------------------------------------------------------------------- hub address lookup
+
+def test_webos_find_host_prefers_hub_address_and_remembers_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    async def no_router():
+        return {}
+
+    async def find_host(*_a, **_k):
+        return None
+
+    async def hub_returns(_entity_id):
+        return {"host": "192.0.2.50", "id": "tv-uuid-1"}
+
+    async def port_open(ip, port=8009):
+        return ip == "192.0.2.50"
+
+    monkeypatch.setattr(tv_stage, "_router_status", no_router)
+    monkeypatch.setattr(tv_stage, "_hub_entry_address", hub_returns)
+    monkeypatch.setattr(tv_stage, "_entity_ip", find_host)
+    monkeypatch.setattr(tv_stage, "_port_open", port_open)
+    tv_stage._webos_remember("media_player.living_room_tv", host="192.0.2.10", client_key="keep-key")
+    screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
+    host, key = asyncio.run(tv_stage._webos_find_host(screen, "u", "t"))
+    assert host == "192.0.2.50"
+    assert key == "keep-key"
+    stored = tv_stage._webos_store()["media_player.living_room_tv"]
+    assert stored["host"] == "192.0.2.50" and stored["client_key"] == "keep-key"
+
+
+def test_webos_find_host_falls_back_when_hub_address_is_silent(monkeypatch, tmp_path):
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    async def no_router():
+        return {}
+
+    async def hub_answers_elsewhere(_entity_id):
+        # The hub answers with a DIFFERENT address than the remembered one.
+        return {"host": "192.0.2.50", "id": "tv-uuid-1"}
+
+    async def remembered_answers(ip, port=8009):
+        return ip == "192.0.2.10"
+
+    async def no_rescan(_entity_id):
+        return None
+
+    monkeypatch.setattr(tv_stage, "_router_status", no_router)
+    monkeypatch.setattr(tv_stage, "_hub_entry_address", hub_answers_elsewhere)
+    monkeypatch.setattr(tv_stage, "_hub_rescan_entry_address", no_rescan)
+    monkeypatch.setattr(tv_stage, "_entity_ip", lambda *_a, **_k: asyncio.sleep(0, result=""))
+    monkeypatch.setattr(tv_stage, "_port_open", remembered_answers)
+    tv_stage._webos_remember("media_player.living_room_tv", host="192.0.2.10")
+    screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
+    host, _key = asyncio.run(tv_stage._webos_find_host(screen, "u", "t"))
+    assert host == "192.0.2.10"
+    # The hub's address did not answer, so the remembered one stays as it was.
+    stored = tv_stage._webos_store()["media_player.living_room_tv"]
+    assert stored["host"] == "192.0.2.10"
+
+
+def test_webos_find_host_asks_nothing_when_hub_is_unreachable(monkeypatch, tmp_path):
+    import aiohttp
+
+    import services.common.hub_login as hub_login_module
+
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    calls = []
+
+    class FakeSession:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        def get(self, url, headers=None, **kwargs):
+            calls.append({"url": url, "headers": headers})
+            raise OSError("no hub reachable")
+
+    async def no_router():
+        return {}
+
+    async def remembered_answers(ip, port=8009):
+        return ip == "192.0.2.10"
+
+    monkeypatch.setattr(aiohttp, "ClientSession", FakeSession)
+    monkeypatch.setattr(hub_login_module, "stack_login", lambda: None)
+    monkeypatch.setattr(tv_stage, "_router_status", no_router)
+    monkeypatch.setattr(tv_stage, "_entity_ip", lambda *_a, **_k: asyncio.sleep(0, result=""))
+    monkeypatch.setattr(tv_stage, "_port_open", remembered_answers)
+    tv_stage._webos_remember("media_player.living_room_tv", host="192.0.2.10", client_key="keep-key")
+    screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
+    host, key = asyncio.run(tv_stage._webos_find_host(screen, "u", "t"))
+    assert host == "192.0.2.10"
+    assert key == "keep-key"
+    assert tv_stage._webos_store()["media_player.living_room_tv"]["client_key"] == "keep-key"
+    assert calls == []
+
+
+def test_webos_find_host_rescans_by_stable_id_when_no_candidate_answers(monkeypatch, tmp_path):
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    async def no_router():
+        return {}
+
+    async def hub_knows_nothing(_entity_id):
+        return None
+
+    rescan_calls = []
+
+    async def rescan(_entity_id):
+        rescan_calls.append(_entity_id)
+        return {"host": "192.0.2.77", "id": "tv-uuid-1"}
+
+    # Nothing answers except the rescanned address.
+    async def answers_rescanned_only(ip, port=8009):
+        return ip == "192.0.2.77"
+
+    monkeypatch.setattr(tv_stage, "_router_status", no_router)
+    monkeypatch.setattr(tv_stage, "_hub_entry_address", hub_knows_nothing)
+    monkeypatch.setattr(tv_stage, "_hub_rescan_entry_address", rescan)
+    monkeypatch.setattr(tv_stage, "_entity_ip", lambda *_a, **_k: asyncio.sleep(0, result=""))
+    monkeypatch.setattr(tv_stage, "_port_open", answers_rescanned_only)
+
+    # Hub knows nothing and the old remembered address does not answer.
+    tv_stage._webos_remember("media_player.living_room_tv", host="192.0.2.10", client_key="keep-key", device_id="tv-uuid-1")
+    screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
+
+    host, key = asyncio.run(tv_stage._webos_find_host(screen, "u", "t"))
+    assert host == "192.0.2.77"
+    assert key == "keep-key"  # same stable id -> key may be reused
+    assert rescan_calls == ["media_player.living_room_tv"]
+    stored = tv_stage._webos_store()["media_player.living_room_tv"]
+    assert stored["host"] == "192.0.2.77"
+    assert stored["client_key"] == "keep-key"
+    assert stored["device_id"] == "tv-uuid-1"
+
+
+def test_webos_find_host_refuses_stored_key_when_hub_id_differs(monkeypatch, tmp_path):
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    async def no_router():
+        return {}
+
+    async def hub_returns_different_device(_entity_id):
+        # Hub reports a DIFFERENT stable id than the one the key belongs to.
+        return {"host": "192.0.2.50", "id": "different-tv-uuid"}
+
+    async def port_open(ip, port=8009):
+        return ip == "192.0.2.50"
+
+    monkeypatch.setattr(tv_stage, "_router_status", no_router)
+    monkeypatch.setattr(tv_stage, "_hub_entry_address", hub_returns_different_device)
+    monkeypatch.setattr(tv_stage, "_entity_ip", lambda *_a, **_k: asyncio.sleep(0, result=""))
+    monkeypatch.setattr(tv_stage, "_port_open", port_open)
+    tv_stage._webos_remember(
+        "media_player.living_room_tv", host="192.0.2.10", client_key="keep-key", device_id="tv-uuid-1"
+    )
+    screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
+    host, key = asyncio.run(tv_stage._webos_find_host(screen, "u", "t"))
+    assert host == "192.0.2.50"
+    # The id differs: the stored pairing key must NOT be sent to this device.
+    assert key is None
+    stored = tv_stage._webos_store()["media_player.living_room_tv"]
+    # The address must not be remembered as the trusted device for this key.
+    assert stored["host"] == "192.0.2.10"
+    assert stored["client_key"] == "keep-key"
+    assert stored["device_id"] == "tv-uuid-1"
+
+
+def test_webos_find_host_refuses_rescan_result_with_different_id(monkeypatch, tmp_path):
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    async def no_router():
+        return {}
+
+    async def hub_knows_nothing(_entity_id):
+        return None
+
+    async def rescan(_entity_id):
+        # Rescan found a device whose stable id differs from the stored one.
+        return {"host": "192.0.2.77", "id": "different-tv-uuid"}
+
+    async def answers_rescanned_only(ip, port=8009):
+        return ip == "192.0.2.77"
+
+    monkeypatch.setattr(tv_stage, "_router_status", no_router)
+    monkeypatch.setattr(tv_stage, "_hub_entry_address", hub_knows_nothing)
+    monkeypatch.setattr(tv_stage, "_hub_rescan_entry_address", rescan)
+    monkeypatch.setattr(tv_stage, "_entity_ip", lambda *_a, **_k: asyncio.sleep(0, result=""))
+    monkeypatch.setattr(tv_stage, "_port_open", answers_rescanned_only)
+
+    tv_stage._webos_remember("media_player.living_room_tv", host="192.0.2.10", client_key="keep-key", device_id="tv-uuid-1")
+    screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
+
+    host, key = asyncio.run(tv_stage._webos_find_host(screen, "u", "t"))
+    assert host == "192.0.2.77"
+    # The id differs: no stored pairing key may be sent to this device.
+    assert key is None
+    stored = tv_stage._webos_store()["media_player.living_room_tv"]
+    # The address must not be remembered as the trusted device for this key.
+    assert stored["host"] == "192.0.2.10"
+    assert stored["client_key"] == "keep-key"
+    assert stored["device_id"] == "tv-uuid-1"
+
+
+def test_webos_find_host_refuses_key_for_router_candidate_with_unknown_id(monkeypatch, tmp_path):
+    """A router-named candidate resolved no stable id: the gate must not hand it
+    the stored pairing key or remember its address while an id is on file."""
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    async def no_router():
+        return {}
+
+    async def hub_knows_nothing(_entity_id):
+        return None
+
+    async def no_rescan(_entity_id):
+        return None
+
+    async def router():
+        return {"devices": {"aa": {"name": "LivingRoomTv", "ip": "192.0.2.77"}}}
+
+    async def answers_rescanned_only(ip, port=8009):
+        return ip == "192.0.2.77"  # the old remembered address is silent
+
+    monkeypatch.setattr(tv_stage, "_router_status", router)
+    monkeypatch.setattr(tv_stage, "_hub_entry_address", hub_knows_nothing)
+    monkeypatch.setattr(tv_stage, "_hub_rescan_entry_address", no_rescan)
+    monkeypatch.setattr(tv_stage, "_entity_ip", lambda *_a, **_k: asyncio.sleep(0, result=""))
+    monkeypatch.setattr(tv_stage, "_port_open", answers_rescanned_only)
+    tv_stage._webos_remember("media_player.living_room_tv", host="192.0.2.10", client_key="keep-key", device_id="tv-uuid-1")
+    screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
+    host, key = asyncio.run(tv_stage._webos_find_host(screen, "u", "t"))
+    assert host == "192.0.2.77"
+    # No id could be resolved for this candidate: no stored key, no remember.
+    assert key is None
+    stored = tv_stage._webos_store()["media_player.living_room_tv"]
+    assert stored["host"] == "192.0.2.10"
+    assert stored["client_key"] == "keep-key"
+    assert stored["device_id"] == "tv-uuid-1"
+
+
+def test_webos_find_host_refuses_key_when_hub_reports_no_id(monkeypatch, tmp_path):
+    """The hub route may answer with a host but an empty id; with an id on file
+    that unresolved candidate must not get the stored pairing key either."""
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+
+    async def no_router():
+        return {}
+
+    async def hub_returns_host_without_id(_entity_id):
+        return {"host": "192.0.2.50", "id": ""}
+
+    async def no_rescan(_entity_id):
+        return None
+
+    async def port_open(ip, port=8009):
+        return ip == "192.0.2.50"
+
+    monkeypatch.setattr(tv_stage, "_router_status", no_router)
+    monkeypatch.setattr(tv_stage, "_hub_entry_address", hub_returns_host_without_id)
+    monkeypatch.setattr(tv_stage, "_hub_rescan_entry_address", no_rescan)
+    monkeypatch.setattr(tv_stage, "_entity_ip", lambda *_a, **_k: asyncio.sleep(0, result=""))
+    monkeypatch.setattr(tv_stage, "_port_open", port_open)
+    tv_stage._webos_remember("media_player.living_room_tv", host="192.0.2.10", client_key="keep-key", device_id="tv-uuid-1")
+    screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
+    host, key = asyncio.run(tv_stage._webos_find_host(screen, "u", "t"))
+    assert host == "192.0.2.50"
+    # An empty hub id proves nothing: no stored key, no remember.
+    assert key is None
+    stored = tv_stage._webos_store()["media_player.living_room_tv"]
+    assert stored["host"] == "192.0.2.10"
+    assert stored["client_key"] == "keep-key"
+    assert stored["device_id"] == "tv-uuid-1"
+
+
+def test_hub_entry_address_never_sends_secret_to_foreign_ha_url(monkeypatch):
+    import aiohttp
+
+    import services.common.hub_login as hub_login_module
+
+    calls = []
+
+    class FakeSession:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        def get(self, url, headers=None, **kwargs):
+            calls.append({"url": url, "headers": headers})
+            raise OSError("no hub reachable")
+
+    monkeypatch.setattr(aiohttp, "ClientSession", FakeSession)
+
+    def fake_stack_login():
+        return ("http://homehub.test:8123", "stack-secret")
+
+    monkeypatch.setattr(hub_login_module, "stack_login", fake_stack_login)
+    monkeypatch.setattr(tv_stage, "_router_status", lambda: asyncio.sleep(0, result={}))
+    monkeypatch.setattr(tv_stage, "_entity_ip", lambda *_a, **_k: asyncio.sleep(0, result=""))
+
+    screen = {"entity_id": "media_player.living_room_tv", "name": "Living Room TV", "platform": "webos"}
+    # ha_url is a foreign address (person-typed in Settings): secret must NOT go there
+    asyncio.run(tv_stage._webos_find_host(screen, "http://foreign-ha.example:8123", "ha-token"))
+    assert len(calls) == 1
+    assert calls[0]["url"] == "http://homehub.test:8123/hub/entry_address/media_player.living_room_tv"
+    assert calls[0]["headers"].get("X-Internal-Secret") == "stack-secret"
+    assert "foreign-ha.example" not in calls[0]["url"]
