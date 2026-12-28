@@ -25,12 +25,13 @@ are unknown). ``ok`` otherwise.
 **Notices.** :func:`maybe_notify` sends one admin notice for an Echo that is ``degraded`` or ``offline``, and
 never twice for one episode: the notice's ``once`` key is the entry and the episode, and repeats are rate
 limited by :data:`NOTICE_COOLDOWN_S` so an Echo that flaps cannot spam the admins. An ``offline`` notice waits
-:data:`OFFLINE_NOTIFY_GRACE_S` of continuous offline first, so a brief reconnect blip is not reported; the live
-snapshot severity is still ``offline`` immediately. A snapshot that is ``ok`` again clears active episode
-tracking (keeping a cooldown marker while the cooldown is active) so the next episode notifies once more. The
-manager evaluates the snapshot and this notice in its own background loop (after each reconcile and microphone
-check) and when the Echo disconnects, using only state the hub already holds; the admin API is not needed for an
-alert to fire.
+:data:`OFFLINE_NOTIFY_GRACE_S` of continuous offline first, so a brief reconnect blip is not reported. A
+``degraded`` notice waits :data:`DEGRADED_NOTIFY_GRACE_S` of continuous degraded state first, so a single
+transient poll (for example one missed arbitration beacon) is not reported. The live snapshot severity is still
+reported immediately. A snapshot that is ``ok`` again clears active episode tracking (keeping a cooldown marker
+while the cooldown is active) so the next episode notifies once more. The manager evaluates the snapshot and
+this notice in its own background loop (after each reconcile and microphone check) and when the Echo
+disconnects, using only state the hub already holds; the admin API is not needed for an alert to fire.
 """
 from __future__ import annotations
 
@@ -47,6 +48,8 @@ ERROR_CHARS_MAX = 240
 NOTICE_COOLDOWN_S = 6 * 3600
 #: How long an Echo must stay offline before an offline notice fires (a brief reconnect blip is not an episode).
 OFFLINE_NOTIFY_GRACE_S = 90
+#: How long an Echo must stay degraded before a degraded notice fires (a single transient poll is not an episode).
+DEGRADED_NOTIFY_GRACE_S = 300.0
 #: The states a snapshot may have.
 SEVERITIES = ("ok", "degraded", "offline", "unknown")
 #: Where the notice bookkeeping lives in the hub's store.
@@ -368,15 +371,110 @@ def _notify_lock(hub: Any) -> asyncio.Lock:
     return lock
 
 
+def _issue_and_fix(snap: dict[str, Any]) -> tuple[str, str]:
+    """A concise (title_suffix, body) naming the primary problem and a concrete fix."""
+    reasons = [str(r) for r in (snap.get("reasons") or []) if str(r).strip()]
+    reason_text = " ".join(reasons).lower()
+    mic = snap.get("microphone") or {}
+    wake = snap.get("wake") or {}
+    arb = snap.get("arbitration") or {}
+    severity = snap.get("severity")
+
+    if severity == "offline":
+        detail = reasons[0] if reasons else "It is not connected to HomeHub."
+        body = (
+            f"{detail} "
+            "Check that the Echo has power and Wi-Fi, then wait for it to reconnect. "
+            "If it stays offline, reboot the Echo."
+        )
+        return "offline", body
+
+    mic_dead = mic.get("state") == "on" or bool(mic.get("dead_since"))
+    if mic_dead:
+        detail = str(mic.get("reason") or (reasons[0] if reasons else "Its microphone stream is not delivering audio."))
+        body = (
+            f"{detail} "
+            "The Echo cannot hear its wake word while the microphone is not streaming. "
+            "Reboot the Echo; if it keeps happening, check its logs on the device page."
+        )
+        return "microphone not streaming", body
+
+    if "arbitration beacon" in reason_text:
+        detail = reasons[0] if reasons else "HomeHub has not heard this Echo's arbitration beacon."
+        if "28930" not in detail:
+            detail = detail.rstrip(".") + " (HomeHub listens for its arbitration beacon on UDP 28930)."
+        body = (
+            f"{detail} "
+            "Check the Echo's Wi-Fi connection and that it is on the same network as HomeHub. "
+            "If it does not recover, reboot the Echo."
+        )
+        return "arbitration beacon missing", body
+
+    missing = wake.get("missing_models") or []
+    if missing:
+        names = ", ".join(str(m) for m in missing)
+        body = (
+            f"Its wanted wake word models are not installed: {names}. "
+            "Re-sync or reinstall the wake-word models from Devices, then confirm the Echo hears its wake word."
+        )
+        return "wake-word models missing", body
+
+    if not arb.get("logged_in", True):
+        detail = "HomeHub is not logged in to its settings API, so its wake word settings cannot be read."
+        for r in reasons:
+            lower = r.lower()
+            if "settings api" in lower or "logged in" in lower or "login" in lower:
+                detail = r
+                break
+        body = (
+            f"{detail} "
+            "Check the Echo's credentials or re-authenticate it in Devices, then confirm its settings load."
+        )
+        return "wake-word settings unreachable", body
+
+    if not arb.get("in_network", True):
+        detail = reasons[0] if reasons else "HomeHub does not hold this Echo's arbitration network key."
+        body = (
+            f"{detail} "
+            "Check the Echo's Wi-Fi connection and reboot the Echo. "
+            "If it does not rejoin, re-provision the Echo's network key from Devices."
+        )
+        return "arbitration network key missing", body
+
+    if wake.get("models_reason"):
+        detail = str(wake["models_reason"])
+        body = (
+            f"Its wake word models reported a problem: {detail} "
+            "Re-sync or reinstall the wake-word models from Devices, then check the Echo's wake-word settings."
+        )
+        return "wake-word models problem", body
+
+    if wake.get("sensitivity_reason"):
+        detail = str(wake["sensitivity_reason"])
+        body = (
+            f"Its wake word sensitivity reported a problem: {detail} "
+            "Check the wake-word sensitivity in Devices and adjust or re-apply it."
+        )
+        return "wake-word sensitivity problem", body
+
+    detail = reasons[0] if reasons else "HomeHub detected a health problem with this Echo."
+    body = (
+        f"{detail} "
+        "Open the Echo's device page in Devices to see the full health details, then reboot the Echo if it does not recover."
+    )
+    return "degraded", body
+
+
 async def maybe_notify(hub: Any, snap: dict[str, Any], *, notifier: Any = None,
                        now: float | None = None) -> bool:
     """One admin notice for a degraded or offline Echo; True when one was sent.
 
     De-duplicated per entry and episode (the ``once`` key), rate limited by :data:`NOTICE_COOLDOWN_S`, and
-    cleared once the Echo is ``ok`` again so a later episode notifies once more. An offline alert is held for
-    :data:`OFFLINE_NOTIFY_GRACE_S` of continuous offline first so a brief reconnect blip does not notify; the
-    live snapshot severity is unaffected. A hub without a store, or a notice telemetry refused, simply sends
-    nothing and says nothing: health is never changed by a notice.
+    cleared once the Echo is ``ok`` again so a later episode notifies once more. An offline or degraded alert is
+    held for :data:`OFFLINE_NOTIFY_GRACE_S` / :data:`DEGRADED_NOTIFY_GRACE_S` of continuous bad state first so a
+    brief reconnect blip or a single transient poll does not notify; the live snapshot severity is unaffected. A
+    hub without a store, or a notice telemetry refused, simply sends nothing and says nothing: health is never
+    changed by a notice.
     """
     entry_id = str(snap.get("entry_id") or "")
     store = _store(hub)
@@ -392,8 +490,8 @@ async def maybe_notify(hub: Any, snap: dict[str, Any], *, notifier: Any = None,
                 latest = store.get_kv(NOTICE_KV_KEY, {}) or {}
                 latest = dict(latest) if isinstance(latest, dict) else {}
                 # A real notification was sent: keep a cooldown marker while the cooldown is active so a
-                # rapid flap-reconnect-flap cannot spam. Sub-grace offline tracking (never notified) is
-                # dropped entirely so the next blip starts a fresh grace window.
+                # rapid flap-reconnect-flap cannot spam. Sub-grace offline/degraded tracking (never notified)
+                # is dropped entirely so the next blip starts a fresh grace window.
                 keep: dict[str, Any] | None = None
                 if isinstance(seen, dict) and "at" in seen:
                     try:
@@ -423,8 +521,9 @@ async def maybe_notify(hub: Any, snap: dict[str, Any], *, notifier: Any = None,
                 latest = store.get_kv(NOTICE_KV_KEY, {}) or {}
                 latest = dict(latest) if isinstance(latest, dict) else {}
                 base = dict(seen) if seen is not None else {}
+                base.pop("degraded_since", None)
                 base["offline_since"] = offline_since
-                base.setdefault("severity", severity)
+                base["severity"] = severity
                 latest[entry_id] = base
                 store.set_kv(NOTICE_KV_KEY, latest)
                 return False
@@ -433,6 +532,28 @@ async def maybe_notify(hub: Any, snap: dict[str, Any], *, notifier: Any = None,
             except (TypeError, ValueError):
                 offline_since_f = at
             if at - offline_since_f < OFFLINE_NOTIFY_GRACE_S:
+                return False
+
+        # Degraded grace period: require continuous degraded before alerting, so a single transient poll
+        # (e.g. one missed UDP 28930 arbitration beacon over Wi-Fi) does not fire a notification.
+        if severity == "degraded":
+            degraded_since = seen.get("degraded_since") if seen is not None else None
+            if degraded_since is None:
+                degraded_since = at
+                latest = store.get_kv(NOTICE_KV_KEY, {}) or {}
+                latest = dict(latest) if isinstance(latest, dict) else {}
+                base = dict(seen) if seen is not None else {}
+                base.pop("offline_since", None)
+                base["degraded_since"] = degraded_since
+                base["severity"] = severity
+                latest[entry_id] = base
+                store.set_kv(NOTICE_KV_KEY, latest)
+                return False
+            try:
+                degraded_since_f = float(degraded_since)
+            except (TypeError, ValueError):
+                degraded_since_f = at
+            if at - degraded_since_f < DEGRADED_NOTIFY_GRACE_S:
                 return False
 
         if isinstance(seen, dict):
@@ -447,8 +568,8 @@ async def maybe_notify(hub: Any, snap: dict[str, Any], *, notifier: Any = None,
                     pass
         from services.common import notify
 
-        title = f"{snap.get('name') or 'An Echo'} needs attention"
-        body = " ".join(snap.get("reasons") or []) or "Its health is degraded."
+        problem, body = _issue_and_fix(snap)
+        title = f"{snap.get('name') or 'An Echo'}: {problem}"
         payload = notify.notice(
             "@admins", "admin", title, body,
             link=notify.link("devices", hash="setup", focus=f"entry-{entry_id}"), priority=3,
@@ -469,6 +590,10 @@ async def maybe_notify(hub: Any, snap: dict[str, Any], *, notifier: Any = None,
             # Preserve when this offline episode started so the grace window is not reset by later calls.
             prev_offline_since = seen.get("offline_since") if isinstance(seen, dict) else None
             rec["offline_since"] = at if prev_offline_since is None else prev_offline_since
+        if severity == "degraded":
+            # Preserve when this degraded episode started so the grace window is not reset by later calls.
+            prev_degraded_since = seen.get("degraded_since") if isinstance(seen, dict) else None
+            rec["degraded_since"] = at if prev_degraded_since is None else prev_degraded_since
         latest[entry_id] = rec
         store.set_kv(NOTICE_KV_KEY, latest)
         return True
