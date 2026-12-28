@@ -261,48 +261,56 @@ def test_keyframes_photos_cannot_sneak_into_reference_mode(client, monkeypatch):
 
 def test_gif_output_is_transcoded_in_memory(monkeypatch, client):
     """GIF output: ffmpeg pipes, never disk; the job answers image/gif."""
-    # Build a tiny but real mp4-less stand-in: ffmpeg is not on PATH here, so
-    # patch the transcoder to prove the wiring without depending on ffmpeg.
+    # Patch the transcoder so the wiring is deterministic regardless of ffmpeg.
     video_bytes = b"\x00\x00\x00\x18ftypmp42fake-video-bytes"
     seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": base64.b64encode(video_bytes).decode()}]})
     _do_not_schedule(monkeypatch)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/ffmpeg" if name == "ffmpeg" else None)
+    monkeypatch.setattr(gateway_main, "_transcode_gif", lambda data: (b"GIF89a-fake-gif", None))
 
-    if shutil.which("ffmpeg"):
-        started = client.post(
-            "/api/videos/jobs",
-            json={
-                "mode": "reference",
-                "prompt": "gif please",
-                "ref_images": [_png_url()],
-                "output_format": "gif",
-            },
-        )
-        assert started.status_code == 202
-        job_id = started.json()["job_id"]
-        _run_job(job_id)
-        view = client.get(f"/api/videos/jobs/{job_id}").json()
-        assert view["status"] == "SUCCESS"
-        assert view["mime"] == "image/gif"
-        raw = base64.b64decode(view["data"][0]["b64_json"])
-        assert raw[:6] == b"GIF89a" or raw[:4] == b"GIF8"
-    else:
-        started = client.post(
-            "/api/videos/jobs",
-            json={
-                "mode": "reference",
-                "prompt": "gif please",
-                "ref_images": [_png_url()],
-                "output_format": "gif",
-            },
-        )
-        assert started.status_code == 202
-        job_id = started.json()["job_id"]
-        _run_job(job_id)
-        view = client.get(f"/api/videos/jobs/{job_id}").json()
-        assert view["status"] == "FAILURE"
-        assert "ffmpeg" in view["message"]
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "gif please",
+            "ref_images": [_png_url()],
+            "output_format": "gif",
+        },
+    )
+    assert started.status_code == 202
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+    view = client.get(f"/api/videos/jobs/{job_id}").json()
+    assert view["status"] == "SUCCESS"
+    assert view["mime"] == "image/gif"
+    raw = base64.b64decode(view["data"][0]["b64_json"])
+    assert raw[:6] == b"GIF89a"
 
     assert seen["json"]["mode"] == "reference"
+
+
+def test_gif_output_fails_clearly_when_ffmpeg_is_missing(monkeypatch, client):
+    """Without ffmpeg the job fails with a clear message (no crash, no disk)."""
+    video_bytes = b"\x00\x00\x00\x18ftypmp42fake-video-bytes"
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": base64.b64encode(video_bytes).decode()}]})
+    _do_not_schedule(monkeypatch)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "gif please",
+            "ref_images": [_png_url()],
+            "output_format": "gif",
+        },
+    )
+    assert started.status_code == 202
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+    view = client.get(f"/api/videos/jobs/{job_id}").json()
+    assert view["status"] == "FAILURE"
+    assert "ffmpeg" in view["message"]
 
 
 def test_gif_transcode_uses_pipes_and_never_writes_files(monkeypatch):
