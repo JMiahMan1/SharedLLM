@@ -647,7 +647,7 @@ const MissionsPane = () => {
             type="search"
             value={missionSearch}
             onChange={(e) => setMissionSearch(e.target.value)}
-            placeholder="Search missions or #id"
+            placeholder="Search name or #id"
             aria-label="Search missions"
             className="glass-input w-full min-h-11 text-base pl-9 sm:w-64"
           />
