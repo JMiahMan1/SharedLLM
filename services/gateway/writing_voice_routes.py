@@ -11,8 +11,11 @@ logins get 403. Text is never logged and never sent to an online model.
 """
 from __future__ import annotations
 
+import io
 import logging
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 from typing import Any
 
 import aiohttp
@@ -38,6 +41,10 @@ _MAX_SAMPLE_CHARS = 12000
 #: So that somebody who writes long mail is learned from many of them, too.
 _MAX_ONE_MESSAGE = 600
 _SUPPORTED_DOC_EXTS = ('.md', '.markdown', '.txt', '.docx', '.odt', '.html', '.htm')
+#: Office files are fetched as raw bytes so the ZIP archive is not decoded as text.
+_MAX_OFFICE_BYTES = 10 * 1024 * 1024
+#: Cap the decompressed XML read from an office archive (protects against zip bombs).
+_MAX_OFFICE_XML_BYTES = 2 * 1024 * 1024
 
 
 def _refuse_shared_default(ident: dict | None) -> str:
@@ -331,59 +338,147 @@ async def _gather_sent_samples(user: str) -> list[str]:
     return samples
 
 
-_XML_TAG = re.compile(r"<[^>]+>")
-_WS = re.compile(r"\s+")
+_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_TEXT_NS = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 
 
-def _strip_xml(text: str) -> str:
-    """Strip XML tags from garbled decoded ZIP content (.docx/.odt read as text)."""
-    return _WS.sub(" ", _XML_TAG.sub(" ", text)).strip()
+async def _workspace_raw(user: str, workspace_id: str, path: str) -> bytes:
+    """Fetch one file's raw bytes (for ZIP-based office documents)."""
+    from services.gateway.main import shared_http_client
+
+    headers = {"X-Internal-Secret": INTERNAL_SECRET, "X-User-Id": user}
+    try:
+        async with shared_http_client() as client, client.post(
+            f"{WORKSPACE_RUNTIME_SVC.rstrip('/')}/files/raw",
+            json={
+                "workspace_id": workspace_id,
+                "relative_path": path,
+                "user_context": {"user": user},
+            },
+            headers=headers,
+            timeout=_TIMEOUT,
+        ) as resp:
+            status = resp.status
+            if not (200 <= status < 300):
+                body = None
+                try:
+                    body = await resp.json(content_type=None)
+                except Exception:
+                    body = None
+                detail = "The workspace service did not answer as expected"
+                if isinstance(body, dict) and body.get("detail"):
+                    detail = str(body.get("detail"))[:300]
+                raise HTTPException(status_code=status if status >= 400 else 502, detail=detail)
+            declared = resp.content_length
+            if declared is not None and declared > _MAX_OFFICE_BYTES:
+                raise HTTPException(status_code=413, detail="That document is too large to learn from")
+            buffer = bytearray()
+            async for chunk in resp.content.iter_chunked(1 << 16):
+                buffer += chunk
+                if len(buffer) > _MAX_OFFICE_BYTES:
+                    raise HTTPException(status_code=413, detail="That document is too large to learn from")
+    except HTTPException:
+        raise
+    except Exception as err:
+        log.warning("workspace runtime unreachable for writing voice learn (%s)", type(err).__name__)
+        raise HTTPException(status_code=503, detail="The workspace service did not answer") from None
+    return bytes(buffer)
 
 
-def _office_text(text: str, filename: str) -> str:
-    """Best-effort plain text from a .docx/.odt file that was read as decoded text."""
+def _office_member(raw: bytes, member: str, prefix: str) -> ET.Element:
+    """Read one XML member from an office ZIP archive with size and entity guards."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            info = archive.getinfo(member)
+            if info.file_size > _MAX_OFFICE_XML_BYTES:
+                raise HTTPException(status_code=422, detail="That document is too large to learn from")
+            with archive.open(info) as stream:
+                data = stream.read(_MAX_OFFICE_XML_BYTES + 1)
+        if len(data) > _MAX_OFFICE_XML_BYTES:
+            raise HTTPException(status_code=422, detail="That document is too large to learn from")
+        upper = data.upper()
+        if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
+            raise ValueError("office XML with a document type declaration")
+        return ET.fromstring(data)
+    except HTTPException:
+        raise
+    except (zipfile.BadZipFile, KeyError, OSError, ET.ParseError, ValueError):
+        raise HTTPException(
+            status_code=422,
+            detail=f"That {prefix} file could not be read. Open it, save it again and try again.",
+        ) from None
+
+
+def _office_text(raw: bytes, filename: str) -> str:
+    """Extract plain paragraph text from a .docx or .odt file's raw ZIP bytes."""
     lower = filename.lower()
     if lower.endswith(".docx"):
-        return _strip_xml(text)
+        root = _office_member(raw, "word/document.xml", "Word")
+        paragraphs = []
+        for paragraph in root.iter(f"{{{_W_NS}}}p"):
+            text = "".join(node.text or "" for node in paragraph.iter(f"{{{_W_NS}}}t")).strip()
+            if text:
+                paragraphs.append(text)
+        return "\n\n".join(paragraphs)
     if lower.endswith(".odt"):
-        return _strip_xml(text)
-    return text
+        root = _office_member(raw, "content.xml", "OpenDocument")
+        paragraphs = []
+        for node in root.iter():
+            if node.tag not in (f"{{{_TEXT_NS}}}p", f"{{{_TEXT_NS}}}h"):
+                continue
+            text = "".join(node.itertext()).strip()
+            if text:
+                paragraphs.append(text)
+        return "\n\n".join(paragraphs)
+    raise HTTPException(status_code=400, detail="Unsupported document type")
 
 
 async def _gather_document_samples(user: str, workspace_id: str, file_paths: list[str]) -> list[str]:
     """Read the person's chosen documents and clean them for learning."""
     samples: list[str] = []
-    total_words = 0
+    total_chars = 0
     for path in file_paths[:_MAX_MESSAGES]:
-        try:
-            detail = await _workspace_call(
-                "POST",
-                "/files/read",
-                user=user,
-                json={
-                    "workspace_id": workspace_id,
-                    "relative_path": path,
-                    "max_bytes": 200000,
-                    "user_context": {"user": user},
-                },
-            )
-        except HTTPException as err:
-            # A per-file problem (missing/unreadable file) is skipped, but a
-            # service outage or auth failure means nothing can be read at all,
-            # so re-raise it instead of pretending there were no usable words.
-            if err.status_code in (401, 403, 503):
-                raise
-            continue
-        if not isinstance(detail, dict):
-            continue
-        text = str(detail.get("content") or detail.get("text") or "").strip()
-        if not text:
-            continue
-        text = _office_text(text, path)
-        cleaned = _own_words(text)
+        if path.lower().endswith((".docx", ".odt")):
+            try:
+                raw = await _workspace_raw(user, workspace_id, path)
+            except HTTPException as err:
+                # A per-file problem (missing/unreadable file) is skipped, but a
+                # service outage or auth failure means nothing can be read at all,
+                # so re-raise it instead of pretending there were no usable words.
+                if err.status_code in (401, 403, 503):
+                    raise
+                continue
+            text = _office_text(raw, path)
+            cleaned = _own_words(text)
+        else:
+            try:
+                detail = await _workspace_call(
+                    "POST",
+                    "/files/read",
+                    user=user,
+                    json={
+                        "workspace_id": workspace_id,
+                        "relative_path": path,
+                        "max_bytes": 200000,
+                        "user_context": {"user": user},
+                    },
+                )
+            except HTTPException as err:
+                # A per-file problem (missing/unreadable file) is skipped, but a
+                # service outage or auth failure means nothing can be read at all,
+                # so re-raise it instead of pretending there were no usable words.
+                if err.status_code in (401, 403, 503):
+                    raise
+                continue
+            if not isinstance(detail, dict):
+                continue
+            text = str(detail.get("content") or detail.get("text") or "").strip()
+            if not text:
+                continue
+            cleaned = _own_words(text)
         if not cleaned:
             continue
-        # Each paragraph is one sample; count total words across all of them.
+        # Each paragraph is one sample; count total characters across all of them.
         for para in re.split(r"\n\s*\n", cleaned):
             para = para.strip()
             if not para:
@@ -392,10 +487,10 @@ async def _gather_document_samples(user: str, workspace_id: str, file_paths: lis
             if words < 5:
                 continue
             samples.append(para)
-            total_words += words
-            if len(samples) >= _MAX_MESSAGES or total_words >= _MAX_SAMPLE_CHARS:
+            total_chars += len(para)
+            if len(samples) >= _MAX_MESSAGES or total_chars >= _MAX_SAMPLE_CHARS:
                 break
-        if len(samples) >= _MAX_MESSAGES or total_words >= _MAX_SAMPLE_CHARS:
+        if len(samples) >= _MAX_MESSAGES or total_chars >= _MAX_SAMPLE_CHARS:
             break
     return samples
 
