@@ -115,7 +115,7 @@ public class DeviceInfoPlugin extends Plugin {
         call.resolve(ret);
     }
 
-        /** Package name for a companion split APK flavor, or null when unknown. */
+    /** Package name for a companion split APK flavor, or null when unknown. */
     static String companionPackageForFlavor(String flavor) {
         if ("beloved".equals(flavor)) return "com.jarvisos.app.beloved";
         if ("family".equals(flavor)) return "com.jarvisos.app.family";

@@ -426,14 +426,22 @@ public final class PushNotifier {
         return NotificationFlavorFilter.shouldPost(flavor, category, path, bibleInstalled);
     }
 
+    /** Reads the build-time jarvis_app_flavor resource. Missing or blank is a
+     *  configuration error: fail loudly rather than posting unrestricted
+     *  notifications on a flavor that must scope them. */
     static String readAppFlavor(Context context) {
+        String flavor;
         try {
-            String flavor = context.getString(R.string.jarvis_app_flavor);
-            if (flavor == null || flavor.trim().isEmpty()) return NotificationFlavorFilter.FLAVOR_FULL;
-            return flavor.trim().toLowerCase();
-        } catch (Exception ignored) {
-            return NotificationFlavorFilter.FLAVOR_FULL;
+            flavor = context.getString(R.string.jarvis_app_flavor);
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                "jarvis_app_flavor resource is unreadable; add values/strings.xml for this flavor build", e);
         }
+        if (flavor == null || flavor.trim().isEmpty()) {
+            throw new IllegalStateException(
+                "jarvis_app_flavor resource is missing or empty; add values/strings.xml for this flavor build");
+        }
+        return flavor.trim().toLowerCase();
     }
 
     static boolean isPackageInstalled(Context context, String packageName) {
