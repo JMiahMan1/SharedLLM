@@ -570,6 +570,11 @@ async function automationsPage(page: Page, zoom: number, info: TestInfo): Promis
   await tracesButton.click();
   const traceList = page.getByTestId('trace-list');
   await expect(traceList).toBeVisible();
+  await traceList.getByRole('button').first().click();
+  const traceDetail = page.getByTestId('trace-detail');
+  await expect(traceDetail).toBeVisible();
+  await expect(traceDetail.getByRole('heading', { name: 'Trigger' })).toBeVisible();
+  await expect(traceDetail.getByRole('heading', { name: 'Steps' })).toBeVisible();
   found.push(...await look(page, 'automations-trace-list', zoom, info));
 
   return { errors, found };

@@ -233,7 +233,7 @@ function ConfirmationCard({
             id={`curator-confirmation-note-${confirmation.id}`}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-base text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
+            className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
             placeholder="Why you approved or rejected this action"
             aria-label="Decision note"
           />
@@ -572,7 +572,7 @@ export default function Curator() {
                 id="curator-operator-session"
                 value={activeSessionId}
                 onChange={(e) => setSelectedSessionId(e.target.value)}
-                className="bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-base text-white max-w-[260px]"
+                className="bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white max-w-[260px]"
               >
                 {(sessionsQuery.data?.chats || []).map((s) => (
                   <option key={s.id} value={s.id}>{shortId(s.id, 24)}{s.title ? ` - ${s.title}` : ''}</option>
@@ -605,7 +605,7 @@ export default function Curator() {
                   onChange={(e) => setMessageText(e.target.value)}
                   rows={4}
                   placeholder="Describe what you want the Curator Operator to do..."
-                  className="w-full bg-black/20 border border-white/10 rounded-2xl px-4 py-3 text-base text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
+                  className="w-full bg-black/20 border border-white/10 rounded-2xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
                 />
               </div>
               <div className="w-full sm:w-44">
@@ -614,7 +614,7 @@ export default function Curator() {
                   id="curator-operator-delivery"
                   value={delivery}
                   onChange={(e) => setDelivery(e.target.value as CuratorDelivery)}
-                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-3 text-base text-white"
+                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-3 text-sm text-white"
                 >
                   {DELIVERY_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </select>
@@ -724,7 +724,7 @@ export default function Curator() {
             onChange={(e) => setJobIdInput(e.target.value)}
             placeholder="Job ID"
             aria-label="Job ID"
-            className="flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-base text-white placeholder:text-slate-600"
+            className="flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-600"
           />
           <button
             type="button"
@@ -916,7 +916,7 @@ export default function Curator() {
                   rows={3}
                   placeholder="Message to the job session..."
                   aria-label="Message to job session"
-                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-base text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
+                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
                 />
               </div>
               <div className="w-full md:w-40">
