@@ -993,6 +993,15 @@ export type ImageEditResult = {
   job_id?: string;
 };
 
+export type VideoJobResult = {
+  status: string;
+  job_id?: string;
+  data?: Array<{ b64_json?: string }>;
+  mime?: string;
+  model?: string;
+  message?: string;
+};
+
 function isNotFound(error: unknown): boolean {
   return (error as { response?: { status?: number } } | null)?.response?.status === 404;
 }
@@ -1057,8 +1066,72 @@ function newImageEditRequestId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
+function abortedVideoError(): Error {
+  const error = new Error('Video job cancelled');
+  error.name = 'AbortError';
+  return error;
+}
+
+/**
+ * Poll a video/GIF job until it finishes.
+ *
+ * Short clips still take minutes on the CPU-offloaded backend, so the request
+ * that starts one returns at once and this loop asks for its state. Mirrors
+ * waitForImageEdit: injectable sleep/clock, backoff from 2s to 10s.
+ */
+export async function waitForVideoJob(
+  fetchJob: (jobId: string) => Promise<VideoJobResult>,
+  jobId: string,
+  options: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    initialDelayMs?: number;
+    maxDelayMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+    now?: () => number;
+  } = {},
+): Promise<VideoJobResult> {
+  const timeoutMs = options.timeoutMs ?? 1_500_000;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const now = options.now ?? (() => Date.now());
+  const maxDelayMs = options.maxDelayMs ?? 10_000;
+  const deadline = now() + timeoutMs;
+  let delay = options.initialDelayMs ?? 2_000;
+
+  while (now() < deadline) {
+    if (options.signal?.aborted) throw abortedVideoError();
+    await sleep(delay);
+    if (options.signal?.aborted) throw abortedVideoError();
+    let job: VideoJobResult;
+    try {
+      job = await fetchJob(jobId);
+    } catch (error) {
+      if (isNotFound(error)) {
+        return {
+          status: 'FAILURE',
+          message: 'The video job was interrupted by a server restart. Please try again.',
+        };
+      }
+      throw error;
+    }
+    if (job.status === 'SUCCESS' || job.status === 'FAILURE' || job.status === 'ERROR') return job;
+    delay = Math.min(Math.round(delay * 1.5), maxDelayMs);
+  }
+  return { status: 'FAILURE', message: 'The video job did not finish in time. Please try again.' };
+}
+
+function newVideoRequestId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
 async function fetchImageEditJob(jobId: string): Promise<ImageEditResult> {
   const resp = await apiClient.get(`/api/images/edit/jobs/${encodeURIComponent(jobId)}`, { timeout: 15_000 });
+  return resp.data;
+}
+
+async function fetchVideoJob(jobId: string): Promise<VideoJobResult> {
+  const resp = await apiClient.get(`/api/videos/jobs/${encodeURIComponent(jobId)}`, { timeout: 15_000 });
   return resp.data;
 }
 
@@ -8555,6 +8628,43 @@ export const api = {
 
   async listImageModels(): Promise<{ status: string; models?: string[]; message?: string }> {
     const resp = await apiClient.get('/api/images/models');
+    return resp.data;
+  },
+
+  // Beloved Gallery AI clips: start an ephemeral video/GIF job and poll it,
+  // mirroring the image-edit job flow. Photos are sent as data: URLs and never
+  // stored by the gateway.
+  async createVideoJob(
+    payload: {
+      mode: 'reference' | 'keyframes';
+      prompt: string;
+      ref_images?: string[];
+      keyframes?: string[];
+      output_format?: 'video' | 'gif';
+      duration_seconds?: number;
+      frames?: number;
+      audio_prompt?: string;
+      with_audio?: boolean;
+      model?: string;
+    },
+    options: { signal?: AbortSignal } = {},
+  ): Promise<VideoJobResult> {
+    const resp = await apiClient.post(
+      '/api/videos/jobs',
+      { ...payload, request_id: newVideoRequestId() },
+      { timeout: 30_000, signal: options.signal },
+    );
+    const started: VideoJobResult = resp.data;
+    if (!['PENDING', 'RUNNING'].includes(started.status) || !started.job_id) return started;
+    return waitForVideoJob(fetchVideoJob, started.job_id, options);
+  },
+
+  async fetchVideoJob(jobId: string): Promise<VideoJobResult> {
+    return fetchVideoJob(jobId);
+  },
+
+  async listVideoModels(): Promise<{ status: string; models?: string[]; message?: string }> {
+    const resp = await apiClient.get('/api/videos/models');
     return resp.data;
   },
 
