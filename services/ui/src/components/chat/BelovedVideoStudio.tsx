@@ -20,6 +20,11 @@ export interface BelovedVideoPhoto {
   name: string;
 }
 
+interface WorkingPhoto extends BelovedVideoPhoto {
+  /** Stable identity for the session, so a removed photo cannot be moved. */
+  id: number;
+}
+
 export type BelovedVideoMode = 'reference' | 'keyframes';
 export type BelovedVideoOutputFormat = 'video' | 'gif';
 
@@ -98,7 +103,8 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
   const [withAudio, setWithAudio] = useState(false);
   const [audioPrompt, setAudioPrompt] = useState('');
   const [duration, setDuration] = useState(5);
-  const [sequence, setSequence] = useState<number[]>(() => photos.map((_, i) => i));
+  const [workingPhotos, setWorkingPhotos] = useState<WorkingPhoto[]>(() => photos.map((photo, id) => ({ ...photo, id })));
+  const [sequence, setSequence] = useState<number[]>(() => photos.map((_, id) => id));
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
@@ -121,10 +127,10 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
   };
   useBackCloses(close);
 
-  const canMake = prompt.trim().length > 0 && (mode === 'reference' || photos.length >= 2);
+  const canMake = prompt.trim().length > 0 && (mode === 'reference' || workingPhotos.length >= 2);
   const modeOptions = [
     { id: 'reference', name: 'From reference photos' },
-    { id: 'keyframes', name: 'Stitch motion across photos', disabled: photos.length < 2 },
+    { id: 'keyframes', name: 'Stitch motion across photos', disabled: workingPhotos.length < 2 },
   ];
   const formatOptions = [
     { id: 'video', name: 'Short Video' },
@@ -136,6 +142,14 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
     const next = [...sequence];
     next.splice(to, 0, ...next.splice(from, 1));
     setSequence(next);
+  };
+
+  const remove = (id: number) => {
+    const next = workingPhotos.filter((photo) => photo.id !== id);
+    if (!next.length) return;
+    if (mode === 'keyframes' && next.length < 2) setMode('reference');
+    setWorkingPhotos(next);
+    setSequence((current) => current.filter((at) => at !== id));
   };
 
   const save = async () => {
@@ -161,8 +175,8 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
         output_format: outputFormat,
         duration_seconds: duration,
       };
-      if (mode === 'keyframes') payload.keyframes = sequence.map((index) => photos[index].url);
-      else payload.ref_images = photos.map((photo) => photo.url);
+      if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
+      else payload.ref_images = workingPhotos.map((photo) => photo.url);
       if (outputFormat === 'video' && withAudio) {
         payload.with_audio = true;
         if (audioPrompt.trim()) payload.audio_prompt = audioPrompt.trim();
@@ -284,35 +298,68 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
             {mode === 'keyframes' && (
               <Section title={`Order of the ${sequence.length} photos`}>
                 <ol className="flex gap-3 overflow-x-auto pb-2" data-testid="beloved-video-order">
-                  {sequence.map((index, at) => (
-                    <li key={index} className="shrink-0">
-                      <div className="relative">
-                        <img src={photos[index].url} alt={photos[index].name} className="h-20 w-20 rounded-xl object-cover" />
-                        <span className="absolute left-1.5 top-1.5 rounded-full bg-black/70 px-2 text-xs font-semibold">{at + 1}</span>
-                      </div>
-                      <div className="mt-1 flex justify-between">
-                        <button
-                          type="button"
-                          disabled={at === 0}
-                          onClick={() => move(at, at - 1)}
-                          aria-label={`Move picture ${at + 1} earlier`}
-                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-30"
-                        >
-                          <ArrowLeft size={16} aria-hidden />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={at === sequence.length - 1}
-                          onClick={() => move(at, at + 1)}
-                          aria-label={`Move picture ${at + 1} later`}
-                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-30"
-                        >
-                          <ArrowRight size={16} aria-hidden />
-                        </button>
-                      </div>
+                  {sequence.map((id, at) => {
+                    const photo = workingPhotos.find((p) => p.id === id)!;
+                    return (
+                      <li key={id} className="shrink-0">
+                        <div className="relative">
+                          <img src={photo.url} alt={photo.name} className="h-20 w-20 rounded-xl object-cover" />
+                          <span className="absolute left-1.5 top-1.5 rounded-full bg-black/70 px-2 text-xs font-semibold">{at + 1}</span>
+                        </div>
+                        <div className="mt-1 flex justify-between gap-1">
+                          <button
+                            type="button"
+                            disabled={at === 0}
+                            onClick={() => move(at, at - 1)}
+                            aria-label={`Move picture ${at + 1} earlier`}
+                            className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-30"
+                          >
+                            <ArrowLeft size={16} aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={at === sequence.length - 1}
+                            onClick={() => move(at, at + 1)}
+                            aria-label={`Move picture ${at + 1} later`}
+                            className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-30"
+                          >
+                            <ArrowRight size={16} aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sequence.length <= 2}
+                            onClick={() => remove(id)}
+                            aria-label={`Remove ${photo.name}`}
+                            className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-slate-300 hover:bg-rose-600 hover:text-white disabled:opacity-30"
+                          >
+                            <X size={16} aria-hidden />
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </Section>
+            )}
+            {mode === 'reference' && (
+              <Section title={`Reference photos (${workingPhotos.length})`}>
+                <ul className="flex gap-3 overflow-x-auto pb-2" data-testid="beloved-video-reference-photos">
+                  {workingPhotos.map((photo) => (
+                    <li key={photo.id} className="shrink-0">
+                      <img src={photo.url} alt={photo.name} className="h-20 w-20 rounded-xl object-cover" />
+                      <button
+                        type="button"
+                        disabled={workingPhotos.length <= 1}
+                        onClick={() => remove(photo.id)}
+                        aria-label={`Remove ${photo.name}`}
+                        className="mt-1 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-white/10 text-xs font-semibold text-slate-300 hover:bg-rose-600 hover:text-white disabled:opacity-30"
+                      >
+                        <X size={14} aria-hidden />
+                        Remove
+                      </button>
                     </li>
                   ))}
-                </ol>
+                </ul>
               </Section>
             )}
             {result && (
