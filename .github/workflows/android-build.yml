@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       flavor:
-        description: 'App flavor to build (full, beloved, family, kiosk)'
+        description: 'App flavor to build (full, beloved, family, bible, kiosk)'
         required: false
         default: 'full'
         type: choice
@@ -35,6 +35,7 @@ on:
           - full
           - beloved
           - family
+          - bible
           - kiosk
 
 permissions:

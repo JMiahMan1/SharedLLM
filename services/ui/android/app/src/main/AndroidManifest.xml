@@ -111,6 +111,7 @@
         <!-- Companion split APKs: allow the main app to detect and launch them when installed. -->
         <package android:name="com.jarvisos.app.beloved" />
         <package android:name="com.jarvisos.app.family" />
+        <package android:name="com.jarvisos.app.bible" />
         <package android:name="com.jarvisos.app.kiosk" />
         <intent>
             <action android:name="org.unifiedpush.android.connector.MESSAGE" />

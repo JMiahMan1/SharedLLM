@@ -12,6 +12,7 @@ Defined in `services/ui/android/app/build.gradle` (`flavorDimensions "app"`):
 | `full` | `com.jarvisos.app` | Jarvis OS | *(none; normal launch)* |
 | `beloved` | `com.jarvisos.app.beloved` | Jarvis Beloved | `/beloved` |
 | `family` | `com.jarvisos.app.family` | Jarvis Family | `/family` |
+| `bible` | `com.jarvisos.app.bible` | Jarvis Bible | `/bible` |
 | `kiosk` | `com.jarvisos.app.kiosk` | Jarvis Kiosk | *(none; normal launch)* |
 
 All flavors share the same libraries and web assets. Flavor-specific Android
@@ -26,6 +27,7 @@ One-command / parameterized script:
 scripts/build_android_apk.sh --flavor full --type release
 scripts/build_android_apk.sh --flavor beloved --type debug
 scripts/build_android_apk.sh --flavor family --type release
+scripts/build_android_apk.sh --flavor bible --type release
 ```
 
 Direct Gradle tasks also work (from `services/ui/android/`):
@@ -58,11 +60,15 @@ those stores.
 ## Companion app handoff
 
 When running the main `full` Android app (`com.jarvisos.app`), navigating to
-`/beloved` or `/family` checks whether the corresponding complimentary split APK
-(`com.jarvisos.app.beloved` or `com.jarvisos.app.family`) is installed on the
+`/beloved`, `/family`, or `/bible` checks whether the corresponding complimentary split APK
+(`com.jarvisos.app.beloved`, `com.jarvisos.app.family`, or `com.jarvisos.app.bible`) is installed on the
 device. If installed, `DeviceInfoPlugin.launchCompanionApp` opens the
 complimentary APK directly (preserving the target route); otherwise, the main
 app renders the section as usual.
+
+When the Bible companion APK is installed, the full app skips posting Bible
+push notifications so the Bible icon's badge count reflects only Bible
+notifications. The standalone Bible flavor posts only Bible notifications.
 
 ## Flavor registry (single source of truth)
 

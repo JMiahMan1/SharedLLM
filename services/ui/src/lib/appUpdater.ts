@@ -21,7 +21,7 @@ export interface AppVersionInfo {
   apk_version_name?: string | null;
   /** SHA-256 of the served APK, so the client can verify what it downloads. */
   apk_sha256?: string | null;
-  /** Which packaged app flavor this metadata describes (full/beloved/family/kiosk). */
+  /** Which packaged app flavor this metadata describes (full/beloved/family/bible/kiosk). */
   apk_flavor?: string;
 }
 

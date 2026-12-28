@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD_GRADLE = ROOT / "services/ui/android/app/build.gradle"
 STRINGS_MAIN = ROOT / "services/ui/android/app/src/main/res/values/strings.xml"
 SCRIPTS = ROOT / "scripts/build_android_apk.sh"
-FLAVORS = ("full", "beloved", "family", "kiosk")
+FLAVORS = ("full", "beloved", "family", "bible", "kiosk")
 
 
 def _read(path: Path) -> str:
@@ -39,7 +39,7 @@ def test_gradle_declares_expected_flavors_and_dimension():
     assert set(registry["flavors"]) == set(FLAVORS)
     suffixes = [spec["applicationIdSuffix"] for spec in registry["flavors"].values()]
     assert len(suffixes) == len(set(suffixes))
-    assert set(s for s in suffixes if s) == {".beloved", ".family", ".kiosk"}
+    assert set(s for s in suffixes if s) == {".beloved", ".family", ".bible", ".kiosk"}
 
 
 def test_main_strings_define_flavor_defaults():
@@ -82,7 +82,7 @@ def test_build_script_is_parameterized_and_mentions_flavors():
 def test_companion_apk_handoff_wired_in_android_manifest_and_plugin():
     manifest = _read(ROOT / "services/ui/android/app/src/main/AndroidManifest.xml")
     plugin = _read(ROOT / "services/ui/android/app/src/main/java/com/jarvisos/app/DeviceInfoPlugin.java")
-    for pkg in ("com.jarvisos.app.beloved", "com.jarvisos.app.family", "com.jarvisos.app.kiosk"):
+    for pkg in ("com.jarvisos.app.beloved", "com.jarvisos.app.family", "com.jarvisos.app.bible", "com.jarvisos.app.kiosk"):
         assert pkg in manifest
         assert pkg in plugin
     assert "launchCompanionApp" in plugin
