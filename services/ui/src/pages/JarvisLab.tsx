@@ -427,7 +427,7 @@ const LogTelemetryStream = () => {
   );
 };
 
-const actionBtn = 'glass-button min-h-11 px-3 flex items-center gap-1 text-xs sm:text-[10px] font-black uppercase tracking-widest disabled:opacity-50';
+const actionBtn = 'glass-button min-h-11 px-3 flex items-center gap-1 text-xs font-black uppercase tracking-widest disabled:opacity-50';
 
 const MissionsPane = () => {
   const [missionQuery, setMissionQuery] = useState('');
@@ -613,7 +613,7 @@ const MissionsPane = () => {
             }
             dispatch();
           }}
-          rows={3}
+          rows={4}
           enterKeyHint="enter"
           aria-label="Mission"
           placeholder="Describe the task, e.g. 'Convert the PNGs in my Assets workspace to WebP'"
@@ -649,7 +649,7 @@ const MissionsPane = () => {
             onChange={(e) => setMissionSearch(e.target.value)}
             placeholder="Search missions or #id"
             aria-label="Search missions"
-            className="glass-input w-full min-h-11 text-base pl-9 sm:w-64"
+            className="glass-input w-full min-h-11 text-base pl-9 pr-3 sm:w-64"
           />
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter by status">
@@ -659,7 +659,7 @@ const MissionsPane = () => {
               key={f.status}
               onClick={() => setStatusFilter(f.status)}
               aria-pressed={statusFilter === f.status}
-              className={`min-h-11 px-3 rounded-lg text-xs sm:text-[10px] font-black uppercase tracking-widest transition-colors whitespace-nowrap ${
+              className={`min-h-11 px-3 rounded-lg text-xs font-black uppercase tracking-widest transition-colors whitespace-nowrap ${
                 statusFilter === f.status ? 'bg-indigo-500/30 text-indigo-300' : 'text-slate-500 hover:text-white'
               }`}
             >
@@ -689,7 +689,7 @@ const MissionsPane = () => {
             <div key={mission.id} className="glass-card p-4 border-l-4 border-l-indigo-500/50 flex flex-col gap-3 min-w-0">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-1">
-                  <span className={`px-2 py-0.5 rounded text-xs sm:text-[10px] font-black uppercase tracking-widest ${
+                  <span className={`px-2 py-0.5 rounded text-xs font-black uppercase tracking-widest ${
                     mission.status === 'completed' ? 'bg-emerald-500/10 text-emerald-300' :
                     mission.status === 'failed' ? 'bg-red-500/10 text-red-300' :
                     MISSION_ACTIVE.includes(mission.status) ? 'bg-indigo-500/10 text-indigo-300 animate-pulse' :
@@ -698,7 +698,7 @@ const MissionsPane = () => {
                     {mission.status}
                   </span>
                   <span className="text-xs text-slate-400">#{mission.id}</span>
-                  <span className="text-xs sm:text-[10px] text-slate-500 font-mono">
+                  <span className="text-xs text-slate-500 font-mono">
                     {new Date(mission.started_at ?? mission.created_at).toLocaleString()}
                   </span>
                 </div>
@@ -717,7 +717,7 @@ const MissionsPane = () => {
               )}
 
               {mission.result && isStoppedResult(mission.result) && (
-                <span className="self-start px-2 py-0.5 rounded bg-slate-500/20 text-slate-300 text-xs sm:text-[10px] font-black uppercase tracking-widest">STOPPED</span>
+                <span className="self-start px-2 py-0.5 rounded bg-slate-500/20 text-slate-300 text-xs font-black uppercase tracking-widest">STOPPED</span>
               )}
 
               {mission.result && (
@@ -806,6 +806,7 @@ const MissionsPane = () => {
           ))
         )}
       </div>
+      <div className="h-20 lg:hidden" aria-hidden="true" />
 
       <RavenLiveTrace isOpen={liveMissionId !== null} onClose={() => setLiveMissionId(null)} missionId={liveMissionId} />
       <RavenMissionDetail
