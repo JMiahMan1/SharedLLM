@@ -459,9 +459,17 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await gallery.getByTestId('private-gallery-select').click();
     await gallery.getByTestId('private-gallery-tile').nth(0).click();
     await gallery.getByTestId('private-gallery-tile').nth(1).click();
+    const animBtnBox = await gallery.getByTestId('private-gallery-selection-animate').boundingBox();
+    expect(animBtnBox?.height ?? 0, 'the selection button keeps a 44px target').toBeGreaterThanOrEqual(44);
     await gallery.getByTestId('private-gallery-selection-animate').click();
     const studio = page.getByTestId('beloved-video-studio');
     await expect(studio).toBeVisible();
+    const studioBox = await studio.boundingBox();
+    const vp = page.viewportSize()!;
+    expect(studioBox?.width ?? 0, 'the studio keeps the screen').toBeLessThanOrEqual(vp.width + 1);
+    expect(studioBox?.height ?? 0).toBeLessThanOrEqual(vp.height + 1);
+    await expect(await studio.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect((await studio.getByTestId('beloved-video-make').boundingBox())?.height ?? 0, 'the main action is a fat target').toBeGreaterThanOrEqual(44);
     await expect(studio.getByTestId('beloved-video-mode-reference')).toHaveAttribute('aria-pressed', 'true');
     await studio.getByTestId('beloved-video-mode-keyframes').click();
     await studio.getByTestId('beloved-video-format-gif').click();
@@ -501,6 +509,8 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await gallery.getByTestId('private-gallery-tile').nth(0).click();
     const viewer = page.getByTestId('private-gallery-viewer');
     await expect(viewer).toBeVisible();
+    const viewerAnimBox = await viewer.getByTestId('private-gallery-viewer-animate').boundingBox();
+    expect(viewerAnimBox?.height ?? 0, 'the viewer animate button keeps a 44px target').toBeGreaterThanOrEqual(44);
     await viewer.getByTestId('private-gallery-viewer-animate').click();
     await expect(studio).toBeVisible();
     await expect(studio.getByTestId('beloved-video-mode-reference')).toHaveAttribute('aria-pressed', 'true');
