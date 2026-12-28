@@ -613,12 +613,11 @@ const MissionsPane = () => {
             }
             dispatch();
           }}
-          rows={5}
+          rows={3}
           enterKeyHint="enter"
           aria-label="Mission"
           placeholder="Describe the task, e.g. 'Convert the PNGs in my Assets workspace to WebP'"
-          wrap="soft"
-          className="glass-input flex-1 resize text-base min-w-[200px]"
+          className="glass-input flex-1 resize-none text-base"
         />
         <button
           onClick={dispatch}
@@ -650,7 +649,7 @@ const MissionsPane = () => {
             onChange={(e) => setMissionSearch(e.target.value)}
             placeholder="Search missions or #id"
             aria-label="Search missions"
-            className="glass-input w-full min-h-11 !text-base pl-9 pr-3 sm:w-64 sm:text-sm"
+            className="glass-input w-full min-h-11 text-base pl-9 sm:w-64 sm:text-sm"
           />
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter by status">
