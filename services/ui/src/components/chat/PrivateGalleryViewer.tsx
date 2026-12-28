@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
-import { ChevronLeft, ChevronRight, Heart, ImageMinus, Loader2, MapPin, MessageSquare, Mic, Pencil, Play, SendHorizontal, Trash2, Undo2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clapperboard, Heart, ImageMinus, Loader2, MapPin, MessageSquare, Mic, Pencil, Play, SendHorizontal, Trash2, Undo2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { GalleryItemStats } from '../../lib/beloved/activity';
@@ -167,6 +167,7 @@ export default function PrivateGalleryViewer({
   onRemoveEntry,
   onRemoveFromGallery,
   onSlideshow,
+  onAnimate,
   onEdit,
   onRevert,
   editing = '',
@@ -189,6 +190,8 @@ export default function PrivateGalleryViewer({
   /** Take a picture sent in the chat out of the gallery (it stays in the chat). */
   onRemoveFromGallery?: (item: GalleryItem) => void;
   onSlideshow: (item: GalleryItem) => void;
+  /** Make an AI video or GIF from this photo. */
+  onAnimate?: (item: GalleryItem) => void;
   /** Edit a photo (always from its original): the edit is saved beside it, the original kept. */
   onEdit?: (item: GalleryItem) => void;
   /** Show an edited photo's original again. */
@@ -348,7 +351,7 @@ export default function PrivateGalleryViewer({
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0 basis-auto">
+        <div className="flex flex-wrap items-center gap-2 basis-auto">
           {onToggleFavourite && (
             <button
               type="button"
@@ -374,6 +377,18 @@ export default function PrivateGalleryViewer({
           >
             <Play size={17} className="ml-0.5" />
           </button>
+          {!item.video && !item.audio && onAnimate && (
+            <button
+              type="button"
+              onClick={() => onAnimate(item)}
+              aria-label="Animate with AI"
+              title="Animate with AI"
+              data-testid="private-gallery-viewer-animate"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+            >
+              <Clapperboard size={17} />
+            </button>
+          )}
           {!item.video && !item.audio && onEdit && (
             <button
               type="button"

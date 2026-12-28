@@ -422,6 +422,7 @@
 [data-site-theme-active] .hover\:bg-rose-500\/25:hover { background-color: color-mix(in srgb, var(--site-accent) 25%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-rose-500\/30:hover { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-rose-500\/35:hover { background-color: color-mix(in srgb, var(--site-accent) 35%, transparent) !important; }
+[data-site-theme-active] .hover\:bg-rose-600:hover { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:bg-rose-600\/40:hover { background-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-sky-300:hover { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:bg-sky-400:hover { background-color: var(--site-accent) !important; }

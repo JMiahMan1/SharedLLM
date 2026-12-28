@@ -1,6 +1,7 @@
 # services/gateway/main.py
 import asyncio
 import base64
+import binascii
 import csv
 import difflib
 import hashlib
@@ -11,6 +12,8 @@ import logging
 import os
 import re
 import secrets
+import shutil
+import subprocess
 import time
 import traceback
 import uuid
@@ -14942,6 +14945,380 @@ async def sd_image_edit_job_status(request: Request, job_id: str):
     return _image_edit_job_view(job_id, job)
 
 
+# Beloved gallery short videos and GIFs run on the same ephemeral in-memory job
+# pattern as inline drawing edits: the Alpaca proxy can spend minutes on one
+# clip, and a phone must not hold one HTTP request open across every proxy.
+# Jobs live only in this dict, everything a job carries (reference photos,
+# keyframes, prompts, finished clips) stays in memory and is dropped with the
+# job - nothing about a Beloved clip is written to disk, logs or a database.
+# Frames and clips are base64 through the API and bytes inside the process.
+_VIDEO_JOBS: dict[str, dict] = {}
+_VIDEO_JOB_TTL_SECONDS = 3600.0
+_VIDEO_JOB_MAX = 50
+#: Clip length bounds, in seconds. A phone-generated short clip.
+_VIDEO_JOB_MIN_SECONDS = 1.0
+_VIDEO_JOB_MAX_SECONDS = 10.0
+_VIDEO_JOB_MAX_IMAGES = 10
+#: A reference frame is a data URL or bare base64 of a JPEG/PNG/WebP photo.
+_VIDEO_IMAGE_PREFIXES = ("data:image/", "data:application/octet-stream;base64,")
+
+
+def _purge_video_jobs(now: float | None = None) -> None:
+    """Drop finished video jobs past their TTL and keep the registry bounded."""
+    current = time.monotonic() if now is None else now
+    for job_id, job in list(_VIDEO_JOBS.items()):
+        if current - job["created_at"] > _VIDEO_JOB_TTL_SECONDS:
+            _VIDEO_JOBS.pop(job_id, None)
+    if len(_VIDEO_JOBS) <= _VIDEO_JOB_MAX:
+        return
+    finished = sorted(
+        (job_id for job_id, job in _VIDEO_JOBS.items() if job["status"] not in ("PENDING", "RUNNING")),
+        key=lambda job_id: _VIDEO_JOBS[job_id]["created_at"],
+    )
+    for job_id in finished[: len(_VIDEO_JOBS) - _VIDEO_JOB_MAX]:
+        _VIDEO_JOBS.pop(job_id, None)
+
+
+def _video_job_view(job_id: str, job: dict) -> dict:
+    """A job as the UI reads it. Clips leave the process only through this view."""
+    view: dict[str, Any] = {"status": job["status"], "job_id": job_id}
+    if job["status"] == "SUCCESS":
+        for key in ("data", "mime", "model"):
+            if job.get(key):
+                view[key] = job[key]
+    elif job["status"] == "FAILURE":
+        view["message"] = job.get("message") or "The video backend did not return a clip."
+    return view
+
+
+def _video_image_bytes(value: str) -> tuple[bytes | None, str | None]:
+    """Decode one reference frame (data URL or bare base64) to bytes.
+
+    The value stays in memory; nothing is written anywhere. Returns
+    ``(None, error)`` when the image cannot be used.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return None, "A reference photo is empty."
+    if text.startswith("data:"):
+        header, _, payload = text.partition(",")
+        if not payload or not header.startswith(_VIDEO_IMAGE_PREFIXES):
+            return None, "A reference photo is not an image a browser would send."
+        text = payload
+    try:
+        raw = base64.b64decode(text, validate=False)
+    except (ValueError, binascii.Error):
+        return None, "A reference photo is not valid base64."
+    if not raw:
+        return None, "A reference photo is empty."
+    return raw, None
+
+
+def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
+    """Validate a Beloved clip request and keep only the fields execution needs.
+
+    ``mode`` is ``reference`` (1+ photos as style/content references, plus an
+    optional first frame) or ``keyframes`` (2+ photos, in order, stitched into
+    one motion). ``output_format`` is ``video`` (mp4/webm from the backend) or
+    ``gif`` (transcoded here, in memory).
+    """
+    mode = str(body.get("mode") or "").strip().lower()
+    if mode not in ("reference", "keyframes"):
+        return None, "mode must be 'reference' or 'keyframes'."
+    prompt = str(body.get("prompt") or "").strip()
+    if not prompt:
+        return None, "prompt is required."
+    output_format = str(body.get("output_format") or "video").strip().lower()
+    if output_format not in ("video", "gif"):
+        return None, "output_format must be 'video' or 'gif'."
+
+    def _images(field: str) -> tuple[list[bytes], str | None]:
+        """Decode an optional list of photos; absent is fine, invalid is not."""
+        values = body.get(field)
+        if values is None:
+            return [], None
+        if not isinstance(values, list):
+            return [], f"{field} must be a list of base64 images."
+        if not values:
+            return [], None
+        if len(values) > _VIDEO_JOB_MAX_IMAGES:
+            return [], f"{field} is limited to {_VIDEO_JOB_MAX_IMAGES} photos."
+        decoded: list[bytes] = []
+        for value in values:
+            raw, error = _video_image_bytes(value)
+            if error:
+                return [], error
+            decoded.append(raw)
+        return decoded, None
+
+    ref_images, error = _images("ref_images")
+    if error:
+        return None, error
+    keyframes, error = _images("keyframes")
+    if error:
+        return None, error
+    if mode == "reference" and not ref_images:
+        return None, "ref_images needs at least one photo in reference mode."
+    if mode == "keyframes" and len(keyframes) < 2:
+        return None, "keyframes needs at least two photos in keyframes mode."
+    if mode == "reference" and keyframes:
+        return None, "keyframes is only used in keyframes mode."
+
+    seconds = body.get("duration_seconds")
+    frames = body.get("frames")
+    try:
+        duration = float(seconds) if seconds is not None else None
+    except (TypeError, ValueError):
+        return None, "duration_seconds must be a number of seconds."
+    if duration is not None and not (_VIDEO_JOB_MIN_SECONDS <= duration <= _VIDEO_JOB_MAX_SECONDS):
+        return None, f"duration_seconds must be between {_VIDEO_JOB_MIN_SECONDS:g} and {_VIDEO_JOB_MAX_SECONDS:g}."
+    try:
+        frame_count = int(frames) if frames is not None else None
+    except (TypeError, ValueError):
+        return None, "frames must be a whole number of frames."
+    if frame_count is not None and not (1 <= frame_count <= 480):
+        return None, "frames must be between 1 and 480."
+
+    audio_prompt = str(body.get("audio_prompt") or "").strip()
+    payload: dict[str, Any] = {
+        "mode": mode,
+        "prompt": prompt,
+        "output_format": output_format,
+    }
+    if ref_images:
+        payload["ref_images"] = ref_images
+    if keyframes:
+        payload["keyframes"] = keyframes
+    if duration is not None:
+        payload["duration_seconds"] = duration
+    if frame_count is not None:
+        payload["frames"] = frame_count
+    if audio_prompt:
+        payload["audio_prompt"] = audio_prompt
+    if body.get("with_audio") is not None:
+        payload["with_audio"] = bool(body.get("with_audio"))
+    if str(body.get("model") or "").strip():
+        payload["model"] = str(body.get("model")).strip()
+    if str(body.get("request_id") or "").strip():
+        payload["request_id"] = str(body.get("request_id")).strip()[:128]
+    return payload, None
+
+
+def _video_mime_from_response(response: dict, content_type: str = "") -> str:
+    """The clip's MIME type, from the backend's answer headers or body."""
+    if content_type and content_type.startswith(("video/", "image/gif")):
+        mime = content_type.split(";", 1)[0].strip().lower()
+        if mime:
+            return mime
+    declared = str((response or {}).get("mime_type") or (response or {}).get("mime") or "").strip().lower()
+    if declared.startswith(("video/", "image/gif")):
+        return declared
+    return "video/mp4"
+
+
+def _video_b64_of(raw: bytes) -> str:
+    """Base64 of a clip, as the UI receives it (same field as pictures)."""
+    return base64.b64encode(raw).decode("ascii")
+
+
+def _transcode_gif(video: bytes) -> tuple[bytes | None, str | None]:
+    """Turn backend video bytes into GIF bytes, entirely in memory.
+
+    Uses ffmpeg through pipes when the container ships it (the gateway image
+    installs ffmpeg); when ffmpeg is missing the caller answers with a clear
+    message rather than writing anything to disk.
+    """
+    if not shutil.which("ffmpeg"):
+        return None, "GIF conversion needs ffmpeg, which this server does not have."
+    command = [
+        "ffmpeg", "-v", "error", "-i", "pipe:0",
+        "-filter_complex", "[0:v]fps=12,scale=512:-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
+        "-loop", "0", "-f", "gif", "pipe:1",
+    ]
+    try:
+        completed = subprocess.run(
+            command,
+            input=video,
+            capture_output=True,
+            timeout=60.0,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, f"GIF conversion failed: {exc}"
+    if completed.returncode != 0 or not completed.stdout:
+        detail = completed.stderr.decode("utf-8", "replace").strip()[:300]
+        return None, f"GIF conversion failed: {detail or 'ffmpeg produced nothing.'}"
+    return completed.stdout, None
+
+
+def _video_backend_answer(result: dict, video_bytes: bytes | None, mime: str) -> dict:
+    """The job's finished shape: either backend JSON with inline data or raw bytes."""
+    if video_bytes:
+        return {"status": "SUCCESS", "data": [{"b64_json": _video_b64_of(video_bytes)}], "mime": mime}
+    detail = result.get("data") if isinstance(result.get("data"), list) else []
+    clip = next((item.get("b64_json") for item in detail if isinstance(item, dict) and item.get("b64_json")), "")
+    if not clip and isinstance(result.get("video"), str):
+        clip = result["video"]
+    if not clip and isinstance(result.get("b64_json"), str):
+        clip = result["b64_json"]
+    if clip:
+        answer = {"status": "SUCCESS", "data": [{"b64_json": clip}], "mime": _video_mime_from_response(result)}
+        if result.get("model"):
+            answer["model"] = result["model"]
+        return answer
+    return {"status": "FAILURE", "message": result.get("message") or "The video backend did not return a clip."}
+
+
+async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
+    """Ask the Alpaca proxy for one clip. Failures are returns, not raises.
+
+    Returns ``(status, body, content_type)`` where body is a dict (backend
+    JSON) or bytes (a raw clip when the backend answered with video bytes).
+    """
+    base_url = await sd_proxy_base_url()
+    local_ai.VIDEOS.set_url(base_url)
+    local_ai.VIDEOS.check()
+    sent = {key: value for key, value in payload.items() if key not in ("output_format", "request_id")}
+    if isinstance(sent.get("keyframes"), list):
+        sent["keyframes"] = [base64.b64encode(frame).decode("ascii") for frame in sent["keyframes"]]
+    if isinstance(sent.get("ref_images"), list):
+        sent["ref_images"] = [base64.b64encode(frame).decode("ascii") for frame in sent["ref_images"]]
+    wire = {
+        "mode": sent.get("mode"),
+        "prompt": sent.get("prompt"),
+        "ref_images": sent.get("ref_images"),
+        "keyframes": sent.get("keyframes"),
+        "duration_seconds": sent.get("duration_seconds"),
+        "frames": sent.get("frames"),
+        "audio_prompt": sent.get("audio_prompt"),
+        "with_audio": sent.get("with_audio"),
+        "model": sent.get("model"),
+    }
+    wire = {key: value for key, value in wire.items() if value is not None}
+    async with shared_http_client() as client:
+        resp = await client.post(
+            f"{base_url}/v1/videos/generations",
+            json=wire,
+            timeout=aiohttp.ClientTimeout(total=1200.0),
+        )
+        content_type = resp.headers.get("Content-Type", "")
+        if (resp.content_type or "").startswith(("video/", "image/gif")):
+            raw = await resp.read()
+            return resp.status, raw, content_type.split(";", 1)[0].strip().lower()
+        try:
+            result = await resp.json()
+        except Exception:
+            result = {"status": "ERROR", "message": (await resp.text())[:500]}
+    if resp.status != 200 or not isinstance(result, dict):
+        return (resp.status if resp.status != 200 else 502), result, content_type
+    return 200, result, content_type
+
+
+def _find_video_job(request_id: str, user: str | None) -> tuple[str, dict] | None:
+    """An existing video job for this idempotency key, if one is still here."""
+    if not request_id:
+        return None
+    for job_id, job in _VIDEO_JOBS.items():
+        if job.get("request_id") == request_id and job.get("user") == user:
+            return job_id, job
+    return None
+
+
+def _schedule_video_job(job_id: str) -> None:
+    """Run the clip generation independently of the request that started it."""
+    _run_in_background(_run_video_job(job_id))
+
+
+async def _run_video_job(job_id: str) -> None:
+    job = _VIDEO_JOBS.get(job_id)
+    if job is None:
+        return
+    job["status"] = "RUNNING"
+    try:
+        status, body, content_type = await _execute_video_job(job.pop("payload", {}) or {})
+    except Exception as exc:  # a task must not die with the job PENDING
+        status, body, content_type = 502, {"status": "ERROR", "message": f"Video generation failed: {exc}"}, ""
+    job = _VIDEO_JOBS.get(job_id)
+    if job is None:
+        return
+    if status == 200:
+        raw_video = body if isinstance(body, bytes) else None
+        answer = _video_backend_answer(body if isinstance(body, dict) else {}, raw_video, content_type)
+        if answer["status"] == "SUCCESS" and job.get("output_format") == "gif" and isinstance(answer.get("data"), list):
+            clip_b64 = answer["data"][0].get("b64_json") if answer["data"] else ""
+            raw = base64.b64decode(clip_b64) if clip_b64 else b""
+            gif, error = _transcode_gif(raw)
+            if gif is not None:
+                answer["data"] = [{"b64_json": _video_b64_of(gif)}]
+                answer["mime"] = "image/gif"
+            else:
+                answer = {"status": "FAILURE", "message": error or "GIF conversion failed."}
+        job.update(answer)
+    else:
+        message = (body or {}).get("message") if isinstance(body, dict) else ""
+        job.update({
+            "status": "FAILURE",
+            "message": message or f"The video backend returned {status}.",
+        })
+    job["updated_at"] = time.monotonic()
+    _purge_video_jobs(time.monotonic())
+
+
+@app.post("/api/videos/jobs")
+async def sd_video_job_start(request: Request):
+    """Start a Beloved clip (short video or GIF) and answer at once with a job.
+
+    Everything the request carries stays in memory: the reference photos and
+    keyframes are decoded to bytes in the job registry, the finished clip is
+    held base64 in the job view, and both are dropped when the job is purged.
+    ``request_id`` is optional and makes the start idempotent.
+    """
+    if not await _sd_request_authorized(request):
+        return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
+    payload, error = _video_job_payload(body)
+    if error:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": error})
+    user = await _user_id_from_request(request)
+    request_id = str(body.get("request_id") or "").strip()[:128]
+    _purge_video_jobs()
+    existing = _find_video_job(request_id, user)
+    if existing is not None:
+        job_id, job = existing
+        return JSONResponse(status_code=202, content=_video_job_view(job_id, job))
+    job_id = uuid.uuid4().hex
+    now = time.monotonic()
+    _VIDEO_JOBS[job_id] = {
+        "status": "PENDING",
+        "created_at": now,
+        "updated_at": now,
+        "payload": payload,
+        "output_format": payload["output_format"],
+        "request_id": request_id or None,
+        "user": user,
+    }
+    _schedule_video_job(job_id)
+    return JSONResponse(status_code=202, content={"status": "PENDING", "job_id": job_id})
+
+
+@app.get("/api/videos/jobs/{job_id}")
+async def sd_video_job_status(request: Request, job_id: str):
+    """Where a Beloved clip is, or its finished frames or bytes."""
+    if not await _sd_request_authorized(request):
+        return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        return JSONResponse(status_code=404, content={"status": "ERROR", "message": "No such video job"})
+    job = _VIDEO_JOBS.get(job_id)
+    if job is None:
+        return JSONResponse(status_code=404, content={"status": "ERROR", "message": "No such video job"})
+    return _video_job_view(job_id, job)
+
+
 @app.get("/api/ai/capabilities")
 async def ai_capabilities_proxy(request: Request):
     """Expose the execution service's AI capability probe to the UI.
@@ -14988,6 +15365,35 @@ async def sd_image_models_proxy(request: Request):
         log.error(f"[images] model list failed (error id {error_id}): {exc}")
         return JSONResponse(status_code=502, content={"status": "ERROR", "error_id": error_id,
                                                       "message": "Picture making could not answer just now."})
+
+
+@app.get("/api/videos/models")
+async def sd_video_models_proxy(request: Request):
+    """The video models the Alpaca proxy can serve, for the Beloved gallery.
+
+    Same shape as the picture model list: the proxy owns the names, the
+    gateway only checks its breaker and forwards.
+    """
+    if not await _sd_request_authorized(request):
+        return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
+    try:
+        base_url = await sd_proxy_base_url()
+        local_ai.VIDEOS.set_url(base_url)
+        local_ai.VIDEOS.check()
+        resp = await get_http_client().get(f"{base_url}/v1/videos/models")
+        local_ai.VIDEOS.record_success()
+        return JSONResponse(status_code=resp.status, content=await resp.json())
+    except BackendUnavailable as exc:
+        return local_ai.offline_response(exc, message=local_ai.VIDEOS_OFFLINE)
+    except RuntimeError as exc:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": str(exc)})
+    except Exception as exc:
+        if local_ai.VIDEOS.record_failure(exc):
+            return local_ai.offline_response(local_ai.VIDEOS, message=local_ai.VIDEOS_OFFLINE)
+        error_id = uuid.uuid4().hex[:8]
+        log.error(f"[videos] model list failed (error id {error_id}): {exc}")
+        return JSONResponse(status_code=502, content={"status": "ERROR", "error_id": error_id,
+                                                      "message": "Video making could not answer just now."})
 
 @app.post("/api/workspaces/{workspace_id}/images/edit")
 async def workspace_image_edit_proxy(workspace_id: str, request: Request):

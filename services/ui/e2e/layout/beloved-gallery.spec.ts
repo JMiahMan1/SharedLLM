@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, expect as baseExpect, type Locator, type Page, type Route, type TestInfo } from '@playwright/test';
 import { mockHome, type HomeMocks } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
@@ -5,7 +6,43 @@ import { mockBible } from '../fixtures/bibleMocks';
 import { mockBelovedShell } from '../fixtures/belovedMocks';
 import { mockFamilyPages, CONVERSATIONS } from '../fixtures/familyPagesMocks';
 import { screenFindings, settle, shot, quietHotReload, type Allowed } from '../fixtures/pageAudit';
-import { deriveKey, encryptBytes, makeVerifier, randomBytes, sealMessage, toBase64, PBKDF2_ITERATIONS } from '../../src/lib/privateChatCrypto';
+import { deriveKey, decryptBytes, encryptBytes, makeVerifier, openMessage, randomBytes, sealMessage, toBase64, PBKDF2_ITERATIONS } from '../../src/lib/privateChatCrypto';
+
+/** A real animated GIF and a real short clip, the answers of the mocked clip backend. */
+const GIF = readFileSync(new URL('../fixtures/clip.gif', import.meta.url));
+const CLIP = readFileSync(new URL('../fixtures/clip.webm', import.meta.url));
+
+/** Two clearly different pictures drawn by the page itself, so every thumbnail is a real image. */
+async function drawnPng(page: Page, which: 'warm' | 'cool'): Promise<Buffer> {
+  const dataUrl = await page.evaluate((kind) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 120;
+    canvas.height = 90;
+    const g = canvas.getContext('2d')!;
+    const sky = g.createLinearGradient(0, 0, 0, 90);
+    if (kind === 'warm') {
+      sky.addColorStop(0, '#f59e0b');
+      sky.addColorStop(1, '#7c2d12');
+      g.fillStyle = sky;
+      g.fillRect(0, 0, 120, 90);
+      g.fillStyle = '#fca5a5';
+      g.beginPath();
+      g.arc(90, 25, 14, 0, Math.PI * 2);
+      g.fill();
+    } else {
+      sky.addColorStop(0, '#1e3a8a');
+      sky.addColorStop(1, '#0f172a');
+      g.fillStyle = sky;
+      g.fillRect(0, 0, 120, 90);
+      g.fillStyle = '#bfdbfe';
+      g.beginPath();
+      g.arc(30, 25, 12, 0, Math.PI * 2);
+      g.fill();
+    }
+    return canvas.toDataURL('image/png');
+  }, which);
+  return Buffer.from(dataUrl.split(',')[1], 'base64');
+}
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 
@@ -32,6 +69,7 @@ interface Server {
   entries?: Array<{ id: string; at: number; own: boolean; by_name: string; sealed: string }>;
   marks?: Array<Record<string, unknown>>;
   read?: number;
+  videoRequests?: Array<Record<string, unknown>>;
 }
 
 async function serve(page: Page, server: Server): Promise<void> {
@@ -120,6 +158,25 @@ async function v1Chat(password: string): Promise<{ key: CryptoKey; salt: string;
   return { key, ...kdf, verifier: await makeVerifier(key) };
 }
 
+/** The clip backend: every job answers at once with a finished GIF or webm clip. */
+async function serveVideos(page: Page, server: Server): Promise<void> {
+  await page.route(/\/api\/videos\//, async (route: Route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/videos/models') return route.fulfill({ json: { status: 'SUCCESS', models: ['alpaca-video-1'] } });
+    if (url.pathname === '/api/videos/jobs' && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      (server.videoRequests ??= []).push(body);
+      const gif = body.output_format === 'gif';
+      return route.fulfill({ json: {
+        status: 'SUCCESS',
+        data: [{ b64_json: (gif ? GIF : CLIP).toString('base64') }],
+        mime: gif ? 'image/gif' : 'video/webm',
+      } });
+    }
+    return route.fallback();
+  });
+}
+
 async function openChat(page: Page, server: Server): Promise<Run> {
   await quietHotReload(page);
   const mocks = await mockHome(page, 'admin');
@@ -127,6 +184,7 @@ async function openChat(page: Page, server: Server): Promise<Run> {
   await mockBible(page);
   await mockFamilyPages(page);
   await serve(page, server);
+  await serveVideos(page, server);
   await mockBelovedShell(page, TOKEN);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -360,6 +418,126 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     for (const e of server.entries ?? []) {
       for (const secret of ['Our favourites', 'Album 1']) expect(e.sealed).not.toContain(secret);
     }
+
+    done(run);
+  });
+
+  test('Animate with AI makes a keyframe GIF and a reference video on every form factor', async ({ page }, info) => {
+    const secrets = await v1Chat(PASSWORD);
+    const key = secrets.key;
+    const photoA = '44'.repeat(16);
+    const photoB = '55'.repeat(16);
+    // Two clearly different pictures, drawn by the page, so the studio's thumbnails are real.
+    const warm = await drawnPng(page, 'warm');
+    const cool = await drawnPng(page, 'cool');
+    const server: Server = {
+      chats: [{ token: TOKEN, beloved: true, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin', created_at: SEC - 86400,
+        version: 1, kdf: { name: 'PBKDF2-SHA256', salt: secrets.salt, iterations: secrets.iterations }, verifier: secrets.verifier }],
+      messages: [
+        { id: 1, token: TOKEN, actor_type: 'users', actor_id: 'robin', actor_display_name: 'Robin', timestamp: SEC - 3600,
+          message_type: 'comment', message: await sealMessage(key, { t: 'image', blob: photoA, mime: 'image/png', taken_at: SEC - 3600 }) },
+        { id: 2, token: TOKEN, actor_type: 'users', actor_id: 'parent', actor_display_name: 'Parent', timestamp: SEC - 120,
+          message_type: 'comment', message: await sealMessage(key, { t: 'image', blob: photoB, mime: 'image/png', taken_at: SEC - 120 }) },
+      ],
+      blobs: {
+        [photoA]: Buffer.from(await encryptBytes(key, new Uint8Array(warm))),
+        [photoB]: Buffer.from(await encryptBytes(key, new Uint8Array(cool))),
+      },
+      posted: [], created: [], nudges: 0, entries: [], videoRequests: [],
+    };
+
+    const run = await openChat(page, server);
+    await unlockWith(page, PASSWORD);
+    await expect(page.getByTestId('private-media-bubble')).toHaveCount(2);
+
+    await page.getByTestId('private-gallery-open').click();
+    const gallery = page.getByTestId('private-gallery');
+    await expect(gallery).toBeVisible();
+    await expect(gallery.getByTestId('private-gallery-tile')).toHaveCount(2);
+
+    // Keyframes: two ordered photos, stitched into one GIF.
+    await gallery.getByTestId('private-gallery-select').click();
+    await gallery.getByTestId('private-gallery-tile').nth(0).click();
+    await gallery.getByTestId('private-gallery-tile').nth(1).click();
+    const animBtnBox = await gallery.getByTestId('private-gallery-selection-animate').boundingBox();
+    expect(animBtnBox?.height ?? 0, 'the selection button keeps a 44px target').toBeGreaterThanOrEqual(44);
+    await gallery.getByTestId('private-gallery-selection-animate').click();
+    const studio = page.getByTestId('beloved-video-studio');
+    await expect(studio).toBeVisible();
+    const studioBox = await studio.boundingBox();
+    const vp = page.viewportSize()!;
+    expect(studioBox?.width ?? 0, 'the studio keeps the screen').toBeLessThanOrEqual(vp.width + 1);
+    expect(studioBox?.height ?? 0).toBeLessThanOrEqual(vp.height + 1);
+    await expect(await studio.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect((await studio.getByTestId('beloved-video-make').boundingBox())?.height ?? 0, 'the main action is a fat target').toBeGreaterThanOrEqual(44);
+    await expect(studio.getByTestId('beloved-video-mode-reference')).toHaveAttribute('aria-pressed', 'true');
+    await studio.getByTestId('beloved-video-mode-keyframes').click();
+    await studio.getByTestId('beloved-video-format-gif').click();
+    await studio.getByRole('button', { name: 'Move picture 1 later' }).click();
+    await studio.getByTestId('beloved-video-prompt').fill('She turns towards the camera and smiles');
+    await check(page, info, run, 'beloved video studio keyframes', studio);
+    await studio.getByTestId('beloved-video-make').click();
+    await expect(studio.getByTestId('beloved-video-preview')).toBeVisible();
+    await expect(await studio.getByTestId('beloved-video-preview').evaluate((el) => el.tagName)).toBe('IMG');
+    await check(page, info, run, 'beloved video gif preview', studio);
+    const beforePosted = server.posted.length;
+    await studio.getByTestId('beloved-video-save').click();
+    await expect(studio).toHaveCount(0);
+    await expect.poll(() => server.posted.length).toBeGreaterThan(beforePosted);
+
+    // The backend was asked for a keyframe GIF, the photos in the moved order, never the originals themselves.
+    const asked = server.videoRequests![0] as { mode: string; keyframes: string[]; output_format: string; prompt: string };
+    expect(asked.mode).toBe('keyframes');
+    expect(asked.output_format).toBe('gif');
+    expect(asked.prompt).toBe('She turns towards the camera and smiles');
+    expect(asked.keyframes).toHaveLength(2);
+    expect(asked.keyframes[0]).not.toBe(asked.keyframes[1]);
+    for (const frame of asked.keyframes) {
+      expect(frame).toMatch(/^data:image\/jpeg;base64,/);
+    }
+
+    // The saved GIF is sealed: readable only with the key, and kept in the gallery.
+    const sent = await openMessage(key, server.posted[server.posted.length - 1]);
+    expect(sent).toMatchObject({ t: 'image', mime: 'image/gif' });
+    const gifId = (sent as { blob: string }).blob;
+    expect(server.blobs[gifId].subarray(0, 3).toString('ascii')).not.toBe('GIF');
+    const plainGif = Buffer.from(await decryptBytes(key, new Uint8Array(server.blobs[gifId])));
+    expect(plainGif.subarray(0, 3).toString('ascii')).toBe('GIF');
+    await expect.poll(async () => gallery.getByTestId('private-gallery-tile').count()).toBe(3);
+
+    // Reference: one photo from its viewer, a short video.
+    await gallery.getByTestId('private-gallery-tile').nth(0).click();
+    const viewer = page.getByTestId('private-gallery-viewer');
+    await expect(viewer).toBeVisible();
+    const viewerAnimBox = await viewer.getByTestId('private-gallery-viewer-animate').boundingBox();
+    expect(viewerAnimBox?.height ?? 0, 'the viewer animate button keeps a 44px target').toBeGreaterThanOrEqual(44);
+    await viewer.getByTestId('private-gallery-viewer-animate').click();
+    await expect(studio).toBeVisible();
+    await expect(studio.getByTestId('beloved-video-mode-reference')).toHaveAttribute('aria-pressed', 'true');
+    await expect(studio.getByTestId('beloved-video-mode-keyframes')).toBeDisabled();
+    await studio.getByTestId('beloved-video-prompt').fill('A gentle wave and a warm laugh');
+    await studio.getByTestId('beloved-video-make').click();
+    await expect(studio.getByTestId('beloved-video-preview')).toBeVisible();
+    await expect(await studio.getByTestId('beloved-video-preview').evaluate((el) => el.tagName)).toBe('VIDEO');
+    await check(page, info, run, 'beloved video clip preview', studio);
+    const beforeVideoPosted = server.posted.length;
+    await studio.getByTestId('beloved-video-save').click();
+    await expect(studio).toHaveCount(0);
+    await expect.poll(() => server.posted.length).toBeGreaterThan(beforeVideoPosted);
+
+    const askedVideo = server.videoRequests![1] as { mode: string; ref_images: string[]; output_format: string };
+    expect(askedVideo.mode).toBe('reference');
+    expect(askedVideo.output_format).toBe('video');
+    expect(askedVideo.ref_images).toHaveLength(1);
+
+    // The clip is sealed like a phone video, with a readable poster frame.
+    const sentVideo = await openMessage(key, server.posted[server.posted.length - 1]);
+    expect(sentVideo).toMatchObject({ t: 'video', mime: 'video/webm' });
+    const poster = (sentVideo as { poster: string }).poster;
+    expect(server.blobs[poster].subarray(0, 2).toString('hex')).not.toBe('ffd8');
+    const posterPlain = Buffer.from(await decryptBytes(key, new Uint8Array(server.blobs[poster])));
+    expect(posterPlain.subarray(0, 2).toString('hex')).toBe('ffd8');
+    await expect.poll(async () => gallery.getByTestId('private-gallery-tile').count()).toBe(4);
 
     done(run);
   });
