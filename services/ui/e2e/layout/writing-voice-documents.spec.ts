@@ -103,9 +103,13 @@ test('workspace document: My way of writing opens, learns from documents, and sh
 
   const docTextarea = page.getByPlaceholder('notes/my-writing.md');
   await expect(docTextarea).toBeVisible();
-  await docTextarea.fill('notes/my-writing.md');
-
   const learnDocsButton = page.getByRole('button', { name: 'Learn from my documents' });
+  // Unsupported extension: no learn button and the hint explains what is allowed.
+  await docTextarea.fill('notes/my-writing.py');
+  await expect(learnDocsButton).toHaveCount(0);
+  await expect(dialog.getByText('Add a supported document path to learn from your documents.')).toBeVisible();
+  // Supported extension: the learn button appears and sends the exact path.
+  await docTextarea.fill('notes/my-writing.md');
   await expect(learnDocsButton).toBeVisible();
 
   const learnDocsRequest = page.waitForRequest((req) => {
