@@ -48,7 +48,7 @@ export function buildMealPlan(plan: WeeklyPlan): string {
   const lines = ['#meal-plan', ''];
   for (const day of PLAN_DAYS) {
     const entry = plan[day];
-    lines.push(`- [${entry.cooked ? 'x' : ' '}] ${day}${entry.title ? ` | ${entry.title}` : ''}`);
+    lines.push(`- [${entry.cooked ? 'x' : ' '}] ${day}${entry.title ? ` \u00b7 ${entry.title}` : ''}`);
   }
   return lines.join('\n');
 }
