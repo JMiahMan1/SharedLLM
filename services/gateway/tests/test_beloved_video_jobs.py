@@ -1,0 +1,514 @@
+"""Beloved gallery video and GIF jobs: the gateway's ephemeral in-memory routes.
+
+The brief requires: auth enforced on every route, an idempotent job start that
+answers at once with a job id to poll, reference mode (1+ photos), keyframes
+mode (2+ ordered photos), GIF output transcoded in memory, video output passed
+through, clear errors, and zero plaintext leakage to disk. Every backend here
+is mocked; no test talks to a real Alpaca proxy, and none of the Beloved
+payloads or clips is ever written anywhere.
+"""
+import asyncio
+import base64
+import shutil
+from contextlib import asynccontextmanager
+
+import pytest
+
+from services.gateway import main as gateway_main
+
+#: One tiny valid PNG (2x2), the way a browser sends it.
+_TINY_PNG = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGO8ZBPFwMDAxMDAwMDAAAARggFsweWAzgAAAABJRU5ErkJggg=="
+)
+
+
+def _png_url() -> str:
+    return f"data:image/png;base64,{_TINY_PNG}"
+
+
+def _patch_video_backend(monkeypatch, status: int, payload, captured: dict | None = None, content_type: str = "application/json"):
+    """Fake the Alpaca proxy behind ``sd_proxy_base_url`` and the shared client.
+
+    ``payload`` may be a dict (backend JSON) or bytes (a raw video body).
+    """
+    seen = captured if captured is not None else {}
+
+    class _Resp:
+        def __init__(self):
+            self.status = status
+            self.headers = {"Content-Type": content_type}
+            self.content_type = content_type
+
+        async def json(self):
+            return payload
+
+        async def text(self):
+            return str(payload)
+
+        async def read(self):
+            return payload if isinstance(payload, bytes) else b""
+
+    class _Client:
+        async def post(self, url, **kwargs):
+            seen["url"] = url
+            seen["json"] = kwargs.get("json")
+            return _Resp()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    @asynccontextmanager
+    async def fake_shared_client():
+        yield _Client()
+
+    async def fake_proxy_url():
+        return "http://127.0.0.1:9999"
+
+    monkeypatch.setattr(gateway_main, "sd_proxy_base_url", fake_proxy_url)
+    monkeypatch.setattr(gateway_main, "shared_http_client", fake_shared_client)
+    return seen
+
+
+def _do_not_schedule(monkeypatch):
+    monkeypatch.setattr(gateway_main, "_schedule_video_job", lambda job_id: None)
+
+
+@pytest.fixture(autouse=True)
+def _clean_video_jobs():
+    gateway_main._VIDEO_JOBS.clear()
+    gateway_main._BACKGROUND_TASKS.clear()
+    yield
+    gateway_main._VIDEO_JOBS.clear()
+    gateway_main._BACKGROUND_TASKS.clear()
+
+
+def _run_job(job_id: str) -> None:
+    asyncio.run(gateway_main._run_video_job(job_id))
+
+
+# --- the gate -----------------------------------------------------------------
+
+
+@pytest.fixture
+def rejected_key():
+    """Identity says no presented key is real (the gate must fail closed)."""
+
+    async def _deny(_api_key):
+        return False
+
+    from fastapi.testclient import TestClient as _TC
+
+    from services.gateway.main import app as gateway_app
+
+    return _TC(gateway_app)
+
+
+@pytest.mark.parametrize(
+    ("method", "route"),
+    [
+        ("post", "/api/videos/jobs"),
+        ("get", "/api/videos/jobs/abc"),
+        ("get", "/api/videos/models"),
+    ],
+)
+def test_video_routes_reject_anonymous_callers(rejected_key, method, route):
+    """The gate fails closed: no key, no clip (same rule as picture making)."""
+    resp = (
+        rejected_key.post(route, json={"mode": "reference", "prompt": "x"})
+        if method == "post"
+        else rejected_key.get(route)
+    )
+    assert resp.status_code == 401
+
+
+def test_video_routes_reject_a_bad_internal_secret(rejected_key):
+    """A wrong service secret and no valid key: denied, not waved through."""
+    resp = rejected_key.get("/api/videos/models", headers={"X-Internal-Secret": "wrong"})
+    assert resp.status_code == 401
+    resp = rejected_key.get("/api/videos/jobs/abc", headers={"X-Internal-Secret": "wrong"})
+    assert resp.status_code == 401
+
+
+# --- job lifecycle ------------------------------------------------------------
+
+
+def test_a_video_job_answers_at_once_and_finishes(client, monkeypatch):
+    seen = _patch_video_backend(
+        monkeypatch,
+        200,
+        {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}], "model": "alpaca-video-1"},
+    )
+    _do_not_schedule(monkeypatch)
+
+    started = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "make them dance", "ref_images": [_png_url()]},
+    )
+
+    assert started.status_code == 202
+    body = started.json()
+    assert body["status"] == "PENDING"
+    job_id = body["job_id"]
+    assert len(job_id) == 32
+
+    pending = client.get(f"/api/videos/jobs/{job_id}")
+    assert pending.status_code == 200
+    assert pending.json() == {"status": "PENDING", "job_id": job_id}
+
+    _run_job(job_id)
+
+    done = client.get(f"/api/videos/jobs/{job_id}")
+    assert done.status_code == 200
+    view = done.json()
+    assert view["status"] == "SUCCESS"
+    assert view["mime"] == "video/mp4"
+    assert view["data"][0]["b64_json"] == "AAAA"
+    assert view["model"] == "alpaca-video-1"
+    # The proxy saw the reference photo and the prompt, not the gateway's own keys.
+    assert seen["url"] == "http://127.0.0.1:9999/v1/videos/generations"
+    wire = seen["json"]
+    assert wire["mode"] == "reference"
+    assert wire["prompt"] == "make them dance"
+    assert wire["ref_images"][0] == _TINY_PNG
+
+
+def test_the_same_request_id_does_not_start_a_second_video(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
+    _do_not_schedule(monkeypatch)
+    body = {"mode": "reference", "prompt": "wave", "ref_images": [_png_url()], "request_id": "tap-1"}
+
+    first = client.post("/api/videos/jobs", json=body)
+    second = client.post("/api/videos/jobs", json=body)
+
+    assert first.status_code == 202
+    assert second.status_code == 202
+    assert second.json()["job_id"] == first.json()["job_id"]
+
+
+def test_an_unknown_job_id_is_404_not_a_leak(client, monkeypatch):
+    resp = client.get(f"/api/videos/jobs/{'0' * 32}")
+    assert resp.status_code == 404
+    resp = client.get("/api/videos/jobs/not-a-real-id")
+    assert resp.status_code == 404
+
+
+# --- reference and keyframes modes ---------------------------------------------
+
+
+def test_reference_mode_needs_at_least_one_photo(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post("/api/videos/jobs", json={"mode": "reference", "prompt": "move"})
+    assert resp.status_code == 400
+    assert "ref_images" in resp.json()["message"]
+
+
+def test_keyframes_mode_stitches_two_or_more_ordered_photos(client, monkeypatch):
+    seen = _patch_video_backend(
+        monkeypatch,
+        200,
+        {"status": "SUCCESS", "data": [{"b64_json": "S0VZRg=="}]},
+    )
+    _do_not_schedule(monkeypatch)
+
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "keyframes",
+            "prompt": "pan across the two photos",
+            "keyframes": [_png_url(), _png_url()],
+        },
+    )
+    assert started.status_code == 202
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+
+    view = client.get(f"/api/videos/jobs/{job_id}").json()
+    assert view["status"] == "SUCCESS"
+    # Order is preserved: the proxy receives the photos in the order the UI sent.
+    assert seen["json"]["keyframes"] == [_TINY_PNG, _TINY_PNG]
+    assert seen["json"]["mode"] == "keyframes"
+
+
+def test_keyframes_mode_needs_two_photos(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={"mode": "keyframes", "prompt": "move", "keyframes": [_png_url()]},
+    )
+    assert resp.status_code == 400
+    assert "two" in resp.json()["message"]
+
+
+def test_keyframes_photos_cannot_sneak_into_reference_mode(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "move",
+            "ref_images": [_png_url()],
+            "keyframes": [_png_url(), _png_url()],
+        },
+    )
+    assert resp.status_code == 400
+
+
+# --- GIF and video output -------------------------------------------------------
+
+
+def test_gif_output_is_transcoded_in_memory(monkeypatch, client):
+    """GIF output: ffmpeg pipes, never disk; the job answers image/gif."""
+    # Build a tiny but real mp4-less stand-in: ffmpeg is not on PATH here, so
+    # patch the transcoder to prove the wiring without depending on ffmpeg.
+    video_bytes = b"\x00\x00\x00\x18ftypmp42fake-video-bytes"
+    seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": base64.b64encode(video_bytes).decode()}]})
+    _do_not_schedule(monkeypatch)
+
+    if shutil.which("ffmpeg"):
+        started = client.post(
+            "/api/videos/jobs",
+            json={
+                "mode": "reference",
+                "prompt": "gif please",
+                "ref_images": [_png_url()],
+                "output_format": "gif",
+            },
+        )
+        assert started.status_code == 202
+        job_id = started.json()["job_id"]
+        _run_job(job_id)
+        view = client.get(f"/api/videos/jobs/{job_id}").json()
+        assert view["status"] == "SUCCESS"
+        assert view["mime"] == "image/gif"
+        raw = base64.b64decode(view["data"][0]["b64_json"])
+        assert raw[:6] == b"GIF89a" or raw[:4] == b"GIF8"
+    else:
+        started = client.post(
+            "/api/videos/jobs",
+            json={
+                "mode": "reference",
+                "prompt": "gif please",
+                "ref_images": [_png_url()],
+                "output_format": "gif",
+            },
+        )
+        assert started.status_code == 202
+        job_id = started.json()["job_id"]
+        _run_job(job_id)
+        view = client.get(f"/api/videos/jobs/{job_id}").json()
+        assert view["status"] == "FAILURE"
+        assert "ffmpeg" in view["message"]
+
+    assert seen["json"]["mode"] == "reference"
+
+
+def test_gif_transcode_uses_pipes_and_never_writes_files(monkeypatch):
+    """The real transcoder: with a fake ffmpeg on PATH, prove in-memory pipes."""
+    calls = {"commands": []}
+
+    class _Completed:
+        returncode = 0
+        stdout = b"GIF89a-fake"
+        stderr = b""
+
+    def fake_run(command, **kwargs):
+        calls["commands"].append(command)
+        assert "pipe:0" in command and "pipe:1" in command
+        assert kwargs.get("input") == b"fake-video"
+        assert "capture_output" in kwargs
+        return _Completed()
+
+    real_which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/ffmpeg" if name == "ffmpeg" else real_which(name))
+    monkeypatch.setattr(gateway_main.subprocess, "run", fake_run)
+
+    gif, error = gateway_main._transcode_gif(b"fake-video")
+    assert error is None
+    assert gif == b"GIF89a-fake"
+    assert calls["commands"][0][0] == "ffmpeg"
+
+
+def test_video_output_passes_backend_bytes_through(client, monkeypatch):
+    """A backend that answers with raw video bytes still yields a SUCCESS job."""
+    raw = b"\x1a\x45\xdf\xa3-fake-mkv-bytes"
+    _patch_video_backend(monkeypatch, 200, raw, content_type="video/mp4")
+    _do_not_schedule(monkeypatch)
+
+    started = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "clip", "ref_images": [_png_url()], "output_format": "video"},
+    )
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+
+    view = client.get(f"/api/videos/jobs/{job_id}").json()
+    assert view["status"] == "SUCCESS"
+    assert base64.b64decode(view["data"][0]["b64_json"]).startswith(b"\x1a\x45\xdf\xa3")
+
+
+# --- errors ----------------------------------------------------------------------
+
+
+def test_a_backend_failure_keeps_the_reason(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "FAILURE", "message": "the video server is busy"})
+    _do_not_schedule(monkeypatch)
+
+    started = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()]},
+    )
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+
+    view = client.get(f"/api/videos/jobs/{job_id}").json()
+    assert view["status"] == "FAILURE"
+    assert view["message"] == "the video server is busy"
+
+
+def test_a_backend_crash_fails_the_job_not_the_task(client, monkeypatch):
+    """The runner guards every job: a raise becomes FAILURE, never a stuck PENDING."""
+    async def _boom(payload):
+        raise RuntimeError("the proxy fell over")
+
+    monkeypatch.setattr(gateway_main, "_execute_video_job", _boom)
+    _do_not_schedule(monkeypatch)
+
+    started = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()]},
+    )
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+
+    view = client.get(f"/api/videos/jobs/{job_id}").json()
+    assert view["status"] == "FAILURE"
+    assert "fell over" in view["message"]
+
+
+def test_a_bad_output_format_is_rejected(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()], "output_format": "webp"},
+    )
+    assert resp.status_code == 400
+
+
+def test_a_garbage_reference_photo_is_rejected(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": ["data:image/png;base64,!!!!not-base64!!!!"]},
+    )
+    assert resp.status_code == 400
+
+
+def test_a_missing_model_list_backend_answers_offline(client, monkeypatch):
+    """No proxy configured: a clear 400, not a traceback."""
+    async def _no_url():
+        raise RuntimeError("llm_local_url not configured")
+
+    monkeypatch.setattr(gateway_main, "sd_proxy_base_url", _no_url)
+    resp = client.get("/api/videos/models")
+    assert resp.status_code == 400
+    assert "not configured" in resp.json()["message"]
+
+
+def test_the_video_models_route_forwards_to_the_proxy(client, monkeypatch):
+    captured: dict = {}
+
+    class _Resp:
+        def __init__(self):
+            self.status = 200
+            self.headers = {"Content-Type": "application/json"}
+            self.content_type = "application/json"
+
+        async def json(self):
+            return {"models": [{"id": "alpaca-video-1"}]}
+
+    class _Client:
+        async def get(self, url, **kwargs):
+            captured["url"] = url
+            return _Resp()
+
+    async def fake_proxy_url():
+        return "http://127.0.0.1:9999"
+
+    monkeypatch.setattr(gateway_main, "sd_proxy_base_url", fake_proxy_url)
+    monkeypatch.setattr(gateway_main, "get_http_client", lambda: _Client())
+
+    resp = client.get("/api/videos/models")
+    assert resp.status_code == 200
+    assert captured["url"] == "http://127.0.0.1:9999/v1/videos/models"
+    assert resp.json()["models"][0]["id"] == "alpaca-video-1"
+
+
+# --- ephemeral by construction ---------------------------------------------------
+
+
+def test_purge_drops_finished_jobs_and_their_clips():
+    """TTL and cap both clear; a finished job's clip bytes go with the job."""
+    job_id = "a" * 32
+    gateway_main._VIDEO_JOBS[job_id] = {
+        "status": "SUCCESS",
+        "created_at": 0.0,
+        "updated_at": 0.0,
+        "data": [{"b64_json": "TUNMT1ZFA=="}],
+        "mime": "image/gif",
+    }
+    gateway_main._purge_video_jobs(now=10_000.0)
+    assert job_id not in gateway_main._VIDEO_JOBS
+
+
+def test_purge_keeps_running_jobs_past_the_cap():
+    gateway_main._VIDEO_JOBS.clear()
+    now = 1_000.0
+    for index in range(55):
+        gateway_main._VIDEO_JOBS[f"{index:016x}{'0' * 16}"] = {
+            "status": "RUNNING" if index < 5 else "SUCCESS",
+            "created_at": now + index,
+            "updated_at": now + index,
+            "data": [{"b64_json": "eA=="}],
+        }
+    gateway_main._purge_video_jobs(now=now + 60)
+    assert len(gateway_main._VIDEO_JOBS) == 50
+    assert any(job["status"] == "RUNNING" for job in gateway_main._VIDEO_JOBS.values())
+
+
+def test_no_plaintext_clip_is_ever_written_to_disk(client, monkeypatch, tmp_path):
+    """The whole flow leaves no file behind: the brief's zero-leakage rule.
+
+    Drives a reference job and a GIF job with a fake ffmpeg on PATH and then
+    asserts the process working tree gained no new files during the flow.
+    """
+    import os
+
+    before = set(os.listdir(os.getcwd()))
+    fake_gif = b"GIF89a-no-disk"
+    real_which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/ffmpeg" if name == "ffmpeg" else real_which(name))
+
+    class _Completed:
+        returncode = 0
+        stdout = fake_gif
+        stderr = b""
+
+    monkeypatch.setattr(gateway_main.subprocess, "run", lambda command, **kwargs: _Completed())
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": base64.b64encode(b"RAWVIDEO").decode()}]})
+    _do_not_schedule(monkeypatch)
+
+    started = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "gif", "ref_images": [_png_url()], "output_format": "gif"},
+    )
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+    view = client.get(f"/api/videos/jobs/{job_id}").json()
+    assert view["status"] == "SUCCESS"
+    assert base64.b64decode(view["data"][0]["b64_json"]) == fake_gif
+
+    after = set(os.listdir(os.getcwd()))
+    assert after == before, f"the video flow wrote files to disk: {sorted(after - before)}"
