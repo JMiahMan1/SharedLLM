@@ -351,7 +351,7 @@ export default function PrivateGalleryViewer({
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0 basis-auto">
+        <div className="flex flex-wrap items-center gap-2 basis-auto">
           {onToggleFavourite && (
             <button
               type="button"
