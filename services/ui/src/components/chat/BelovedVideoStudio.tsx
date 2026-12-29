@@ -577,7 +577,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
             {result && (
               <Section title="Your scene">
                 {result.kind === 'video' ? (
-                  <video controls src={previewUrl ?? undefined} className="w-full rounded-xl" data-testid="beloved-video-preview" />
+                  <video controls playsInline preload="metadata" poster={result.poster} src={previewUrl ?? undefined} className="w-full rounded-xl" data-testid="beloved-video-preview" />
                 ) : (
                   <img src={previewUrl ?? undefined} alt="Your scene as a GIF" className="w-full rounded-xl" data-testid="beloved-video-preview" />
                 )}
