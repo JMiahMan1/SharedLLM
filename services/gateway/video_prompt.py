@@ -7,10 +7,10 @@ photo descriptions or prompts):
    multimodal assistant model first for GPU speed and falls back cleanly to
    ``vision_ocr_model`` if the assistant model does not accept images.
 2. LLM stitching pass: reads the ordered photo descriptions, mode
-   (``reference`` or ``keyframes``), and any optional user direction, then
-   synthesizes a realistic LTX-2.5 motion prompt that bridges visual gaps
-   naturally, matches a sensible total clip duration, and returns 3 editable
-   creative direction presets.
+   (``reference`` or ``keyframes``), and the user's written direction (the
+   scene or moment they want to recreate), then synthesizes a realistic
+   LTX-2.5 scene prompt that bridges visual gaps naturally, matches a sensible
+   total clip duration, and returns 3 editable creative direction presets.
 """
 
 from __future__ import annotations
@@ -30,6 +30,12 @@ _LLM_TIMEOUT_S = 120.0
 _MIN_SECONDS = 1
 _MAX_SECONDS = 10
 
+# Long multi-photo scenes need room for a full 3-5 sentence prompt plus three
+# editable direction presets in one JSON reply; a small budget cut the prompt
+# off mid-sentence.
+_PROMPT_MAX_CHARS = 1400
+_PROMPT_MAX_TOKENS = 1600
+
 _DESCRIBE_SYSTEM = (
     "You describe a single photograph factually and concisely in 1-2 short sentences "
     "for a video director. Note the subject(s), pose, facial expression, clothing, "
@@ -40,23 +46,30 @@ _DESCRIBE_SYSTEM = (
 _STITCH_SYSTEM = (
     "You are an expert photorealistic AI video prompt writer for an image-to-video and "
     "keyframe-stitching model (LTX-2.5). Given ordered descriptions of real photo(s), the "
-    "generation mode ('reference' or 'keyframes'), and an optional user direction, write:\n"
-    "1. 'prompt': One cohesive, photorealistic motion prompt (2-4 sentences) written in natural "
-    "cinematic language. For 'keyframes', explicitly bridge the gaps between the ordered photos "
-    "(smooth continuous motion, natural pose/expression transition, gradual lighting/camera shift, "
-    "preserving subject identity, anatomy, and environment without warping or abrupt cuts). "
-    "For 'reference' with 1 photo, describe lifelike natural movement grounded in the exact subject and scene.\n"
-    "For 'reference' with 2 or more photos, treat the photos as separate people, places, or things to "
-    "COMBINE TOGETHER into ONE cohesive living memory scene (placing the people naturally together in "
-    "the setting/place with the objects, realistic interaction, anatomy, and lighting).\n"
+    "generation mode ('reference' or 'keyframes'), and the user's written direction, write:\n"
+    "1. 'prompt': One cohesive, photorealistic scene prompt (2-4 sentences) written in natural, "
+    "warm cinematic language. Treat the user's direction as the scene or moment they want to "
+    "recreate: build the video around that story, keeping every person, place, and thing true "
+    "to how they appear in the photos (identities, faces, clothing, the setting and its place "
+    "details stay consistent; never invent different people or places). For 'keyframes', "
+    "explicitly bridge the gaps between the ordered photos (smooth continuous motion, natural "
+    "pose/expression transition, gradual lighting/camera shift, preserving subject identity, "
+    "anatomy, and environment without warping or abrupt cuts). For 'reference' with 1 photo, "
+    "describe the moment unfolding naturally in that exact place and light.\n"
+    "For 'reference' with 2 or more photos, treat the photos as separate people, places, or "
+    "things to COMBINE TOGETHER into ONE cohesive living memory scene: place the people "
+    "naturally together in a photographed setting (or the one the user describes), keep each "
+    "person's identity and each place's details intact, and give the whole scene realistic "
+    "interaction, anatomy, lighting, and gentle natural motion.\n"
     "2. 'suggested_duration': Integer seconds (1-10) best matched to the scene. For 'keyframes', "
     "aim for ~2-3 seconds per transition between adjacent photos (e.g. 3s for 2 photos, 5s for 3 "
-    "photos, 7s for 4 photos, capped at 10s). For 'reference', aim for 3-5s.\n"
+    "photos, 7s for 4 photos, capped at 10s). For 'reference', aim for 3-5s, a little longer "
+    "when the scene needs time to unfold.\n"
     "3. 'directions': Exactly 3 distinct short preset directions the user can click and edit, "
-    "each an object {\"label\": \"2-4 word title\", \"prompt\": \"complete editable motion prompt\"}.\n"
+    "each an object {\"label\": \"2-4 word title\", \"prompt\": \"complete editable scene prompt\"}.\n"
     "4. 'audio_prompt': If audio is requested, one short natural ambient/sound description; "
     "otherwise an empty string.\n"
-    "Answer with valid JSON only."
+    "Keep every prompt natural and tasteful. Answer with valid JSON only."
 )
 
 
@@ -85,10 +98,25 @@ def _extract_json(raw: str) -> dict[str, Any] | None:
         return None
 
 
-def _clean_text(value: Any, limit: int = 800) -> str:
+def _trim_cleanly(text: str, limit: int) -> str:
+    """Cut long text at a sentence (or word) boundary, never mid-word or mid-sentence."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    # Prefer finishing the last complete sentence that fits the budget.
+    sentence_end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    if sentence_end >= limit // 2:
+        return cut[: sentence_end + 1].rstrip()
+    space = cut.rfind(" ")
+    if space >= limit // 2:
+        return cut[:space].rstrip()
+    return cut
+
+
+def _clean_text(value: Any, limit: int = _PROMPT_MAX_CHARS) -> str:
     if not isinstance(value, str):
         return ""
-    return " ".join(value.split())[:limit].strip()
+    return _trim_cleanly(" ".join(value.split()).strip(), limit)
 
 
 def _data_url(raw: bytes) -> str:
@@ -231,9 +259,12 @@ async def suggest_video_prompt(
         scene_lines,
     ]
     if current_prompt.strip():
-        user_lines.append(f"User's current direction/draft to refine and incorporate: {current_prompt.strip()[:400]}")
+        user_lines.append(
+            "The user's written direction — the scene or moment they want to recreate "
+            f"(build the video around this story): {current_prompt.strip()[:800]}"
+        )
     else:
-        user_lines.append("User left the prompt blank: create the best photorealistic direction from scratch.")
+        user_lines.append("User left the direction blank: create the best photorealistic scene from the photos alone.")
 
     stitch_messages = [
         {"role": "system", "content": _STITCH_SYSTEM},
@@ -247,7 +278,7 @@ async def suggest_video_prompt(
             base_url,
             llm_model,
             stitch_messages,
-            max_tokens=700,
+            max_tokens=_PROMPT_MAX_TOKENS,
             temperature=0.5,
             timeout_s=_LLM_TIMEOUT_S,
         )
@@ -256,7 +287,7 @@ async def suggest_video_prompt(
     except Exception as exc:
         log.warning("[video_prompt] LLM synthesis failed: %s", exc.__class__.__name__)
 
-    prompt = _clean_text(parsed.get("prompt") if parsed else "", 700)
+    prompt = _clean_text(parsed.get("prompt") if parsed else "", _PROMPT_MAX_CHARS)
     if not prompt:
         if mode == "keyframes" and total >= 2:
             prompt = (
@@ -290,7 +321,7 @@ async def suggest_video_prompt(
             if not isinstance(item, dict):
                 continue
             label = _clean_text(item.get("label"), 40)
-            dir_prompt = _clean_text(item.get("prompt"), 700)
+            dir_prompt = _clean_text(item.get("prompt"), _PROMPT_MAX_CHARS)
             if label and dir_prompt:
                 directions.append({"label": label, "prompt": dir_prompt})
 

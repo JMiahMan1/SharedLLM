@@ -172,6 +172,115 @@ def test_suggest_prompt_route_validates_and_returns_result(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_user_direction_is_treated_as_the_scene_story_to_recreate():
+    """The written direction is passed as the scene/moment to recreate, not as camera motion."""
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx < 2:
+            return 200, {"choices": [{"message": {"content": f"Description {idx + 1}"}}]}
+        return 200, {"choices": [{"message": {"content": json.dumps({
+            "prompt": "The recreated evening unfolds gently in the warm kitchen light.",
+            "suggested_duration": 4,
+            "directions": [{"label": "Calm evening", "prompt": "A calm retelling of that kitchen evening."}],
+            "audio_prompt": "",
+        })}}]}
+
+    client = _FakeClient(handler)
+    res = await video_prompt.suggest_video_prompt(
+        client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG, _TINY_PNG],
+        current_prompt="The evening we danced in the kitchen while dinner cooked",
+    )
+
+    assert res["status"] == "SUCCESS"
+    system_msg = client.calls[2]["json"]["messages"][0]["content"]
+    user_msg = client.calls[2]["json"]["messages"][1]["content"]
+    # The synthesis framing treats the words as the scene or moment to recreate.
+    assert "scene or moment they want to recreate" in system_msg
+    assert "scene or moment they want to recreate" in user_msg
+    assert "The evening we danced in the kitchen while dinner cooked" in user_msg
+    # People and places stay grounded in the photos (identity and place details preserved).
+    assert "identities" in system_msg
+    assert "place" in system_msg
+
+
+@pytest.mark.asyncio
+async def test_long_multi_photo_prompt_is_not_cut_mid_sentence():
+    """A 5-photo scene prompt longer than the old 700-char budget comes back whole."""
+    sentences = [
+        "The couple stands together on the warm sand as the evening tide slips in around their feet.",
+        "She laughs and leans into his shoulder while the last sunlight gilds the water behind them.",
+        "He lifts the lantern they carried on their first trip and its glow mixes with the dusk.",
+        "Gentle wind moves her hair and the loose ribbon on the picnic basket beside them.",
+        "They stay close and unhurried as the sky turns from gold to soft lavender above the bay.",
+        "Footprints trail behind them along the waterline, filling slowly with the incoming tide.",
+        "A pair of gulls settles nearby, and the beach feels quiet and entirely their own.",
+        "The scene holds on the two of them as the first evening stars begin to appear.",
+        "Their shadows stretch long across the sand, close together from years of shared walks.",
+        "The clip ends with them still there, warm and easy, as the lantern glows steadily.",
+    ]
+    long_prompt = " ".join(sentences)
+    assert len(long_prompt) > 700  # guards the fixture: it must exceed the old budget
+    long_direction = long_prompt + " They walk slowly along the water's edge as the light fades."
+    stitch_json = {
+        "prompt": long_prompt,
+        "suggested_duration": 6,
+        "directions": [
+            {"label": "Evening walk", "prompt": long_direction},
+            {"label": "Quiet moment", "prompt": "A quiet close embrace as the waves settle."},
+            {"label": "Warm glow", "prompt": "The lantern light warms their faces in the dusk."},
+        ],
+        "audio_prompt": "",
+    }
+
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx < 5:
+            return 200, {"choices": [{"message": {"content": f"Description {idx + 1}"}}]}
+        return 200, {"choices": [{"message": {"content": json.dumps(stitch_json)}}]}
+
+    client = _FakeClient(handler)
+    res = await video_prompt.suggest_video_prompt(
+        client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG] * 5,
+        current_prompt="Recreate the evening we walked the beach with the lantern",
+    )
+
+    assert res["status"] == "SUCCESS"
+    # The whole multi-sentence scene prompt survives: no cut at 700, no mid-sentence trim.
+    assert res["prompt"] == long_prompt
+    assert len(res["prompt"]) > 700
+    assert res["prompt"].endswith(".")
+    # The synthesis call carries a token budget that fits the longer reply.
+    assert client.calls[5]["json"]["max_tokens"] == video_prompt._PROMPT_MAX_TOKENS
+    assert client.calls[5]["json"]["max_tokens"] > 700
+    # The long direction preset is returned cleanly as well.
+    assert res["directions"][0]["prompt"] == long_direction
+
+
+def test_clean_text_trims_at_sentence_or_word_boundary():
+    """Long synthesis text is trimmed cleanly, never mid-word or mid-sentence."""
+    # Ordinary text passes through untouched (only whitespace is collapsed).
+    assert video_prompt._clean_text("  A  calm  evening.  ", 100) == "A calm evening."
+
+    # Multi-sentence text keeps whole sentences that fit the budget.
+    multi = "First sentence ends here. Second sentence keeps going well past the budget. Third one follows."
+    assert video_prompt._clean_text(multi, 40) == "First sentence ends here."
+
+    # A single long sentence with no break cuts at a word edge, never inside a word.
+    no_break = " ".join(["sunlit"] * 300)
+    trimmed = video_prompt._clean_text(no_break, 100)
+    assert len(trimmed) <= 100
+    assert trimmed.endswith("sunlit")
+
+
+@pytest.mark.asyncio
 async def test_multi_photo_reference_mode_instructs_combining_people_and_places():
     """2+ photos in reference mode tell the LLM to combine separate people/places/things into one scene."""
     def handler(idx: int, payload: dict[str, Any]):

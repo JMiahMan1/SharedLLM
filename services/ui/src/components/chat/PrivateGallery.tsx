@@ -1258,7 +1258,7 @@ export default function PrivateGallery({
               className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-4 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60"
             >
               {videoLoading ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Clapperboard size={15} aria-hidden />}
-              {videoLoading ? 'Opening...' : 'Animate with AI'}
+              {videoLoading ? 'Opening...' : 'Create scene'}
             </button>
           )}
           {selectedPhotos.length >= 2 && selectedPhotos.length <= 9 && (

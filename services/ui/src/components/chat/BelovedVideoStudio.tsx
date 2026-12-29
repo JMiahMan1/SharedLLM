@@ -2,8 +2,8 @@
  * Create an AI short video or GIF from chosen photos.
  *
  * Options: reference photos or keyframes (2+ ordered), output format
- * (Short Video or GIF), a motion prompt, an optional audio prompt (video
- * only), and the clip length. The generation is an ephemeral gateway job;
+ * (Short Video or GIF), a description of the scene or moment to recreate, an
+ * optional audio prompt (video only), and the clip length. The generation is an ephemeral gateway job;
  * this component asks the api, shows the finished clip's preview, and lets the
  * person choose whether to add it to the gallery, send it to the chat, both,
  * download it locally, or close without storing it.
@@ -207,7 +207,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
   const photosReady = workingPhotos.length > 0 && workingPhotos.every((photo) => Boolean(photo.url));
   const canMake = photosReady && prompt.trim().length > 0 && (mode === 'reference' || workingPhotos.length >= 2);
   const modeOptions = [
-    { id: 'reference', name: workingPhotos.length >= 2 ? 'Combine into one scene' : 'Animate this photo' },
+    { id: 'reference', name: workingPhotos.length >= 2 ? 'Combine into one scene' : 'Recreate this moment' },
     { id: 'keyframes', name: 'Stitch motion across photos', disabled: workingPhotos.length < 2 },
   ];
   const modeHint = mode === 'keyframes'
@@ -387,12 +387,12 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Create AI video or GIF"
+        aria-label="Create scene from photos"
         data-testid="beloved-video-studio"
         className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-950 text-white shadow-2xl sm:h-[94dvh] sm:max-w-md sm:rounded-3xl sm:border sm:border-white/10 lg:h-auto lg:max-h-[94dvh] lg:max-w-4xl"
       >
         <header className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-[max(0.75rem,var(--safe-top))]">
-          <h2 className="text-lg font-bold">Create AI video or GIF</h2>
+          <h2 className="text-lg font-bold">Create scene from photos</h2>
           <button
             type="button"
             onClick={close}
@@ -411,7 +411,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
             <Choice title="Output" options={formatOptions} value={outputFormat} onChange={(id) => setOutputFormat(id as BelovedVideoOutputFormat)} testId="beloved-video-format" />
             <section className="mt-5">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-rose-100">Motion prompt</h3>
+                <h3 className="text-sm font-semibold text-rose-100">The scene to recreate</h3>
                 <button
                   type="button"
                   onClick={() => void suggestPrompt()}
@@ -424,20 +424,20 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
                   ) : (
                     <Sparkles size={14} aria-hidden />
                   )}
-                  {suggesting ? 'Writing prompt...' : 'Generate prompt'}
+                  {suggesting ? 'Writing ideas...' : 'Generate prompt ideas'}
                 </button>
               </div>
               <textarea
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
-                placeholder="Describe the motion or click Generate prompt for ideas"
-                aria-label="Motion prompt"
+                placeholder="Describe the scene or moment to recreate, or Generate prompt ideas for suggestions"
+                aria-label="Describe the scene or moment to recreate"
                 data-testid="beloved-video-prompt"
                 rows={3}
                 className="min-h-14 w-full rounded-xl bg-white/10 px-3 py-2 text-base text-white placeholder:text-slate-400"
               />
               {directions.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Prompt directions" data-testid="beloved-video-directions">
+                <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Scene directions" data-testid="beloved-video-directions">
                   {directions.map((dir, idx) => (
                     <button
                       key={`${dir.label}-${idx}`}
@@ -575,15 +575,15 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
               </Section>
             )}
             {result && (
-              <Section title="The clip">
+              <Section title="Your scene">
                 {result.kind === 'video' ? (
                   <video controls src={previewUrl ?? undefined} className="w-full rounded-xl" data-testid="beloved-video-preview" />
                 ) : (
-                  <img src={previewUrl ?? undefined} alt="The GIF the AI made" className="w-full rounded-xl" data-testid="beloved-video-preview" />
+                  <img src={previewUrl ?? undefined} alt="Your scene as a GIF" className="w-full rounded-xl" data-testid="beloved-video-preview" />
                 )}
                 <div className="mt-3 rounded-2xl border border-white/10 bg-white/5 p-3" data-testid="beloved-video-destinations">
                   <p className="text-xs text-slate-300">
-                    Nothing is added automatically. Choose where to keep this clip, download it, or close to discard it.
+                    Nothing is added automatically. Choose where to keep this scene, download it, or close to discard it.
                   </p>
                   <div className="mt-2 flex flex-col gap-1">
                     <label className="flex min-h-11 items-center gap-3">
@@ -623,7 +623,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
                       data-testid="beloved-video-remake"
                       className="flex min-h-11 items-center justify-center rounded-xl bg-white/10 px-3 text-sm font-semibold text-slate-200 hover:bg-white/15 disabled:opacity-40"
                     >
-                      Make another
+                      Create another
                     </button>
                   </div>
                 </div>
@@ -637,7 +637,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1" role="status">
                 <p className="flex items-center gap-2 text-sm">
-                  <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden /> Making your clip...
+                  <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden /> Creating your scene...
                 </p>
                 {backed && (
                   <p className="mt-0.5 text-xs text-slate-400">
@@ -673,7 +673,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
               data-testid="beloved-video-make"
               className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-rose-600 text-lg font-bold shadow-lg shadow-rose-900/30 transition hover:bg-rose-500 disabled:opacity-50"
             >
-              Make it
+              Create scene
             </button>
           )}
         </footer>
