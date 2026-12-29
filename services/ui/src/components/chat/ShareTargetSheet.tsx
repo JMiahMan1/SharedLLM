@@ -4,17 +4,11 @@ import { Search, X, FileText, ImageIcon } from 'lucide-react';
 import { api } from '../../services/api';
 import { useDialogFocus } from '../../lib/focusTrap';
 import ConversationAvatar from './ConversationAvatar';
-import { detailList, type TalkConversation } from './chatModel';
+import { detailList, formatBytes, type TalkConversation } from './chatModel';
 import { useFamilyDirectory } from './familyDirectory';
-import { formatBytes } from './chatModel';
+import type { ShareTargetAttachment } from '../../plugins/shareTarget';
 
-/** An attachment shared from another app. */
-export interface SharedAttachment {
-  name: string;
-  type: string;
-  size: number;
-  uri: string;
-}
+export type SharedAttachment = ShareTargetAttachment;
 
 /** Pick a family conversation for a text or attachment shared in from another app.
  * Nothing is sent here: choosing opens the chat with the content in the field.
@@ -110,7 +104,7 @@ export default function ShareTargetSheet({
                     className="flex items-center gap-2 rounded-lg bg-white/10 p-2 text-xs"
                     data-testid={`share-target-attachment-${idx}`}
                   >
-                    {isImageOrVideo(a.type) ? (
+                    {isImageOrVideo(a.mimeType) ? (
                       <ImageIcon size={14} className="text-sky-300" />
                     ) : (
                       <FileText size={14} className="text-amber-300" />

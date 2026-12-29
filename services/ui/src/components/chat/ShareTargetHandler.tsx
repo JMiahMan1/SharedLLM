@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { shareTargetPlugin, takePendingShare, type ShareTargetAttachment } from '../../plugins/shareTarget';
+import { shareTargetPlugin, takePendingShare } from '../../plugins/shareTarget';
+import type { SharedAttachment } from './ShareTargetSheet';
 import { stageShare } from './shareTargetHandoff';
 import ShareTargetSheet from './ShareTargetSheet';
 
@@ -16,7 +17,7 @@ export default function ShareTargetHandler() {
   const { token } = useAuth();
   const navigate = useNavigate();
   const [pendingText, setPendingText] = useState<string | undefined>(undefined);
-  const [pendingAttachments, setPendingAttachments] = useState<ShareTargetAttachment[]>([]);
+  const [pendingAttachments, setPendingAttachments] = useState<SharedAttachment[]>([]);
 
   useEffect(() => {
     const plugin = shareTargetPlugin();
@@ -30,12 +31,7 @@ export default function ShareTargetHandler() {
         } else {
           setPendingText(payload.text);
           // Convert attachments for the composer
-          setPendingAttachments(payload.attachments?.map((a) => ({
-            name: a.name,
-            type: a.mimeType,
-            size: a.size,
-            uri: a.uri,
-          })) || []);
+          setPendingAttachments(payload.attachments || []);
         }
       }
     });
@@ -45,12 +41,7 @@ export default function ShareTargetHandler() {
       .addListener('shareReceived', (payload) => {
         const text = typeof payload?.text === 'string' ? payload.text : undefined;
         const attachments = payload.attachments || [];
-        const mappedAttachments = attachments.map((a) => ({
-          name: a.name,
-          type: a.mimeType,
-          size: a.size,
-          uri: a.uri,
-        }));
+        const mappedAttachments = attachments;
         if (text || attachments.length) {
           setPendingText(text);
           setPendingAttachments(mappedAttachments);
