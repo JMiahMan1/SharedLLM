@@ -5,7 +5,7 @@
  * Attachments are shown in the attachment tray.
  */
 
-import type { ShareTargetAttachment } from '../plugins/shareTarget';
+import type { ShareTargetAttachment } from '../../plugins/shareTarget';
 
 let pending: { token: string; text?: string; attachments: ShareTargetAttachment[] } | null = null;
 const listeners = new Set<() => void>();

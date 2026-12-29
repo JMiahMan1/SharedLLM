@@ -5,7 +5,7 @@ import { shareTargetPlugin, takePendingShare } from '../../plugins/shareTarget';
 import { stageShare } from './shareTargetHandoff';
 import ShareTargetSheet from './ShareTargetSheet';
 
-import type { File as FileObj } from '../chatModel';
+import type { File as FileObj } from './chatModel';
 
 /**
  * Global handler for text or attachments shared into the app from another app.

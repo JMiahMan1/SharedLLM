@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { clearStagedShare, peekStagedShare, stageShare, takeStagedShare } from './shareTargetHandoff';
-import type { ShareTargetAttachment } from '../plugins/shareTarget';
+import type { ShareTargetAttachment } from '../../plugins/shareTarget';
 
 describe('share target handoff', () => {
   beforeEach(() => {
