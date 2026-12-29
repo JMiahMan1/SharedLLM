@@ -12,7 +12,6 @@ from __future__ import annotations
 import inspect
 
 import aiohttp
-
 import pytest
 
 from services.homehub.core import Area, ConfigEntry, DeviceEntry, EntityEntry, Hub

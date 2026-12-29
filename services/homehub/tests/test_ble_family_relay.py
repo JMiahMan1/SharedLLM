@@ -15,9 +15,19 @@ from fastapi.testclient import TestClient
 
 from services.gateway.family_mesh import open_sealed, route_tag  # the gateway's own opener and tag
 from services.homehub import bluetooth_api
-from services.homehub.ble_family_relay import (HOP_LIMIT, ID_BYTES, ITEM_TYPES, RelayStore, get_relay_store,
-                                                new_item_id, normalize_sensor_snapshot, open_mesh_item,
-                                                seal_mesh_item, tag_period, validate_sealed_item)
+from services.homehub.ble_family_relay import (
+    HOP_LIMIT,
+    ID_BYTES,
+    ITEM_TYPES,
+    RelayStore,
+    get_relay_store,
+    new_item_id,
+    normalize_sensor_snapshot,
+    open_mesh_item,
+    seal_mesh_item,
+    tag_period,
+    validate_sealed_item,
+)
 
 KEY = base64.b64encode(bytes(range(32))).decode()
 OTHER = base64.b64encode(bytes(range(32, 64))).decode()

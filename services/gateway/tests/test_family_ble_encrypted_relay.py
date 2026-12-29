@@ -1,6 +1,10 @@
-import base64, json, time, os
+import base64
+import json
+import time
+
 import pytest
 from fastapi.testclient import TestClient
+
 from services.gateway import family_mesh, notices
 from services.gateway import main as gateway_main
 from services.gateway.main import app
@@ -11,15 +15,20 @@ store = {}
 
 class FakeRedis:
     async def set(self, k, v, nx=False, ex=None):
-        if nx and k in store: return None
-        store[k] = v; return True
+        if nx and k in store:
+            return None
+        store[k] = v
+        return True
     async def get(self, k): return store.get(k)
     async def delete(self, k): store.pop(k, None)
     async def mget(self, keys): return [store.get(k) for k in keys]
     async def zadd(self, k, mapping):
-        z = store.setdefault(k, {}); z.update({str(m): float(s) for m, s in mapping.items()}); return len(mapping)
+        z = store.setdefault(k, {})
+        z.update({str(m): float(s) for m, s in mapping.items()})
+        return len(mapping)
     async def zrange(self, k, a, b):
-        z = store.get(k, {}); order = sorted(z, key=z.get)
+        z = store.get(k, {})
+        order = sorted(z, key=z.get)
         return order[a:] if b == -1 else order[a:b+1]
     async def zremrangebyrank(self, k, a, b): return 0
     async def zremrangebyscore(self, k, a, b): return 0
@@ -67,7 +76,7 @@ def test_relay_endpoints_blind_dedup_and_snapshot(env):
     c = TestClient(app, headers={"X-Test-User": "pat"})
     snap = ble_family_relay.seal_mesh_item(KEY, ble_family_relay.new_item_id(), "cache",
         {"sensor_snapshot": {"taken_at": now, "readings": [{"device": "g", "temp_c": 1.1}]}}, now)
-    
+
     # Push
     r = c.post("/api/family-mesh/relay/push", json={"items": [snap]})
     assert r.json()["results"][snap["id"]] == "stored"
@@ -75,7 +84,7 @@ def test_relay_endpoints_blind_dedup_and_snapshot(env):
     # Idempotent dedup: a second relay pushing the same id stores nothing twice.
     r2 = c.post("/api/family-mesh/relay/push", json={"items": [snap]})
     assert r2.json()["results"][snap["id"]] == "duplicate"
-    
+
     # Pending is blind
     p = c.get("/api/family-mesh/relay/pending?include_snapshot=1").json()
     assert p["count"] == 1

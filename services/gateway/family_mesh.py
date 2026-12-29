@@ -79,10 +79,10 @@ from services.homehub.ble_family_relay import (
     ITEM_TYPES,
     JARVIS_DATA_TYPES,
     normalize_sensor_snapshot,
-    open_mesh_item as open_relay_item,
     seal_mesh_item,
     validate_sealed_item,
 )
+from services.homehub.ble_family_relay import open_mesh_item as open_relay_item
 
 log = logging.getLogger(__name__)
 
@@ -480,7 +480,7 @@ async def relay_push(request: Request):
     """Take sealed MeshRules items heard by a house BLE relay: keep each once, blind."""
     from services.gateway.notices import _redis
 
-    creds, me = await _me(request)
+    _creds, me = await _me(request)
     body = await request.json()
     items = body.get("items") if isinstance(body, dict) else None
     if not isinstance(items, list):
@@ -527,7 +527,7 @@ async def relay_pending(request: Request, limit: int = 200, include_snapshot: in
     """The sealed items the house relays should broadcast: ciphertext and blind headers only."""
     from services.gateway.notices import _redis
 
-    creds, me = await _me(request)
+    _creds, me = await _me(request)
     now = time.time()
     limit = max(1, min(limit, RELAY_MAX))
     items: list[dict] = []
@@ -574,7 +574,7 @@ async def relay_jarvis_snapshot(request: Request):
     """
     from services.gateway.notices import _redis
 
-    creds, me = await _me(request)
+    _creds, me = await _me(request)
     body = await request.json()
     body = body if isinstance(body, dict) else {}
     snapshot = normalize_sensor_snapshot(body.get("snapshot"))
