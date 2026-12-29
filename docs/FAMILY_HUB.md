@@ -722,9 +722,10 @@ phone - without either ever seeing plaintext (`services/homehub/ble_family_relay
 
 - **The item is exactly the phone's** (`MeshRules.java`): a 32-hex `id`, one
   of the `T_*` types (`chat`, `rq`, `rs`, `cache`, `gc`, `ga`, `own`, `gs`),
-  `expires_at`, `hops` (at most `HOP_LIMIT` 4 for the hop-limited types), an
-  optional `route_tag` (the same HMAC of the room key, the period and the id as
-  `route_tag`), and `env`: the private chat's `sealed` envelope, AES-256-GCM
+  `exp` (unix seconds), `hops` (at most `HOP_LIMIT` 4 for the hop-limited
+  types), the routing tag inside `meta.rt` (the same HMAC of the room key,
+  the period and the id as `route_tag`), and `env`: the private chat's
+  `sealed` envelope, AES-256-GCM
   with a fresh 12-byte IV and the 16-byte tag after the ciphertext. The Python
   helpers `seal_mesh_item` / `open_mesh_item` / `validate_sealed_item` /
   `route_tag` are byte-compatible with the phones and with
@@ -735,8 +736,8 @@ phone - without either ever seeing plaintext (`services/homehub/ble_family_relay
   missing or tampered envelope, an expired item or too many hops gets a
   reason, never a place in the store - and kept once by `id`, so two relays
   that heard the same item store one copy. `chat` stays room-keyed and `own`
-  user-keyed: a relay forwards them on `{id, type, expires_at, hops,
-  route_tag, env}` alone and cannot open them.
+  user-keyed: a relay forwards them on `{id, type, exp, hops,
+  meta.rt, env}` alone and cannot open them.
 - **Jarvis data only is opened.** When a `cache` / `rq` / `rs` item opens with
   the household chat key, its sensor snapshot (relayed Govee H5075 / ThermoPro
   TP359 / open-air temperature readings) or offline request kind updates the
