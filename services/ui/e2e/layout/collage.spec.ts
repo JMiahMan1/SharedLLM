@@ -139,7 +139,7 @@ function done(run: Run) {
 test.describe('gallery collage: make one picture from several', () => {
   test.skip(({ browserName }) => browserName === 'webkit', 'route interception cannot see File bodies on WebKit; desktop and small-phone Chromium projects cover this');
 
-  test('choose layout, swap, move and zoom, save a new encrypted picture', async ({ page }, info) => {
+  test('choose layout, swap, move and zoom, add text and stickers, save a new encrypted picture', { timeout: 120_000 }, async ({ page }, info) => {
     const secrets = await v1Chat(PASSWORD);
     const key = secrets.key;
     await page.goto('about:blank');
@@ -230,6 +230,39 @@ test.describe('gallery collage: make one picture from several', () => {
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await expect(zoom).toHaveValue('2');
+
+    // Add text: type it, add it, then edit its colour and size.
+    await page.getByTestId('collage-text-input').fill('Our day');
+    await page.getByTestId('collage-add-text').click();
+    await expect(page.getByTestId('collage-overlay-chip-0')).toHaveText('Our day');
+    await expect(page.getByTestId('collage-overlay-editor')).toBeVisible();
+    await page.getByTestId('collage-overlay-colour-0').click();
+    await expect(page.getByTestId('collage-overlay-colour-0')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('collage-overlay-size').evaluate((el) => {
+      const input = el as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, '1.5');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(page.getByTestId('collage-overlay-size')).toHaveValue('1.5');
+    // Restack the overlay: bring forward then send back.
+    await page.getByTestId('collage-overlay-forward').click();
+    await page.getByTestId('collage-overlay-back').click();
+
+    // Add a sticker and drag it on the picture.
+    await page.getByTestId('collage-sticker-0').click();
+    await expect(page.getByTestId('collage-overlay-chip-1')).toBeVisible();
+    const overlayBox = await preview.boundingBox();
+    if (overlayBox) {
+      // The new sticker sits in the middle of the picture.
+      await page.mouse.move(overlayBox.x + overlayBox.width * 0.5, overlayBox.y + overlayBox.height * 0.5);
+      await page.mouse.down();
+      await page.mouse.move(overlayBox.x + overlayBox.width * 0.4, overlayBox.y + overlayBox.height * 0.42);
+      await page.mouse.up();
+    }
+    await expect(page.getByTestId('collage-overlay-chip-1')).toHaveText('⭐');
+    await check(page, info, run, 'collage editor with text and stickers', editor);
 
     // The live preview shows the result.
     const after = await preview.screenshot();
