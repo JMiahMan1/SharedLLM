@@ -469,9 +469,9 @@ async def _store_relay_item(conn, wire: dict, now: float) -> str:
         if str(old.get("type") or "chat") != str(wire.get("type") or "chat") \
                 or version <= int(old.get("ver") or 0):
             return "duplicate"
-    ttl = max(60, int(float(wire.get("expires_at") or 0) - now) + 60)
+    ttl = max(60, int(float(wire.get("exp") or 0) - now) + 60)
     await conn.set(relay_item_key(msg_id), raw, ex=ttl)
-    await conn.zadd(RELAY_ORDER, {msg_id: float(wire.get("expires_at") or now)})
+    await conn.zadd(RELAY_ORDER, {msg_id: float(wire.get("exp") or now)})
     return "stored"
 
 
@@ -541,10 +541,10 @@ async def relay_pending(request: Request, limit: int = 200, include_snapshot: in
                 wire = json.loads(raw)
             except (TypeError, ValueError):
                 continue
-            if not isinstance(wire, dict) or float(wire.get("expires_at") or 0) <= now:
+            if not isinstance(wire, dict) or float(wire.get("exp") or 0) <= now:
                 continue
             items.append(wire)
-        items.sort(key=lambda w: float(w.get("expires_at") or 0))
+        items.sort(key=lambda w: float(w.get("exp") or 0))
         items = items[:limit]
         snapshot_wire = None
         if include_snapshot:

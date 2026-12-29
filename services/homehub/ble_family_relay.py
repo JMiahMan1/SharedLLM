@@ -6,18 +6,18 @@ store-and-forward them blindly and the backends can open the Jarvis data ones.
 The item on the wire is exactly what a blind relay needs and nothing more::
 
     {"id": 32-hex, "type": one of chat/rq/rs/cache/gc/ga/own/gs,
-     "expires_at": unix seconds, "hops": int, "route_tag"?: 32-hex,
+     "exp": unix seconds, "hops": int, "meta": {"rt"?: 32-hex},
      "ver"?: int (versioned types only),
      "env": {"kind": "sealed", "v": 1, "iv": 12-byte b64, "ct": b64}}
 
 ``env`` is the private chat's envelope (services/common/sealed.py,
 PrivateEnvelope.java): AES-256-GCM, a fresh 12-byte IV, the 16-byte tag after
 the ciphertext. ``chat`` and ``own`` items are room- and user-keyed: a relay
-that does not hold the key forwards them by ``id``, ``type``, ``expires_at``,
-``hops`` and the routing tag (an HMAC of the key, the period and the id - the
-same tag as ``family_mesh.route_tag`` / MeshRules.routeTag) without seeing a
-byte of the payload. The backend only opens ``cache`` / ``rq`` / ``rs`` (Jarvis
-data, sealed with the household chat key), never ``chat`` / ``own``.
+that does not hold the key forwards them by ``id``, ``type``, ``exp``,
+``hops`` and the routing tag (in meta.rt, an HMAC of the key, the period and
+the id - the same tag as ``family_mesh.route_tag`` / MeshRules.routeTag) without
+seeing a byte of the payload. The backend only opens ``cache`` / ``rq`` / ``rs``
+(Jarvis data, sealed with the household chat key), never ``chat`` / ``own``.
 
 Nothing here logs a key or a decrypted payload. Validation fails closed: a
 plaintext item, a missing or tampered envelope, an expired item, an unknown
@@ -97,7 +97,7 @@ def seal_mesh_item(key_b64: str, item_id: str, item_type: str, payload: dict,
         raise ValueError(f"unknown mesh item type: {item_type!r}")
     iv = iv if iv is not None else os.urandom(12)
     ct = AESGCM(base64.b64decode(key_b64)).encrypt(iv, json.dumps(payload).encode(), None)
-    wire = {"id": item_id, "type": item_type, "expires_at": now_s + ttl_for(item_type), "hops": 0,
+    wire = {"id": item_id, "type": item_type, "exp": now_s + ttl_for(item_type), "hops": 0,
             "env": {"kind": "sealed", "v": 1,
                     "iv": base64.b64encode(iv).decode(), "ct": base64.b64encode(ct).decode()}}
     if version:
@@ -153,7 +153,7 @@ def validate_sealed_item(item: Any, key_b64: str | None = None, now: float | Non
         return "bad_envelope"
     if len(iv) != 12 or not ct:
         return "bad_envelope"
-    expires = item.get("expires_at")
+    expires = item.get("exp")
     if isinstance(expires, bool) or not isinstance(expires, (int, float)) or not math.isfinite(expires):
         return "bad_expiry"
     if expires <= now:
@@ -165,7 +165,7 @@ def validate_sealed_item(item: Any, key_b64: str | None = None, now: float | Non
         return "bad_hops"
     if item_type not in VERSIONED_TYPES and hops > HOP_LIMIT:
         return "too_many_hops"
-    tag = item.get("route_tag")
+    tag = item.get("meta", {}).get("rt") if isinstance(item.get("meta"), dict) else None
     if tag is not None and (not isinstance(tag, str) or not _TAG.fullmatch(tag)):
         return "bad_route_tag"
     version = item.get("ver")
@@ -233,7 +233,7 @@ def _valid_key(key_b64: Any) -> str | None:
 class RelayStore:
     """A house relay's blind store: sealed items in, sealed items out, by id.
 
-    Items are kept exactly as their sealed wire ({id, type, expires_at, hops,
+    Items are kept exactly as their sealed wire ({id, type, exp, hops,
     route_tag?, ver?, env}); a store that does not hold a key cannot read any
     of them. With the household Jarvis key (``key_b64`` at ingest) the
     ``cache`` / ``rq`` / ``rs`` items are additionally opened for live Jarvis
@@ -267,10 +267,11 @@ class RelayStore:
             if not isinstance(item_id, str) or not _ID.fullmatch(item_id):
                 results[item_id or "?"] = "bad_id"
                 continue
-            wire = {k: item[k] for k in ("id", "type", "expires_at", "hops", "route_tag", "ver", "env")
+            wire = {k: item[k] for k in ("id", "type", "exp", "hops", "ver", "env")
                     if k in item}
             wire["id"] = item_id
             wire.setdefault("type", "chat")
+            # Extract route_tag from meta.rt if present (Java wire format)\n            if isinstance(item.get("meta"), dict) and "rt" in item.get("meta", {}):\n                wire["route_tag"] = item["meta"]["rt"]
             with self._lock:
                 had = self._items.get(item_id)
                 if had is not None:
@@ -309,10 +310,10 @@ class RelayStore:
                     del self._requests[:-50]
 
     def _prune(self, now: float) -> None:
-        for item_id in [i for i, e in self._items.items() if float(e["wire"].get("expires_at") or 0) <= now]:
+        for item_id in [i for i, e in self._items.items() if float(e["wire"].get("exp") or 0) <= now]:
             del self._items[item_id]
         while len(self._items) > self._cap:
-            oldest = min(self._items, key=lambda i: float(self._items[i]["wire"].get("expires_at") or 0))
+            oldest = min(self._items, key=lambda i: float(self._items[i]["wire"].get("exp") or 0))
             del self._items[oldest]
 
     def pending(self, now: float | None = None, limit: int = 200, key_b64: Any = None) -> dict:
@@ -320,8 +321,8 @@ class RelayStore:
         now = time.time() if now is None else now
         with self._lock:
             live = sorted((e["wire"] for e in self._items.values()
-                           if float(e["wire"].get("expires_at") or 0) > now),
-                          key=lambda w: float(w.get("expires_at") or 0))
+                           if float(e["wire"].get("exp") or 0) > now),
+                          key=lambda w: float(w.get("exp") or 0))
             out = [w for w in live[:max(0, min(limit, STORE_MAX))]]
         answer: dict[str, Any] = {"items": out, "count": len(out)}
         if key_b64 is not None and self._snapshot is not None:
