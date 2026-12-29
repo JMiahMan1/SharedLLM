@@ -73,6 +73,7 @@ describe('BelovedVideoStudio', () => {
       prompt: 'She waves and laughs',
       output_format: 'video',
       duration_seconds: 8,
+      ephemeral: true,
       ref_images: [LAKE, HILL],
     });
     expect(screen.getByTestId('beloved-video-preview').tagName).toBe('VIDEO');

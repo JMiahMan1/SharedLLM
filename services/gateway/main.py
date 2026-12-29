@@ -15097,6 +15097,9 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["audio_prompt"] = audio_prompt
     if body.get("with_audio") is not None:
         payload["with_audio"] = bool(body.get("with_audio"))
+    # Beloved / Private Gallery clips are ephemeral by default so the video
+    # backend never writes unencrypted clips to disk or retains them in history.
+    payload["ephemeral"] = True if body.get("ephemeral") is None else bool(body.get("ephemeral"))
     if str(body.get("model") or "").strip():
         payload["model"] = str(body.get("model")).strip()
     if str(body.get("request_id") or "").strip():
@@ -15192,6 +15195,7 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
         "frames": sent.get("frames"),
         "audio_prompt": sent.get("audio_prompt"),
         "with_audio": sent.get("with_audio"),
+        "ephemeral": sent.get("ephemeral", True),
         "model": sent.get("model"),
     }
     wire = {key: value for key, value in wire.items() if value is not None}
