@@ -64,7 +64,7 @@ def test_strict_rejection(env):
     tampered["env"]["ct"] = base64.b64encode(b"wrong").decode()
     assert ble_family_relay.validate_sealed_item(tampered, key_b64=KEY) == "unreadable"
     # Expired
-    expired = {**wire, "expires_at": now - 100}
+    expired = {**wire, "exp": now - 100}
     assert ble_family_relay.validate_sealed_item(expired) == "expired"
     # Hops
     hop_wire = ble_family_relay.seal_mesh_item(KEY, ble_family_relay.new_item_id(), "chat", {"t":"text"}, now)

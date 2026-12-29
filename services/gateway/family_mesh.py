@@ -42,7 +42,7 @@ Stationary BLE relay nodes hear the same sealed items in the air and hand them
 here, so a message written on one floor reaches a phone on another:
 
 * ``POST /api/family-mesh/relay/push`` - a batch of ``MeshRules`` sealed items
-  ({id, type, expires_at, hops, optional route_tag, env}) heard by any relay.
+  ({id, type, exp, hops, optional meta.rt, env}) heard by any relay.
   Each is validated and kept once, by id, for blind store-and-forward. When a
   ``cache`` / ``rq`` / ``rs`` Jarvis-data item opens with the household chat
   key, its sensor snapshot (Govee H5075 / ThermoPro TP359 / open-air

@@ -85,11 +85,13 @@ def new_item_id() -> str:
 
 
 def seal_mesh_item(key_b64: str, item_id: str, item_type: str, payload: dict,
-                   now_s: float, version: int = 0, iv: bytes | None = None) -> dict:
-    """A fresh MeshRules sealed item: {id, type, expires_at, hops, env} (plus ver when versioned).
+                   now_s: float, version: int = 0, iv: bytes | None = None,
+                   route_tag: str | None = None) -> dict:
+    """A fresh MeshRules sealed item: {id, type, exp, hops, env} (plus ver, meta.rt).
 
     The envelope is exactly MeshRules.seal / PrivateEnvelope: a new 12-byte IV,
-    AES-256-GCM, the tag appended to the ciphertext.
+    AES-256-GCM, the tag appended to the ciphertext. ``route_tag`` (a room's
+    routing tag) rides beside the envelope in ``meta.rt``, as MeshRules does.
     """
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -102,6 +104,8 @@ def seal_mesh_item(key_b64: str, item_id: str, item_type: str, payload: dict,
                     "iv": base64.b64encode(iv).decode(), "ct": base64.b64encode(ct).decode()}}
     if version:
         wire["ver"] = version
+    if route_tag:
+        wire["meta"] = {"rt": route_tag}
     return wire
 
 
@@ -267,11 +271,10 @@ class RelayStore:
             if not isinstance(item_id, str) or not _ID.fullmatch(item_id):
                 results[item_id or "?"] = "bad_id"
                 continue
-            wire = {k: item[k] for k in ("id", "type", "exp", "hops", "ver", "env")
+            wire = {k: item[k] for k in ("id", "type", "exp", "hops", "ver", "env", "meta")
                     if k in item}
             wire["id"] = item_id
             wire.setdefault("type", "chat")
-            # Extract route_tag from meta.rt if present (Java wire format)\n            if isinstance(item.get("meta"), dict) and "rt" in item.get("meta", {}):\n                wire["route_tag"] = item["meta"]["rt"]
             with self._lock:
                 had = self._items.get(item_id)
                 if had is not None:

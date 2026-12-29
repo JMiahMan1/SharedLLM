@@ -85,8 +85,13 @@ def test_the_sealed_envelope_matches_the_phones_and_the_gateway():
     assert open_mesh_item(env, KEY) == payload
     assert open_sealed(env, KEY) == payload
     assert open_mesh_item(env, OTHER) is None and open_sealed(env, OTHER) is None
-    # The routing tag is the one the phones put beside a room message.
-    assert validate_sealed_item({**wire, "route_tag": route_tag(KEY, tag_period(now), wire["id"])}) is None
+    # The routing tag rides in meta.rt, exactly where the phones put it (MeshRules.roomMessage),
+    # and seal_mesh_item writes it there too when one is given.
+    tag = route_tag(KEY, tag_period(now), wire["id"])
+    assert validate_sealed_item({**wire, "meta": {"rt": tag}}, now=now) is None
+    tagged = seal_mesh_item(KEY, new_item_id(), "chat", {"t": "text"}, now, route_tag=tag)
+    assert tagged["meta"] == {"rt": tag}
+    assert validate_sealed_item(tagged, now=now) is None
 
 
 def test_plaintext_wrong_key_tampering_expiry_and_hops_are_refused(store):
@@ -95,7 +100,7 @@ def test_plaintext_wrong_key_tampering_expiry_and_hops_are_refused(store):
     assert validate_sealed_item(good, key_b64=KEY, now=now) is None
     # A plaintext item never enters the store.
     assert validate_sealed_item({**good, "env": {"kind": "plain", "text": "hello"}}, now=now) == "plaintext"
-    assert validate_sealed_item({"id": good["id"], "expires_at": now + 60, "hops": 0}, now=now) == "missing_envelope"
+    assert validate_sealed_item({"id": good["id"], "exp": now + 60, "hops": 0}, now=now) == "missing_envelope"
     # A wrong key (or a tampered IV/ciphertext/tag) does not open.
     tampered = json.loads(json.dumps(good))
     tampered["env"]["ct"] = base64.b64encode(b"broken").decode()
@@ -105,8 +110,8 @@ def test_plaintext_wrong_key_tampering_expiry_and_hops_are_refused(store):
     iv_flipped["env"]["iv"] = base64.b64encode(b"\0" * 12).decode()
     assert validate_sealed_item(iv_flipped, key_b64=KEY, now=now) == "unreadable"
     # Expired, and an expiry no item of its type could have.
-    assert validate_sealed_item({**good, "expires_at": now - 1}, now=now) == "expired"
-    assert validate_sealed_item({**good, "expires_at": now + 400 * 86400}, now=now) == "expiry_too_far"
+    assert validate_sealed_item({**good, "exp": now - 1}, now=now) == "expired"
+    assert validate_sealed_item({**good, "exp": now + 400 * 86400}, now=now) == "expiry_too_far"
     # Hop-limited types stop at HOP_LIMIT; versioned ones have no limit but not negative hops.
     chat = seal_mesh_item(KEY, new_item_id(), "chat", {"t": "text", "text": "hi"}, now)
     assert validate_sealed_item({**chat, "hops": HOP_LIMIT}, now=now) is None
@@ -115,7 +120,7 @@ def test_plaintext_wrong_key_tampering_expiry_and_hops_are_refused(store):
     # Junk ids, types and tags are named, not guessed at.
     assert validate_sealed_item({**good, "id": "not-hex"}, now=now) == "bad_id"
     assert validate_sealed_item({**good, "type": "nope"}, now=now) == "bad_type"
-    assert validate_sealed_item({**good, "route_tag": "zz"}, now=now) == "bad_route_tag"
+    assert validate_sealed_item({**good, "meta": {"rt": "zz"}}, now=now) == "bad_route_tag"
 
 
 def test_a_relay_stores_blindly_and_only_once(store, client):
@@ -137,7 +142,7 @@ def test_a_relay_stores_blindly_and_only_once(store, client):
     plain = json.dumps(pending["items"])
     assert "See you at six" not in plain and "private to pat" not in plain and "sensor_snapshot" not in plain
     for wire in pending["items"]:
-        assert set(wire) <= {"id", "type", "expires_at", "hops", "route_tag", "ver", "env"}
+        assert set(wire) <= {"id", "type", "exp", "hops", "meta", "ver", "env"}
         assert wire["env"]["kind"] == "sealed"
     # A newer version of a cached item replaces the older copy, from whichever relay it came.
     newer = seal_mesh_item(KEY, snap["id"], "cache", snapshot_payload(now, temp=5.5), now, version=2)
@@ -149,7 +154,7 @@ def test_a_relay_stores_blindly_and_only_once(store, client):
     assert push(client, [older], key=None).json()["results"][snap["id"]] == "duplicate"
     # An expired item is not handed to anyone.
     expired = seal_mesh_item(KEY, new_item_id(), "chat", {"t": "text", "text": "old"}, now - 2 * 86400)
-    expired["expires_at"] = now - 1
+    expired["exp"] = now - 1
     assert push(client, [expired], key=None).json()["results"][expired["id"]] == "expired"
 
 
@@ -191,7 +196,7 @@ def test_the_store_is_bounded_and_prunes_what_expired():
     # Cached items may be handed out with whatever unexpired time they have left on the wire.
     def cache_item(expires_in: float) -> dict:
         wire = seal_mesh_item(KEY, new_item_id(), "cache", {"note": "temperature summary"}, now)
-        wire["expires_at"] = now + expires_in
+        wire["exp"] = now + expires_in
         return wire
 
     items = [cache_item(k) for k in (100, 200, 300)]
