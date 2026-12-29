@@ -158,6 +158,31 @@ def test_a_relay_stores_blindly_and_only_once(store, client):
     assert push(client, [expired], key=None).json()["results"][expired["id"]] == "expired"
 
 
+def test_a_phones_wire_item_round_trips_with_its_routing_tag(store, client):
+    """MeshRules.java's exact wire (exp + meta.rt) validates, stores and comes back intact."""
+    now = time.time()
+    phone_id = new_item_id()
+    room_tag = route_tag(KEY, tag_period(now), phone_id)
+    # What a phone actually puts on the air (MeshRules.Item.wire / roomMessage):
+    # exp, not expires_at; the routing tag inside meta.rt, not at the top level.
+    phone_wire = {
+        "id": phone_id,
+        "type": "chat",
+        "exp": now + 72 * 3600,
+        "hops": 1,
+        "meta": {"rt": room_tag},
+        "env": seal_mesh_item(KEY, new_item_id(), "chat", {"t": "text", "text": "hi"}, now)["env"],
+    }
+    assert validate_sealed_item(phone_wire, now=now) is None
+    results = push(client, [phone_wire], key=None)
+    assert results.json()["results"] == {phone_id: "stored"}
+    pending = client.get("/hub/bluetooth/family-relay/pending", headers={"x-internal-secret": SECRET}).json()
+    out = next(w for w in pending["items"] if w["id"] == phone_id)
+    # The tag survives store-and-forward byte for byte, where the phones look for it.
+    assert out["exp"] == phone_wire["exp"] and out["hops"] == phone_wire["hops"]
+    assert out["meta"] == {"rt": room_tag}
+
+
 def test_the_household_key_opens_only_jarvis_data_and_keeps_a_snapshot(store, client):
     now = time.time()
     # A chat and an own item sealed with keys the hub does hold: still never opened, only Jarvis data is.
