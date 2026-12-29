@@ -82,6 +82,27 @@ public class ShareTargetRulesTest {
         assertFalse(ShareTargetRules.shouldDeliver(null, "x", null));
     }
 
+    // NEW TEST: shouldDeliver with attachments but no text
+    @Test
+    public void shouldDeliverWithAttachmentsButNoText() {
+        // Create a key that represents an attachment-only share
+        String attachmentKey = "attachments:" + System.currentTimeMillis();
+        // shouldDeliver should return true because there are attachments
+        assertTrue("Should deliver when there are attachments even without text",
+                ShareTargetRules.shouldDeliver(null, attachmentKey, null));
+    }
+
+    // NEW TEST: shouldDeliver with empty text and same key should not deliver
+    @Test
+    public void shouldDeliverWithSameKeyAndEmptyTextShouldNotDeliver() {
+        String key = ShareTargetRules.deliveryKey("test-text");
+        // First delivery with text
+        assertTrue(ShareTargetRules.shouldDeliver(null, key, "test-text"));
+        // Second delivery with same key but empty text should not deliver
+        assertFalse("Should not deliver when text is empty and key is same",
+                ShareTargetRules.shouldDeliver(key, key, ""));
+    }
+
     // Attachment size limit tests
     @Test
     public void attachmentSizeLimitIsDefined() {
