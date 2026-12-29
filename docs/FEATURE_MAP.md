@@ -145,9 +145,9 @@ disagree with this map, this map wins.
 | Feature | Status | Owning service(s) | Code / docs | Limitations |
 |---|---|---|---|---|
 | Beloved couples page (Us/Days/Today/Notes/Dates/Just us) | Implemented | gateway, ui | `beloved.py`; `BelovedPage.tsx`; `docs/BELOVED.md` | couple-only; 404 for everyone else by design; to become its own parents-only app and be removed from family chat |
-| Beloved gallery: slideshow choices, albums, compare, on this day | Implemented | ui | `components/chat/PrivateGallery.tsx`; `components/gallery/`; `docs/BELOVED.md` | collage is basic (no stickers/text) |
+| Beloved gallery: slideshow choices, albums, compare, on this day | Implemented | ui | `components/chat/PrivateGallery.tsx`; `components/gallery/`; `docs/BELOVED.md` | none known |
 | Beloved AI video & GIF studio: animate reference photo(s) or stitch keyframes | Implemented | gateway, ui | `services/gateway/main.py` (`/api/videos/jobs`); `components/chat/BelovedVideoStudio.tsx`; `components/chat/PrivateGallery.tsx` | 1 to 10 photos; optional save to gallery, send to chat, both, or download (no auto-add) |
-| Gallery collage: one picture made of 2 to 9 photos | Implemented (basic) | ui | `lib/collage/`; `components/gallery/collage/CollageEditor.tsx`; `components/chat/PrivateGallery.tsx` | made on the device; layouts, swap, pan/zoom, border/corners/colour; no stickers or text |
+| Gallery collage: one picture made of 2 to 9 photos | Implemented | ui | `lib/collage/`; `components/gallery/collage/CollageEditor.tsx`; `components/chat/PrivateGallery.tsx` | made on the device; layouts, swap, pan/zoom, border/corners/colour; text and sticker overlays (drag, size, turn, restack); no richer layout editing yet |
 | Surprise us: a date idea picked for the couple | Implemented | ui | `components/chat/beloved/SurpriseUs.tsx` | none known |
 | Private couple chat (E2EE, sealed records) | Implemented | gateway | `private_chat*.py` | server sees metadata only; remains separate inside the Beloved app, not part of family chat |
 | Daily encouragements | Implemented | gateway | `beloved_encouragements.py` | once/day, quiet hours 22–07 |

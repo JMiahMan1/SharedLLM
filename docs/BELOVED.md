@@ -394,6 +394,15 @@ Two shipped features the table above only summarises:
 - **Albums**: make one from selected pictures, rename it, put the pictures in
   order, choose the cover. Names and contents are sealed records of the private
   chat, so the server cannot read them. Removing an album keeps its pictures.
+- **Collage**: select 2 to 9 pictures and make one finished picture from them:
+  layouts, drag to swap pictures, pan/zoom inside each frame, border,
+  corners and colour, plus text and sticker overlays. Text is editable and
+  picks a colour; stickers come from a small built-in set drawn with the
+  device's own emoji font (nothing is fetched). Overlays can be dragged on the
+  picture, resized, turned and restacked. Everything, including the overlays,
+  is drawn on the device and saved to the gallery as an encrypted picture like
+  any other; the server never sees the collage code. Code:
+  `src/lib/collage/`, `src/components/gallery/collage/CollageEditor.tsx`.
 - **Slideshow**: before it starts the couple chooses which pictures (everything,
   the current filter, an album, the selected ones, a range of dates), the order,
   the seconds for each, the transition, repeat and a sleep timer. The choices
