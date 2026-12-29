@@ -4,6 +4,7 @@ import { BelovedVideoStudio, type BelovedVideoDestination, type BelovedVideoPhot
 import { clearAllVideoSessions, openVideoSession } from '../../lib/belovedVideoSession';
 
 const createVideoJob = vi.hoisted(() => vi.fn());
+const suggestVideoPrompt = vi.hoisted(() => vi.fn());
 const readClip = vi.hoisted(() => vi.fn());
 
 vi.mock('../../services/api', async (importOriginal) => {
@@ -13,6 +14,7 @@ vi.mock('../../services/api', async (importOriginal) => {
     api: {
       ...(actual.api as Record<string, unknown>),
       createVideoJob,
+      suggestVideoPrompt,
     },
   };
 });
@@ -57,6 +59,7 @@ describe('BelovedVideoStudio', () => {
       ...videoDone,
       mime: payload.output_format === 'gif' ? 'image/gif' : 'video/mp4',
     }));
+    suggestVideoPrompt.mockReset();
     readClip.mockReset().mockResolvedValue({ duration: 6, width: 64, height: 48, poster: new Uint8Array() });
     URL.createObjectURL = vi.fn(() => 'blob:clip');
     URL.revokeObjectURL = vi.fn();
@@ -279,5 +282,49 @@ describe('BelovedVideoStudio', () => {
     await waitFor(() => expect(screen.getByTestId('beloved-video-preview')).toBeInTheDocument());
     expect(screen.getByTestId('beloved-video-prompt')).toHaveValue('Smooth dusk transition');
     expect(screen.getByTestId('beloved-video-mode-keyframes')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('generates an editable prompt, matches duration, and offers clickable direction chips', async () => {
+    suggestVideoPrompt.mockResolvedValueOnce({
+      status: 'SUCCESS',
+      prompt: 'Smooth golden-hour transition from the lake to the sunlit hill.',
+      suggested_duration: 3,
+      duration_reason: 'Matched 3s across 1 transition (~3.0s each)',
+      directions: [
+        { label: 'Natural & subtle', prompt: 'Smooth golden-hour transition from the lake to the sunlit hill.' },
+        { label: 'Cinematic drift', prompt: 'Slow cinematic camera glide from the lake shore up to the hill.' },
+      ],
+      audio_prompt: '',
+    });
+
+    render(<BelovedVideoStudio photos={photos} onCancel={vi.fn()} onMake={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('beloved-video-mode-keyframes'));
+    fireEvent.click(screen.getByTestId('beloved-video-suggest'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('beloved-video-prompt')).toHaveValue(
+        'Smooth golden-hour transition from the lake to the sunlit hill.',
+      ),
+    );
+    expect(suggestVideoPrompt.mock.calls[0][0]).toMatchObject({
+      mode: 'keyframes',
+      images: [LAKE, HILL],
+      output_format: 'video',
+      with_audio: false,
+    });
+    expect(screen.getByTestId('beloved-video-length')).toHaveValue('3');
+    expect(screen.getByTestId('beloved-video-duration-reason')).toHaveTextContent('Matched 3s');
+
+    // Clicking a direction chip swaps the prompt and remains fully editable.
+    fireEvent.click(screen.getByTestId('beloved-video-direction-1'));
+    expect(screen.getByTestId('beloved-video-prompt')).toHaveValue(
+      'Slow cinematic camera glide from the lake shore up to the hill.',
+    );
+    fireEvent.change(screen.getByTestId('beloved-video-prompt'), {
+      target: { value: 'Slow cinematic camera glide with a warm smile.' },
+    });
+    expect(screen.getByTestId('beloved-video-prompt')).toHaveValue(
+      'Slow cinematic camera glide with a warm smile.',
+    );
   });
 });

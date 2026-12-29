@@ -1,0 +1,312 @@
+"""VL -> LLM prompt generator for Private Gallery / Beloved AI video clips.
+
+Two-step pipeline (100% in-memory, zero disk writes, zero logging of private
+photo descriptions or prompts):
+1. Vision pass: describes each ordered photo concisely (subject, pose, clothing,
+   expression, lighting, setting, camera framing). Tries the configured
+   multimodal assistant model first for GPU speed and falls back cleanly to
+   ``vision_ocr_model`` if the assistant model does not accept images.
+2. LLM stitching pass: reads the ordered photo descriptions, mode
+   (``reference`` or ``keyframes``), and any optional user direction, then
+   synthesizes a realistic LTX-2.5 motion prompt that bridges visual gaps
+   naturally, matches a sensible total clip duration, and returns 3 editable
+   creative direction presets.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import re
+from typing import Any
+
+import aiohttp
+
+log = logging.getLogger("gateway.video_prompt")
+
+_VISION_TIMEOUT_S = 180.0
+_LLM_TIMEOUT_S = 120.0
+_MIN_SECONDS = 1
+_MAX_SECONDS = 10
+
+_DESCRIBE_SYSTEM = (
+    "You describe a single photograph factually and concisely in 1-2 short sentences "
+    "for a video director. Note the subject(s), pose, facial expression, clothing, "
+    "setting/background, lighting, and camera angle. Be objective, accurate, and plain. "
+    "Return plain text only (no markdown, no bullet points, no refusals)."
+)
+
+_STITCH_SYSTEM = (
+    "You are an expert photorealistic AI video prompt writer for an image-to-video and "
+    "keyframe-stitching model (LTX-2.5). Given ordered descriptions of real photo(s), the "
+    "generation mode ('reference' or 'keyframes'), and an optional user direction, write:\n"
+    "1. 'prompt': One cohesive, photorealistic motion prompt (2-4 sentences) written in natural "
+    "cinematic language. For 'keyframes', explicitly bridge the gaps between the ordered photos "
+    "(smooth continuous motion, natural pose/expression transition, gradual lighting/camera shift, "
+    "preserving subject identity, anatomy, and environment without warping or abrupt cuts). "
+    "For 'reference', describe lifelike natural movement grounded in the exact subject and scene.\n"
+    "2. 'suggested_duration': Integer seconds (1-10) best matched to the scene. For 'keyframes', "
+    "aim for ~2-3 seconds per transition between adjacent photos (e.g. 3s for 2 photos, 5s for 3 "
+    "photos, 7s for 4 photos, capped at 10s). For 'reference', aim for 3-5s.\n"
+    "3. 'directions': Exactly 3 distinct short preset directions the user can click and edit, "
+    "each an object {\"label\": \"2-4 word title\", \"prompt\": \"complete editable motion prompt\"}.\n"
+    "4. 'audio_prompt': If audio is requested, one short natural ambient/sound description; "
+    "otherwise an empty string.\n"
+    "Answer with valid JSON only."
+)
+
+
+def default_duration_for(mode: str, photo_count: int) -> tuple[int, str]:
+    """Sensible LTX-2.5 duration fallback and human explanation."""
+    if mode == "keyframes" and photo_count >= 2:
+        transitions = photo_count - 1
+        seconds = max(2, min(_MAX_SECONDS, transitions * 2 + (1 if transitions <= 2 else 0)))
+        per_seg = seconds / transitions
+        noun = "transition" if transitions == 1 else "transitions"
+        return seconds, f"Matched {seconds}s for {transitions} {noun} (~{per_seg:.1f}s each)"
+    return 4, "Matched 4s for natural reference motion"
+
+
+def _extract_json(raw: str) -> dict[str, Any] | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    fenced = re.search(r"\{.*\}", text, re.DOTALL)
+    if not fenced:
+        return None
+    try:
+        parsed = json.loads(fenced.group(0))
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
+def _clean_text(value: Any, limit: int = 800) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split())[:limit].strip()
+
+
+def _data_url(raw: bytes) -> str:
+    if raw.startswith(b"\x89PNG"):
+        mime = "image/png"
+    elif raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+        mime = "image/webp"
+    else:
+        mime = "image/jpeg"
+    return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+
+
+async def _chat_completion(
+    client: aiohttp.ClientSession,
+    base_url: str,
+    model: str,
+    messages: list[dict[str, Any]],
+    *,
+    max_tokens: int,
+    temperature: float,
+    timeout_s: float,
+) -> tuple[int, str]:
+    payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "stream": False,
+        "think": False,
+        "enable_thinking": False,
+    }
+    async with client.post(
+        f"{base_url.rstrip('/')}/v1/chat/completions",
+        json=payload,
+        timeout=aiohttp.ClientTimeout(total=timeout_s),
+    ) as resp:
+        if resp.status != 200:
+            return resp.status, ""
+        data = await resp.json(content_type=None)
+    choices = data.get("choices") if isinstance(data, dict) else None
+    if not isinstance(choices, list) or not choices:
+        return 200, ""
+    msg = choices[0].get("message") if isinstance(choices[0], dict) else None
+    content = msg.get("content") if isinstance(msg, dict) else ""
+    return 200, str(content or "").strip()
+
+
+async def describe_photo(
+    client: aiohttp.ClientSession,
+    base_url: str,
+    image_bytes: bytes,
+    index: int,
+    total: int,
+    *,
+    vision_models: list[str],
+) -> str:
+    """Describe one photo using the first available vision-capable model."""
+    url = _data_url(image_bytes)
+    messages = [
+        {"role": "system", "content": _DESCRIBE_SYSTEM},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": f"Describe photo {index + 1} of {total} concisely and factually."},
+                {"type": "image_url", "image_url": {"url": url}},
+            ],
+        },
+    ]
+    for model in vision_models:
+        if not model:
+            continue
+        try:
+            status, text = await _chat_completion(
+                client,
+                base_url,
+                model,
+                messages,
+                max_tokens=160,
+                temperature=0.2,
+                timeout_s=_VISION_TIMEOUT_S,
+            )
+            if status == 200 and text:
+                return _clean_text(text, 320)
+        except Exception as exc:
+            log.debug("[video_prompt] vision model %s failed on photo %d: %s", model, index + 1, exc.__class__.__name__)
+    return f"Photo {index + 1}"
+
+
+async def suggest_video_prompt(
+    client: aiohttp.ClientSession,
+    *,
+    base_url: str,
+    assistant_model: str,
+    vision_model: str,
+    mode: str,
+    images: list[bytes],
+    current_prompt: str = "",
+    output_format: str = "video",
+    with_audio: bool = False,
+) -> dict[str, Any]:
+    """Run the VL photo description pass followed by the LLM scene-stitching pass."""
+    # Prefer the configured GPU multimodal assistant model first (fast), falling
+    # back to vision_ocr_model (CPU VL) if the assistant rejects image input.
+    vision_candidates: list[str] = []
+    for candidate in (assistant_model, vision_model):
+        cleaned = (candidate or "").strip()
+        if cleaned and cleaned not in vision_candidates:
+            vision_candidates.append(cleaned)
+    if not vision_candidates:
+        raise RuntimeError("No vision or assistant model is configured in Identity settings.")
+
+    descriptions: list[str] = []
+    total = len(images)
+    for idx, raw in enumerate(images):
+        desc = await describe_photo(
+            client,
+            base_url,
+            raw,
+            idx,
+            total,
+            vision_models=vision_candidates,
+        )
+        descriptions.append(desc)
+
+    fallback_seconds, _fallback_reason = default_duration_for(mode, total)
+    llm_model = (assistant_model or vision_model).strip()
+
+    scene_lines = "\n".join(f"Photo {i + 1}: {d}" for i, d in enumerate(descriptions))
+    user_lines = [
+        f"Mode: {mode} ({total} photo{'s' if total != 1 else ''})",
+        f"Output format: {output_format}",
+        f"Include audio prompt: {'yes' if with_audio else 'no'}",
+        f"Baseline target duration: {fallback_seconds} seconds",
+        "Ordered photo descriptions:",
+        scene_lines,
+    ]
+    if current_prompt.strip():
+        user_lines.append(f"User's current direction/draft to refine and incorporate: {current_prompt.strip()[:400]}")
+    else:
+        user_lines.append("User left the prompt blank: create the best photorealistic direction from scratch.")
+
+    stitch_messages = [
+        {"role": "system", "content": _STITCH_SYSTEM},
+        {"role": "user", "content": "\n".join(user_lines)},
+    ]
+
+    parsed: dict[str, Any] | None = None
+    try:
+        status, raw_reply = await _chat_completion(
+            client,
+            base_url,
+            llm_model,
+            stitch_messages,
+            max_tokens=700,
+            temperature=0.5,
+            timeout_s=_LLM_TIMEOUT_S,
+        )
+        if status == 200 and raw_reply:
+            parsed = _extract_json(raw_reply)
+    except Exception as exc:
+        log.warning("[video_prompt] LLM synthesis failed: %s", exc.__class__.__name__)
+
+    prompt = _clean_text(parsed.get("prompt") if parsed else "", 700)
+    if not prompt:
+        if mode == "keyframes" and total >= 2:
+            prompt = (
+                f"Smooth, photorealistic continuous transition from {descriptions[0]} "
+                f"into {descriptions[-1]}, bridging natural movement and lighting seamlessly."
+            )
+        else:
+            prompt = (
+                f"Lifelike, photorealistic subtle motion based on {descriptions[0]}, "
+                "with natural expression, gentle breathing, and soft realistic lighting."
+            )
+
+    raw_duration = parsed.get("suggested_duration") if parsed else None
+    try:
+        suggested_duration = round(float(raw_duration)) if raw_duration is not None else fallback_seconds
+    except (TypeError, ValueError):
+        suggested_duration = fallback_seconds
+    suggested_duration = max(_MIN_SECONDS, min(_MAX_SECONDS, suggested_duration))
+
+    if mode == "keyframes" and total >= 2:
+        transitions = total - 1
+        noun = "transition" if transitions == 1 else "transitions"
+        duration_reason = f"Matched {suggested_duration}s across {transitions} {noun} (~{suggested_duration / transitions:.1f}s each)"
+    else:
+        duration_reason = f"Matched {suggested_duration}s for natural {output_format} motion"
+
+    directions: list[dict[str, str]] = []
+    raw_dirs = parsed.get("directions") if parsed else None
+    if isinstance(raw_dirs, list):
+        for item in raw_dirs[:3]:
+            if not isinstance(item, dict):
+                continue
+            label = _clean_text(item.get("label"), 40)
+            dir_prompt = _clean_text(item.get("prompt"), 700)
+            if label and dir_prompt:
+                directions.append({"label": label, "prompt": dir_prompt})
+
+    if not directions:
+        directions = [
+            {"label": "Natural & subtle", "prompt": prompt},
+            {
+                "label": "Warm & cinematic",
+                "prompt": f"{prompt} Gentle cinematic camera drift with soft golden lighting and natural depth of field.",
+            },
+            {
+                "label": "Lively movement",
+                "prompt": f"{prompt} Relaxed, expressive natural movement with lively realistic motion and clear focus.",
+            },
+        ]
+
+    audio_prompt = _clean_text(parsed.get("audio_prompt") if parsed else "", 240) if with_audio else ""
+
+    return {
+        "status": "SUCCESS",
+        "prompt": prompt,
+        "suggested_duration": suggested_duration,
+        "duration_reason": duration_reason,
+        "directions": directions,
+        "audio_prompt": audio_prompt,
+        "photo_descriptions": descriptions,
+    }

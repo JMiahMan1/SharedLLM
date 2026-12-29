@@ -9,7 +9,7 @@
  * download it locally, or close without storing it.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Download, Loader2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Loader2, Sparkles, X } from 'lucide-react';
 import { useBackCloses } from '../../hooks/useBackCloses';
 import { api, type VideoJobResult } from '../../services/api';
 import { fromBase64 } from '../../lib/privateChatCrypto';
@@ -22,6 +22,7 @@ import {
   stopVideoGeneration,
   updateVideoSession,
   useBelovedVideoSession,
+  type BelovedVideoDirection,
   type BelovedVideoMode,
   type BelovedVideoOutputFormat,
   type BelovedVideoResult,
@@ -117,6 +118,10 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
   const [localWithAudio, setLocalWithAudio] = useState(false);
   const [localAudioPrompt, setLocalAudioPrompt] = useState('');
   const [localDuration, setLocalDuration] = useState(5);
+  const [localDurationReason, setLocalDurationReason] = useState('');
+  const [localDirections, setLocalDirections] = useState<BelovedVideoDirection[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
+  const suggestAbortRef = useRef<AbortController | null>(null);
   const [localWorkingPhotos, setLocalWorkingPhotos] = useState<WorkingPhoto[]>(() =>
     photos.map((photo, idx) => ({ url: photo.url, name: photo.name, id: photo.id ?? idx })),
   );
@@ -137,6 +142,8 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
   const withAudio = backed ? session!.withAudio : localWithAudio;
   const audioPrompt = backed ? session!.audioPrompt : localAudioPrompt;
   const duration = backed ? session!.duration : localDuration;
+  const durationReason = backed ? session!.durationReason : localDurationReason;
+  const directions = backed ? session!.directions : localDirections;
   const generating = backed ? session!.generating : localGenerating;
   const problem = backed ? session!.problem : localProblem;
   const result = backed ? session!.result : localResult;
@@ -165,6 +172,12 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
   const setWithAudio = (next: boolean) => (backed && token ? updateVideoSession(token, { withAudio: next }) : setLocalWithAudio(next));
   const setAudioPrompt = (next: string) => (backed && token ? updateVideoSession(token, { audioPrompt: next }) : setLocalAudioPrompt(next));
   const setDuration = (next: number) => (backed && token ? updateVideoSession(token, { duration: next }) : setLocalDuration(next));
+  const setDurationReason = (next: string) =>
+    (backed && token ? updateVideoSession(token, { durationReason: next }) : setLocalDurationReason(next));
+  const setDirections = (next: BelovedVideoDirection[]) =>
+    (backed && token ? updateVideoSession(token, { directions: next }) : setLocalDirections(next));
+  const setProblemMessage = (next: string) =>
+    (backed && token ? updateVideoSession(token, { problem: next }) : setLocalProblem(next));
   const setSaveToGallery = (next: boolean) =>
     (backed && token ? updateVideoSession(token, { saveToGallery: next }) : setLocalSaveToGallery(next));
   const setSendToChat = (next: boolean) =>
@@ -184,6 +197,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
   };
   const close = () => {
     if (saving) return;
+    suggestAbortRef.current?.abort();
     if (backed && token) clearVideoSession(token);
     else abortRef.current?.abort();
     onCancel();
@@ -252,6 +266,52 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
       await onMake(result, { gallery: saveToGallery, chat: sendToChat });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const suggestPrompt = async () => {
+    if (!photosReady || generating || suggesting) return;
+    suggestAbortRef.current?.abort();
+    const controller = new AbortController();
+    suggestAbortRef.current = controller;
+    setSuggesting(true);
+    setProblemMessage('');
+    try {
+      const orderedUrls = mode === 'keyframes'
+        ? sequence.map((id) => workingPhotos.find((p) => p.id === id)?.url ?? '').filter(Boolean)
+        : workingPhotos.map((photo) => photo.url).filter(Boolean);
+      const res = await api.suggestVideoPrompt(
+        {
+          mode,
+          images: orderedUrls,
+          current_prompt: prompt.trim() || undefined,
+          output_format: outputFormat,
+          with_audio: outputFormat === 'video' && withAudio,
+        },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      if (res.status !== 'SUCCESS' || !res.prompt) {
+        setProblemMessage(res.message || 'Could not generate a prompt right now.');
+        return;
+      }
+      setPrompt(res.prompt);
+      if (typeof res.suggested_duration === 'number' && Number.isFinite(res.suggested_duration)) {
+        const clamped = Math.max(MIN_SECONDS, Math.min(MAX_SECONDS, Math.round(res.suggested_duration)));
+        setDuration(clamped);
+      }
+      setDurationReason(res.duration_reason || '');
+      setDirections(Array.isArray(res.directions) ? res.directions : []);
+      if (outputFormat === 'video' && withAudio && res.audio_prompt && !audioPrompt.trim()) {
+        setAudioPrompt(res.audio_prompt);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setProblemMessage(error instanceof Error ? error.message : 'Could not generate a prompt right now.');
+      }
+    } finally {
+      setSuggesting(false);
+      if (suggestAbortRef.current === controller) suggestAbortRef.current = null;
     }
   };
 
@@ -343,17 +403,49 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
           <fieldset disabled={generating} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 disabled:opacity-60">
             <Choice title="Mode" options={modeOptions} value={mode} onChange={(id) => setMode(id as BelovedVideoMode)} testId="beloved-video-mode" />
             <Choice title="Output" options={formatOptions} value={outputFormat} onChange={(id) => setOutputFormat(id as BelovedVideoOutputFormat)} testId="beloved-video-format" />
-            <Section title="Motion prompt">
+            <section className="mt-5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-rose-100">Motion prompt</h3>
+                <button
+                  type="button"
+                  onClick={() => void suggestPrompt()}
+                  disabled={!photosReady || generating || suggesting}
+                  data-testid="beloved-video-suggest"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-semibold text-rose-100 transition hover:bg-white/15 disabled:opacity-40"
+                >
+                  {suggesting ? (
+                    <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden />
+                  ) : (
+                    <Sparkles size={14} aria-hidden />
+                  )}
+                  {suggesting ? 'Writing prompt...' : 'Generate prompt'}
+                </button>
+              </div>
               <textarea
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
-                placeholder="Describe the motion or the look"
+                placeholder="Describe the motion or click Generate prompt for ideas"
                 aria-label="Motion prompt"
                 data-testid="beloved-video-prompt"
                 rows={3}
                 className="min-h-14 w-full rounded-xl bg-white/10 px-3 py-2 text-base text-white placeholder:text-slate-400"
               />
-            </Section>
+              {directions.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Prompt directions" data-testid="beloved-video-directions">
+                  {directions.map((dir, idx) => (
+                    <button
+                      key={`${dir.label}-${idx}`}
+                      type="button"
+                      onClick={() => setPrompt(dir.prompt)}
+                      data-testid={`beloved-video-direction-${idx}`}
+                      className={chip(prompt.trim() === dir.prompt.trim())}
+                    >
+                      {dir.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
             {outputFormat === 'video' && (
               <Section title="Audio">
                 <label className="flex min-h-11 items-center gap-3">
@@ -395,6 +487,11 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
                 />
                 <span className="w-20 text-right text-sm tabular-nums">{duration} seconds</span>
               </label>
+              {durationReason && (
+                <p className="mt-1 text-xs text-rose-200/80" data-testid="beloved-video-duration-reason">
+                  {durationReason}
+                </p>
+              )}
             </Section>
             {mode === 'keyframes' && (
               <Section title={`Order of the ${sequence.length} photos`}>
