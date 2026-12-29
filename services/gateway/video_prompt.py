@@ -45,7 +45,10 @@ _STITCH_SYSTEM = (
     "cinematic language. For 'keyframes', explicitly bridge the gaps between the ordered photos "
     "(smooth continuous motion, natural pose/expression transition, gradual lighting/camera shift, "
     "preserving subject identity, anatomy, and environment without warping or abrupt cuts). "
-    "For 'reference', describe lifelike natural movement grounded in the exact subject and scene.\n"
+    "For 'reference' with 1 photo, describe lifelike natural movement grounded in the exact subject and scene.\n"
+    "For 'reference' with 2 or more photos, treat the photos as separate people, places, or things to "
+    "COMBINE TOGETHER into ONE cohesive living memory scene (placing the people naturally together in "
+    "the setting/place with the objects, realistic interaction, anatomy, and lighting).\n"
     "2. 'suggested_duration': Integer seconds (1-10) best matched to the scene. For 'keyframes', "
     "aim for ~2-3 seconds per transition between adjacent photos (e.g. 3s for 2 photos, 5s for 3 "
     "photos, 7s for 4 photos, capped at 10s). For 'reference', aim for 3-5s.\n"
@@ -214,8 +217,13 @@ async def suggest_video_prompt(
     llm_model = (assistant_model or vision_model).strip()
 
     scene_lines = "\n".join(f"Photo {i + 1}: {d}" for i, d in enumerate(descriptions))
+    mode_note = (
+        f"Mode: reference-combine ({total} separate photos of people, places, or things to combine into ONE living memory scene)"
+        if mode == "reference" and total >= 2
+        else f"Mode: {mode} ({total} photo{'s' if total != 1 else ''})"
+    )
     user_lines = [
-        f"Mode: {mode} ({total} photo{'s' if total != 1 else ''})",
+        mode_note,
         f"Output format: {output_format}",
         f"Include audio prompt: {'yes' if with_audio else 'no'}",
         f"Baseline target duration: {fallback_seconds} seconds",
