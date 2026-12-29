@@ -138,9 +138,10 @@ function done(run: Run) {
 }
 
 test.describe('gallery collage: make one picture from several', () => {
+  test.describe.configure({ timeout: 120_000 });
   test.skip(({ browserName }) => browserName === 'webkit', 'route interception cannot see File bodies on WebKit; desktop and small-phone Chromium projects cover this');
 
-  test('choose layout, swap, move and zoom, add text and stickers, save a new encrypted picture', { timeout: 120_000 }, async ({ page }, info) => {
+  test('choose layout, swap, move and zoom, add text and stickers, save a new encrypted picture', async ({ page }, info) => {
     const secrets = await v1Chat(PASSWORD);
     const key = secrets.key;
     await page.goto('about:blank');
@@ -248,6 +249,7 @@ test.describe('gallery collage: make one picture from several', () => {
     await expect(zoom).toHaveValue('2');
 
     // Add text: type it, add it, then edit its colour and size.
+    await page.getByTestId('collage-text-input').waitFor({ state: 'visible' });
     await page.getByTestId('collage-text-input').fill('Our day');
     await page.getByTestId('collage-add-text').click();
     await expect(page.getByTestId('collage-overlay-chip-0')).toHaveText('Our day');
