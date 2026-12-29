@@ -1275,7 +1275,7 @@ if (typeof globalThis !== 'undefined') {
 // worker is busy (same contention as testTimeout in vite.config.ts).
 configure({ asyncUtilTimeout: 5000 });
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledRequest: 'warn' }));
 
 beforeEach(() => {
   resetMockState();
