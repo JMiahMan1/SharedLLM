@@ -8653,6 +8653,8 @@ export const api = {
       model?: string;
       /** Up to two groups (one per spouse) of 1-4 saved face photos, as data URLs. */
       face_profiles?: string[][];
+      /** Optional curated video enhancements, applied only in the private gallery. */
+      lora?: string[];
     },
     options: { signal?: AbortSignal } = {},
   ): Promise<VideoJobResult> {

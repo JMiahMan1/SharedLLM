@@ -407,7 +407,7 @@ Two shipped features the table above only summarises:
   the current filter, an album, the selected ones, a range of dates), the order,
   the seconds for each, the transition, repeat and a sleep timer. The choices
   are remembered on the device. The back button closes the show, not the gallery.
-- **AI video and GIF studio**: choose 1 to 10 photos (of each other or places) to create a short video or animated GIF. Describe the scene or moment you want to recreate, optionally generate prompt ideas, preview the clip, and explicitly opt in to save to the gallery, send to chat, both, download, or discard. Nothing is saved or sent automatically. AI-generated clips and GIFs saved to the gallery are collected automatically in a separate **AI** album, so real photos and videos stay apart from generated media. Code:
+- **AI video and GIF studio**: choose 1 to 10 photos (of each other or places) to create a short video or animated GIF. Describe the scene or moment you want to recreate, optionally generate prompt ideas, choose a discreet **Finish** (Standard, Smooth, or Tender; Smooth and Tender apply curated couple-only motion enhancements for natural movement and affectionate moments, while Standard keeps the base render), preview the clip, and explicitly opt in to save to the gallery, send to chat, both, download, or discard. Nothing is saved or sent automatically. AI-generated clips and GIFs saved to the gallery are collected automatically in a separate **AI** album, so real photos and videos stay apart from generated media. Code:
   `src/components/chat/BelovedVideoStudio.tsx`, `src/components/chat/PrivateGallery.tsx`.
 
 ## Face profiles

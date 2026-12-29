@@ -19,6 +19,7 @@ import { readClip } from './privateVideoMedia';
 
 export type BelovedVideoMode = 'reference' | 'keyframes';
 export type BelovedVideoOutputFormat = 'video' | 'gif';
+export type BelovedVideoFinish = 'standard' | 'smooth' | 'tender';
 
 /** Reference to an encrypted photo blob in the private chat (never plaintext bytes). */
 export interface BelovedVideoPhotoRef {
@@ -52,6 +53,7 @@ export interface BelovedVideoSessionSnapshot {
   sequence: number[];
   mode: BelovedVideoMode;
   outputFormat: BelovedVideoOutputFormat;
+  finish: BelovedVideoFinish;
   prompt: string;
   withAudio: boolean;
   audioPrompt: string;
@@ -90,6 +92,7 @@ function publish(token: string, next: InternalSession): void {
     sequence: next.sequence,
     mode: next.mode,
     outputFormat: next.outputFormat,
+    finish: next.finish,
     prompt: next.prompt,
     withAudio: next.withAudio,
     audioPrompt: next.audioPrompt,
@@ -139,6 +142,7 @@ export function openVideoSession(token: string, photoRefs: BelovedVideoPhotoRef[
     sequence: refs.map((ref) => ref.id),
     mode: 'reference',
     outputFormat: 'video',
+    finish: 'smooth',
     prompt: '',
     withAudio: false,
     audioPrompt: '',
@@ -161,6 +165,7 @@ export function updateVideoSession(
     BelovedVideoSessionSnapshot,
     | 'mode'
     | 'outputFormat'
+    | 'finish'
     | 'prompt'
     | 'withAudio'
     | 'audioPrompt'

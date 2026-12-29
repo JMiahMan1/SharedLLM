@@ -78,6 +78,7 @@ describe('BelovedVideoStudio', () => {
       duration_seconds: 8,
       ephemeral: true,
       ref_images: [LAKE, HILL],
+      lora: ['better_human_motion_ltx'],
     });
     expect(screen.getByTestId('beloved-video-preview').tagName).toBe('VIDEO');
     // Video preview has required attributes for inline playback and poster frame.
@@ -377,6 +378,15 @@ describe('BelovedVideoStudio', () => {
       fireEvent.click(screen.getByTestId('beloved-video-suggest'));
       await waitFor(() => expect(suggestVideoPrompt).toHaveBeenCalled());
       expect(suggestVideoPrompt.mock.calls[0][0]).toMatchObject({ face_profiles: faces });
+    });
+
+    it('lets the couple choose a softer finish for their private scene', async () => {
+      await open();
+      fireEvent.click(screen.getByTestId('beloved-video-finish-tender'));
+      expect(screen.getByTestId('beloved-video-finish-tender')).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByTestId('beloved-video-make'));
+      await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+      expect(createVideoJob.mock.calls[0][0].lora).toEqual(['better_human_motion_ltx', 'sulphur_kissing']);
     });
   });
 });

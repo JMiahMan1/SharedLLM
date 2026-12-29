@@ -23,6 +23,7 @@ import {
   updateVideoSession,
   useBelovedVideoSession,
   type BelovedVideoDirection,
+  type BelovedVideoFinish,
   type BelovedVideoMode,
   type BelovedVideoOutputFormat,
   type BelovedVideoResult,
@@ -68,6 +69,12 @@ export interface BelovedVideoStudioProps {
 
 const MIN_SECONDS = 1;
 const MAX_SECONDS = 10;
+
+const FINISH_LORAS: Record<BelovedVideoFinish, string[]> = {
+  standard: [],
+  smooth: ['better_human_motion_ltx'],
+  tender: ['better_human_motion_ltx', 'sulphur_kissing'],
+};
 
 const chip = (selected: boolean) =>
   `min-h-11 rounded-xl px-3 text-sm font-semibold transition ${selected ? 'bg-rose-600 text-white' : 'bg-white/10 text-white/80 hover:bg-white/15'}`;
@@ -122,6 +129,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
 
   const [localMode, setLocalMode] = useState<BelovedVideoMode>('reference');
   const [localOutputFormat, setLocalOutputFormat] = useState<BelovedVideoOutputFormat>('video');
+  const [localFinish, setLocalFinish] = useState<BelovedVideoFinish>('smooth');
   const [localPrompt, setLocalPrompt] = useState('');
   const [localWithAudio, setLocalWithAudio] = useState(false);
   const [localAudioPrompt, setLocalAudioPrompt] = useState('');
@@ -146,6 +154,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
 
   const mode = backed ? session!.mode : localMode;
   const outputFormat = backed ? session!.outputFormat : localOutputFormat;
+  const finish = backed ? session!.finish : localFinish;
   const prompt = backed ? session!.prompt : localPrompt;
   const withAudio = backed ? session!.withAudio : localWithAudio;
   const audioPrompt = backed ? session!.audioPrompt : localAudioPrompt;
@@ -176,6 +185,8 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
   const setMode = (next: BelovedVideoMode) => (backed && token ? updateVideoSession(token, { mode: next }) : setLocalMode(next));
   const setOutputFormat = (next: BelovedVideoOutputFormat) =>
     (backed && token ? updateVideoSession(token, { outputFormat: next }) : setLocalOutputFormat(next));
+  const setFinish = (next: BelovedVideoFinish) =>
+    (backed && token ? updateVideoSession(token, { finish: next }) : setLocalFinish(next));
   const setPrompt = (next: string) => (backed && token ? updateVideoSession(token, { prompt: next }) : setLocalPrompt(next));
   const setWithAudio = (next: boolean) => (backed && token ? updateVideoSession(token, { withAudio: next }) : setLocalWithAudio(next));
   const setAudioPrompt = (next: string) => (backed && token ? updateVideoSession(token, { audioPrompt: next }) : setLocalAudioPrompt(next));
@@ -229,6 +240,16 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
     { id: 'video', name: 'Short Video' },
     { id: 'gif', name: 'GIF' },
   ];
+  const finishOptions = [
+    { id: 'standard', name: 'Standard' },
+    { id: 'smooth', name: 'Smooth' },
+    { id: 'tender', name: 'Tender' },
+  ];
+  const finishHint = finish === 'tender'
+    ? 'A softer, closer mood with gentle movement.'
+    : finish === 'smooth'
+      ? 'Smoother movement for hands, hair, and posture.'
+      : 'Default motion and the quickest render.';
 
   const move = (from: number, to: number) => {
     if (backed && token) {
@@ -343,6 +364,8 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
     if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
     else payload.ref_images = workingPhotos.map((photo) => photo.url);
     if (facesOn && faceProfiles?.length) payload.face_profiles = faceProfiles;
+    const chosenLoras = FINISH_LORAS[finish];
+    if (chosenLoras.length) payload.lora = [...chosenLoras];
     if (outputFormat === 'video' && withAudio) {
       payload.with_audio = true;
       if (audioPrompt.trim()) payload.audio_prompt = audioPrompt.trim();
@@ -421,6 +444,8 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
             <Choice title="Mode" options={modeOptions} value={mode} onChange={(id) => setMode(id as BelovedVideoMode)} testId="beloved-video-mode" />
             <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-mode-hint">{modeHint}</p>
             <Choice title="Output" options={formatOptions} value={outputFormat} onChange={(id) => setOutputFormat(id as BelovedVideoOutputFormat)} testId="beloved-video-format" />
+            <Choice title="Finish" options={finishOptions} value={finish} onChange={(id) => setFinish(id as BelovedVideoFinish)} testId="beloved-video-finish" />
+            <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-finish-hint">{finishHint}</p>
             {hasFaces && (
               <section className="mt-5">
                 <h3 className="mb-2 text-sm font-semibold text-rose-100">Our faces</h3>
