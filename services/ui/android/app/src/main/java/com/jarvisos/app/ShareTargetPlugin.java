@@ -122,11 +122,6 @@ public class ShareTargetPlugin extends Plugin {
         // Handle text/plain
         String text = null;
         String key = null;
-        // Handle text/plain (may be null for attachment-only shares)
-        CharSequence extra = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        text = ShareTargetRules.sanitize(extra == null ? null : extra.toString());
-
-        // Handle text/plain (may be null for attachment-only shares)
         CharSequence extra = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
         text = ShareTargetRules.sanitize(extra == null ? null : extra.toString());
         List<Attachment> attachments = new ArrayList<>();
@@ -170,6 +165,11 @@ public class ShareTargetPlugin extends Plugin {
         // Update key for dedupe if we have attachments
         if (!attachments.isEmpty()) {
             key = "attachments:" + attachments.hashCode() + (text != null ? ":" + text.hashCode() : "");
+        }
+
+        // Text-only share: build dedupe key from the text
+        if (attachments.isEmpty() && text != null) {
+            key = ShareTargetRules.deliveryKey(text);
         }
 
         if (!ShareTargetRules.shouldDeliver(lastKey, key, text)) return false;
