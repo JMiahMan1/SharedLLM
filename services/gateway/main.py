@@ -5280,6 +5280,21 @@ def _voice_context_from(request: Request, body: dict) -> dict | None:
     out["media_player"] = player if player and re.fullmatch(r"media_player\.[a-z0-9_]+", player) else None
     if raw.get("whispered") is True:
         out["whispered"] = True
+    wake_word = text("wake_word", 80)
+    if wake_word:
+        out["wake_word"] = wake_word
+    raw_wakes = raw.get("wake_words")
+    wakes: list[str] = []
+    if isinstance(raw_wakes, str):
+        raw_wakes = [raw_wakes]
+    if isinstance(raw_wakes, (list, tuple)):
+        for item in raw_wakes[:8]:
+            if isinstance(item, str):
+                phrase = " ".join(item.strip().split())[:80]
+                if phrase and phrase not in wakes:
+                    wakes.append(phrase)
+    if wakes:
+        out["wake_words"] = wakes
     return {k: v for k, v in out.items() if v}
 
 
@@ -6333,6 +6348,20 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         if heard != query:
             log.info(f"[Heard] {query!r} taken as {heard!r}")
             query = heard
+    if not grounded:
+        configured_wakes: list[str] = []
+        if isinstance(voice_context, dict):
+            raw_wakes = voice_context.get("wake_words")
+            if isinstance(raw_wakes, list):
+                configured_wakes.extend(str(w) for w in raw_wakes if isinstance(w, str))
+            elif isinstance(raw_wakes, str):
+                configured_wakes.append(raw_wakes)
+            if isinstance(voice_context.get("wake_word"), str):
+                configured_wakes.append(voice_context["wake_word"])
+        cleaned_wake = fast_media.strip_wake_words(str(query), wake_words=configured_wakes)
+        if cleaned_wake and cleaned_wake != query:
+            log.info("[Heard] wake word removed")
+            query = cleaned_wake
 
     # The answer to "Harbor: the song, or the audiobook?" (or "Do you want me to read it?"):
     # the option the person named, played on the device that asked (fast_media.py). A pending
@@ -6474,6 +6503,13 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         # asks, so they keep their paths.
         log.info(f"[FastPath] audiobook chapter request: {fast_media.strip_request_filler(query)}")
         intent, confidence = "play_media", 1.0
+    if not grounded:
+        search_ask_cls = fast_media.parse_media_search_request(query)
+        if search_ask_cls is not None:
+            # "Search ABS for Dork Diaries 4": a plain search is answered by the libraries
+            # directly, never sent to the model to guess a tool call.
+            log.info(f"[FastPath] media search request ({search_ask_cls[0].source})")
+            intent, confidence = "play_media", 1.0
     if not grounded and is_plain_media_command(query):
         # "Can you skip this track?" scored 0.79 and went to the model, which said it
         # skipped and called nothing. A plain skip/stop/pause is never the model's job.
@@ -6866,6 +6902,7 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         }
         endpoint = endpoint_map.get(intent)
         direct_answer: str | None = None  # an answer that needs no execution call
+        search_ask = None
         if endpoint:
             exec_payload: dict = {
                 "user_context": creds.model_dump(),
@@ -6893,6 +6930,14 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                 svc_base = EXECUTION_SVC
             elif intent == "play_media":
                 media_query, named_device = extract_media_place(query, media_entities or [])
+                if not grounded:
+                    parsed_search = fast_media.parse_media_search_request(
+                        query, is_device=lambda d: resolve_media_target(query, media_entities or [], requested_device=d) is not None)
+                    if parsed_search is not None:
+                        search_ask, search_device = parsed_search
+                        if search_device is not None:
+                            named_device = search_device
+                            resolved_entity = resolve_media_target(query, media_entities or [], requested_device=search_device)
                 # "read <title>" / "read me <title>"
                 m_read = re.match(r"^read(?:\s+me)?\s+(.+?)(?:\s+on\s+(.+))?$", query.strip(), flags=re.IGNORECASE)
                 if m_read and not media_query:
@@ -6944,7 +6989,29 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                 area = (voice_context or {}).get("area") if isinstance(voice_context, dict) else None
                 device_name = area if not named_device and area else named_device
 
-                if book_ask is not None:
+                if search_ask is not None:
+                    log.info(f"[FastPath] media search ({search_ask.source}): {search_ask.query!r} kind={search_ask.media_type}")
+                    if search_ask.source == "audiobookshelf":
+                        exec_payload = {
+                            "user_context": creds.model_dump(),
+                            "entity_id": resolved_entity,
+                            "device_name": device_name,
+                            "action": "search",
+                            "query": search_ask.query,
+                            "limit": 5,
+                        }
+                        endpoint = "/execute/audiobookshelf"
+                    else:
+                        exec_payload = {
+                            "user_context": creds.model_dump(),
+                            "entity_id": resolved_entity,
+                            "device_name": device_name,
+                            "query": search_ask.query,
+                            "media_type": search_ask.media_type,
+                        }
+                        endpoint = "/execute/media/search"
+                    svc_base = EXECUTION_SVC
+                elif book_ask is not None:
                     ask = book_ask[0]
                     if ask.mine and creds.user == fast_media.HOUSEHOLD_USER:
                         log.info(f"[FastPath] '{query}' asks for the speaker's own audiobook; the speaker was not recognised")
@@ -7056,6 +7123,10 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                 exec_data = await read_execution_reply(exec_resp, endpoint)
                 ans = str(exec_data.get("message") or "Action completed.")
             exec_detail = exec_data.get("detail")
+            if search_ask is not None and isinstance(exec_detail, dict):
+                spoken_search = fast_media.search_answer(exec_detail)
+                if spoken_search:
+                    ans = spoken_search
             exec_choice = exec_detail.get("choice") if isinstance(exec_detail, dict) else None
             if intent == "play_media" and isinstance(exec_choice, dict):
                 # A question ("Harbor: the song, or the audiobook?"): its answer comes as the next request.
@@ -14959,6 +15030,12 @@ _VIDEO_JOB_MAX = 50
 _VIDEO_JOB_MIN_SECONDS = 1.0
 _VIDEO_JOB_MAX_SECONDS = 10.0
 _VIDEO_JOB_MAX_IMAGES = 10
+#: Couple face profiles: at most one group per spouse (2), each holding 1-4
+#: photos, so 8 in all. They travel beside ``ref_images`` as identity references
+#: and are never stored beyond the ephemeral job, logged, or proxied anywhere
+#: else than the clip generation call below.
+_VIDEO_JOB_MAX_FACE_GROUPS = 2
+_VIDEO_JOB_MAX_FACE_PHOTOS = 4
 #: A reference frame is a data URL or bare base64 of a JPEG/PNG/WebP photo.
 _VIDEO_IMAGE_PREFIXES = ("data:image/", "data:application/octet-stream;base64,")
 
@@ -15057,6 +15134,33 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
     keyframes, error = _images("keyframes")
     if error:
         return None, error
+    # ``face_profiles`` is optional: up to two groups (one per spouse), each
+    # 1-4 photos, 8 in total. It is forwarded to the clip backend as base64
+    # groups (no filenames, no metadata) and kept in memory only, like every
+    # other photo here. An absent or empty field means the couple chose not to
+    # use theirs; an invalid one is refused with a clear message.
+    face_profiles: list[list[bytes]] = []
+    raw_faces = body.get("face_profiles")
+    if raw_faces is not None:
+        if not isinstance(raw_faces, list):
+            return None, "face_profiles must be a list of photo groups."
+        if raw_faces:
+            if len(raw_faces) > _VIDEO_JOB_MAX_FACE_GROUPS:
+                return None, f"face_profiles is limited to {_VIDEO_JOB_MAX_FACE_GROUPS} groups."
+            for group in raw_faces:
+                if not isinstance(group, list):
+                    return None, "face_profiles must be a list of photo groups."
+                if not group:
+                    return None, "face_profiles groups need at least one photo."
+                if len(group) > _VIDEO_JOB_MAX_FACE_PHOTOS:
+                    return None, f"face_profiles groups are limited to {_VIDEO_JOB_MAX_FACE_PHOTOS} photos."
+                decoded_group: list[bytes] = []
+                for value in group:
+                    raw, error = _video_image_bytes(value)
+                    if error:
+                        return None, error.replace("A reference photo", "A face profile photo")
+                    decoded_group.append(raw)
+                face_profiles.append(decoded_group)
     if mode == "reference" and not ref_images:
         return None, "ref_images needs at least one photo in reference mode."
     if mode == "keyframes" and len(keyframes) < 2:
@@ -15089,6 +15193,8 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["ref_images"] = ref_images
     if keyframes:
         payload["keyframes"] = keyframes
+    if face_profiles:
+        payload["face_profiles"] = face_profiles
     if duration is not None:
         payload["duration_seconds"] = duration
     if frame_count is not None:
@@ -15097,6 +15203,9 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["audio_prompt"] = audio_prompt
     if body.get("with_audio") is not None:
         payload["with_audio"] = bool(body.get("with_audio"))
+    # Beloved / Private Gallery clips are ephemeral by default so the video
+    # backend never writes unencrypted clips to disk or retains them in history.
+    payload["ephemeral"] = True if body.get("ephemeral") is None else bool(body.get("ephemeral"))
     if str(body.get("model") or "").strip():
         payload["model"] = str(body.get("model")).strip()
     if str(body.get("request_id") or "").strip():
@@ -15183,15 +15292,25 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
         sent["keyframes"] = [base64.b64encode(frame).decode("ascii") for frame in sent["keyframes"]]
     if isinstance(sent.get("ref_images"), list):
         sent["ref_images"] = [base64.b64encode(frame).decode("ascii") for frame in sent["ref_images"]]
+    if isinstance(sent.get("face_profiles"), list):
+        # Each group goes over as base64 strings only: no filenames, no MIME,
+        # nothing identifying beyond the pixels themselves. Never logged.
+        sent["face_profiles"] = [
+            [base64.b64encode(photo).decode("ascii") for photo in group]
+            for group in sent["face_profiles"]
+            if isinstance(group, list)
+        ]
     wire = {
         "mode": sent.get("mode"),
         "prompt": sent.get("prompt"),
         "ref_images": sent.get("ref_images"),
         "keyframes": sent.get("keyframes"),
+        "face_profiles": sent.get("face_profiles"),
         "duration_seconds": sent.get("duration_seconds"),
         "frames": sent.get("frames"),
         "audio_prompt": sent.get("audio_prompt"),
         "with_audio": sent.get("with_audio"),
+        "ephemeral": sent.get("ephemeral", True),
         "model": sent.get("model"),
     }
     wire = {key: value for key, value in wire.items() if value is not None}
@@ -15317,6 +15436,105 @@ async def sd_video_job_status(request: Request, job_id: str):
     if job is None:
         return JSONResponse(status_code=404, content={"status": "ERROR", "message": "No such video job"})
     return _video_job_view(job_id, job)
+
+
+@app.post("/api/videos/suggest-prompt")
+async def sd_video_suggest_prompt(request: Request):
+    """Describe chosen photo(s) with a VL model and stitch a realistic video prompt + timing.
+
+    Stays strictly in memory (never stores images or prompts on disk or logs them).
+    """
+    if not await _sd_request_authorized(request):
+        return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
+
+    mode = str(body.get("mode") or "reference").strip().lower()
+    if mode not in ("reference", "keyframes"):
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "mode must be 'reference' or 'keyframes'."})
+    output_format = str(body.get("output_format") or "video").strip().lower()
+    if output_format not in ("video", "gif"):
+        output_format = "video"
+    raw_images = body.get("images")
+    if not isinstance(raw_images, list) or not raw_images:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "At least one photo is required."})
+    if len(raw_images) > _VIDEO_JOB_MAX_IMAGES:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": f"images is limited to {_VIDEO_JOB_MAX_IMAGES} photos."})
+    if mode == "keyframes" and len(raw_images) < 2:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "keyframes mode needs at least two photos."})
+
+    decoded: list[bytes] = []
+    for item in raw_images:
+        raw, err = _video_image_bytes(item)
+        if err:
+            return JSONResponse(status_code=400, content={"status": "ERROR", "message": err})
+        decoded.append(raw)
+
+    # Optional couple face profiles: same shape and limits as /api/videos/jobs.
+    # They are passed to the describer alongside the chosen photos so the
+    # suggested prompt can mention the couple; kept in memory only.
+    face_profiles: list[list[bytes]] = []
+    raw_faces = body.get("face_profiles")
+    if raw_faces is not None:
+        if not isinstance(raw_faces, list) or (raw_faces and len(raw_faces) > _VIDEO_JOB_MAX_FACE_GROUPS):
+            return JSONResponse(status_code=400, content={
+                "status": "ERROR",
+                "message": f"face_profiles must be a list of at most {_VIDEO_JOB_MAX_FACE_GROUPS} photo groups.",
+            })
+        for group in raw_faces:
+            if not isinstance(group, list) or not group or len(group) > _VIDEO_JOB_MAX_FACE_PHOTOS:
+                return JSONResponse(status_code=400, content={
+                    "status": "ERROR",
+                    "message": f"face_profiles groups need 1 to {_VIDEO_JOB_MAX_FACE_PHOTOS} photos.",
+                })
+            decoded_group: list[bytes] = []
+            for item in group:
+                raw, err = _video_image_bytes(item)
+                if err:
+                    message = err.replace("A reference photo", "A face profile photo")
+                    return JSONResponse(status_code=400, content={"status": "ERROR", "message": message})
+                decoded_group.append(raw)
+            face_profiles.append(decoded_group)
+
+    current_prompt = str(body.get("current_prompt") or "").strip()[:500]
+    with_audio = bool(body.get("with_audio", False))
+
+    try:
+        from services.gateway.video_prompt import suggest_video_prompt
+
+        base_url = await sd_proxy_base_url()
+        settings = await get_llm_settings()
+        assistant_model = str(settings.get("assistant_model") or "").strip()
+        if not assistant_model:
+            try:
+                assistant_model = await get_assistant_model()
+            except Exception:
+                assistant_model = ""
+        vision_model = str(settings.get("vision_ocr_model") or "").strip()
+        if "--" in vision_model and ":" not in vision_model:
+            vision_model = vision_model.replace("--", ":")
+
+        async with shared_http_client() as client:
+            result = await suggest_video_prompt(
+                client,
+                base_url=base_url,
+                assistant_model=assistant_model,
+                vision_model=vision_model,
+                mode=mode,
+                images=decoded,
+                current_prompt=current_prompt,
+                output_format=output_format,
+                with_audio=with_audio,
+                face_profiles=face_profiles or None,
+            )
+        return JSONResponse(status_code=200, content=result)
+    except Exception as exc:
+        log.warning("[video_prompt] suggest failed: %s", exc.__class__.__name__)
+        return JSONResponse(status_code=502, content={"status": "ERROR", "message": "Could not generate a prompt right now."})
 
 
 @app.get("/api/ai/capabilities")

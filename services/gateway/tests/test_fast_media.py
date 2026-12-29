@@ -40,16 +40,17 @@ VOICE = {"satellite": SAT, "media_player": SAT_SPEAKER, "area": "Den", "area_id"
 # --------------------------------------------------------------------------- the words
 
 
-@pytest.mark.parametrize("query, cleaned", [
-    ("Can you play music?", "play music"),
-    ("Jarvis, could you please play some music for me", "play some music"),
-    ("Please play Example Band, Jarvis.", "play Example Band"),
-    ("I'd like you to play a song", "play a song"),
-    # A device that may carry "Jarvis" in its name keeps it.
-    ("Play brand in Lake on Office, Jarvis.", "Play brand in Lake on Office, Jarvis"),
+@pytest.mark.parametrize("query, cleaned, wake_words", [
+    ("Can you play music?", "play music", None),
+    ("Jarvis, could you please play some music for me", "play some music", ["Jarvis"]),
+    ("Please play Example Band, Jarvis.", "play Example Band", ["Jarvis"]),
+    ("I'd like you to play a song", "play a song", None),
+    ("Hey Computer, play Example Band", "play Example Band", ["Hey Computer"]),
+    # A device that may carry "Jarvis" in its name keeps it when wake words are not configured.
+    ("Play brand in Lake on Office, Jarvis.", "Play brand in Lake on Office, Jarvis", None),
 ])
-def test_filler_around_a_request_is_dropped(query, cleaned):
-    assert fast_media.strip_request_filler(query) == cleaned
+def test_filler_around_a_request_is_dropped(query, cleaned, wake_words):
+    assert fast_media.strip_request_filler(query, wake_words=wake_words) == cleaned
 
 
 @pytest.mark.parametrize("words, generic", [
@@ -466,6 +467,7 @@ def test_by_the_artist_fillers_are_dropped_from_a_named_request():
 def _redis(monkeypatch):
     """Pending media questions live in redis; a fake keeps them inside this test."""
     import fakeredis
+
     from services.gateway import cache
 
     monkeypatch.setattr(cache, "_redis", fakeredis.FakeRedis(decode_responses=True))
@@ -490,7 +492,7 @@ def _list_choice(count=len(BOOK_TITLES)):
         words = title.lower().replace("-", " ").split()
         options.append({
             "label": title,
-            "words": list(dict.fromkeys(words + [" ".join(words)])),
+            "words": list(dict.fromkeys([*words, " ".join(words)])),
             "pick": {"source": "audiobookshelf", "kind": "audiobook", "title": title,
                      "ident": f"book-{i}", "by": "Rachel Russell", "score": 1.0, "extra": {}},
         })
@@ -509,7 +511,8 @@ def _list_choice(count=len(BOOK_TITLES)):
     ("Jarvis, can you list all the Dork Diaries books please?", "Dork Diaries"),
 ])
 def test_audiobook_list_requests_are_read(query, name):
-    ask, device = fast_media.parse_audiobook_list_request(query)
+    wakes = ["Jarvis"] if query.startswith("Jarvis") else None
+    ask, device = fast_media.parse_audiobook_list_request(query, wake_words=wakes)
     assert (ask.kind, ask.value, device) == ("list", name, None)
 
 
@@ -663,7 +666,7 @@ def test_play_the_third_book_is_still_an_answer(monkeypatch, _redis):
 
 def test_a_new_request_is_not_taken_as_a_list_answer(monkeypatch, _redis):
     fast_media.remember_choice("sam", _list_choice())
-    said, executed = _ask(monkeypatch, "What time is it?", "unknown", voice=VOICE, cache=TV)
+    _said, executed = _ask(monkeypatch, "What time is it?", "unknown", voice=VOICE, cache=TV)
     assert executed == []
     assert fast_media.pending_choice("sam") is None  # dropped, not kept for the model
 
@@ -694,9 +697,10 @@ def test_a_list_choice_is_asked_about_briefly(monkeypatch, _redis):
     ("play Wild at Heart, chapter 5", "Wild at Heart", 5),
 ])
 def test_a_book_chapter_request_is_read(query, title, number):
-    ask, device = fast_media.parse_audiobook_request(query)
+    wakes = ["Jarvis"] if query.startswith("Jarvis") else None
+    ask, device = fast_media.parse_audiobook_request(query, wake_words=wakes)
     assert (ask.kind, ask.value, ask.chapter, device) == ("chapter", title, number, None)
-    assert fast_media.is_audiobook_chapter_request(query) is True
+    assert fast_media.is_audiobook_chapter_request(query, wake_words=wakes) is True
 
 
 def test_a_chapter_request_splits_off_a_device_only_when_it_is_one():
@@ -767,3 +771,82 @@ def test_a_chapter_request_at_a_satellite_plays_on_its_own_speaker(monkeypatch):
     assert payload["query"] == "Wild at Heart" and payload["chapter"] == 5
     assert payload["entity_id"] == SAT_SPEAKER
     assert payload["device_name"] != "this device"
+
+
+@pytest.mark.parametrize("query, cleaned", [
+    ("Hey Computer, play Dork Diaries 4.", "play Dork Diaries 4"),
+    ("Computer, play Dork Diaries 4.", "play Dork Diaries 4"),
+    ("Hey Computer, search ABS for Dork Diaries 4", "search ABS for Dork Diaries 4"),
+    ("Hi Computer, search Music Assistant for Moon Garden", "search Music Assistant for Moon Garden"),
+])
+def test_bare_wake_words_are_stripped(query, cleaned):
+    wakes = ["Hey Computer", "Computer", "Hi Computer"]
+    assert fast_media.strip_request_filler(query, wake_words=wakes) == cleaned
+    assert fast_media.strip_wake_words(query, wake_words=wakes).rstrip(".!?") == cleaned
+
+
+def test_wake_words_are_dynamic_not_hardcoded_to_jarvis():
+    assert fast_media.strip_wake_words("Hey Jarvis, play Dork Diaries 4.", wake_words=["Hey Computer"]) == "Hey Jarvis, play Dork Diaries 4."
+    assert fast_media.strip_wake_words("Hey Computer, play Dork Diaries 4.", wake_words=["Hey Computer"]) == "play Dork Diaries 4."
+
+
+def test_wake_word_removed_mid_request():
+    wakes = ["Hey Computer", "Computer"]
+    assert fast_media.strip_wake_words("Hey Computer, search ABS for Dork Diaries 4 Computer", wake_words=wakes) == "search ABS for Dork Diaries 4"
+
+
+@pytest.mark.parametrize("query, source, value", [
+    ("Hey Computer, search ABS for Dork Diaries 4", "audiobookshelf", "Dork Diaries 4"),
+    ("Computer, find book The Silent Fakes", "audiobookshelf", "The Silent Fakes"),
+    ("look up Dork Diaries 4 in audiobooks", "audiobookshelf", "Dork Diaries 4"),
+    ("search Music Assistant for Moon Garden", "media", "Moon Garden"),
+    ("search music for Moon Garden", "media", "Moon Garden"),
+    ("search for songs by Example Band", "media", "Example Band"),
+])
+def test_media_search_requests_are_read(query, source, value):
+    wakes = ["Hey Computer", "Computer"]
+    parsed = fast_media.parse_media_search_request(query, wake_words=wakes)
+    assert parsed is not None
+    assert (parsed[0].source, parsed[0].query) == (source, value)
+
+
+@pytest.mark.parametrize("query", ["play Dork Diaries 4", "find my phone", "find a restaurant", "search music"])
+def test_non_search_requests_are_not_media_searches(query):
+    assert fast_media.parse_media_search_request(query) is None
+
+
+def test_wake_word_abs_search_uses_fast_path_not_model(monkeypatch):
+    def detail(payload):
+        return {"choice": {"list": False, "query": payload["query"], "entity_id": SAT_SPEAKER,
+                           "options": [{"label": "Tales from a Not-So-Graceful Ice Princess",
+                                        "pick": {"source": "audiobookshelf", "kind": "audiobook",
+                                                 "title": "Tales from a Not-So-Graceful Ice Princess",
+                                                 "ident": "b4"}}]}}
+
+    voice = {**VOICE, "wake_words": ["Hey Computer"]}
+    spoken, executed = _ask(monkeypatch, "Hey Computer, search ABS for Dork Diaries 4", "unknown",
+                            voice=voice, cache=TV, confidence=0.1, reply="Found 1 result(s).", detail=detail)
+    assert spoken == "I found Tales from a Not-So-Graceful Ice Princess. Do you want me to play it?"
+    assert len(executed) == 1
+    path, payload = executed[0]
+    assert path == "/audiobookshelf"
+    assert payload["action"] == "search" and payload["query"] == "Dork Diaries 4"
+    assert payload["entity_id"] == SAT_SPEAKER
+
+
+def test_wake_word_media_search_uses_fast_path_not_model(monkeypatch):
+    def detail(payload):
+        return {"choice": {"list": False, "query": payload["query"], "entity_id": SAT_SPEAKER,
+                           "options": [{"label": "Moon Garden", "pick": {"source": "music_assistant",
+                                                                        "kind": "album", "title": "Moon Garden",
+                                                                        "ident": "uri://moon"}}]}}
+
+    voice = {**VOICE, "wake_words": ["Hey Computer"]}
+    spoken, executed = _ask(monkeypatch, "Hey Computer, search Music Assistant for Moon Garden", "unknown",
+                            voice=voice, cache=TV, confidence=0.1, reply="Found one.", detail=detail)
+    assert spoken == "I found Moon Garden. Do you want me to play it?"
+    assert len(executed) == 1
+    path, payload = executed[0]
+    assert path == "/media/search"
+    assert payload["query"] == "Moon Garden"
+    assert payload["entity_id"] == SAT_SPEAKER

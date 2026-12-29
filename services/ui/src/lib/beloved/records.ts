@@ -10,7 +10,7 @@
  */
 import { parseDay } from './dates';
 
-export type BelovedKind = 'profile' | 'day' | 'note' | 'heart' | 'prayer' | 'devotion' | 'idea' | 'together' | 'plan';
+export type BelovedKind = 'profile' | 'face' | 'day' | 'note' | 'heart' | 'prayer' | 'devotion' | 'idea' | 'together' | 'plan';
 
 /** The couple's shared settings: wedding and first-date days, birthdays, cover photo. */
 export interface ProfileRecord {
@@ -36,6 +36,24 @@ export interface ChildBirthday {
 
 /** At most this many children's birthdays are kept. */
 export const MAX_CHILDREN = 20;
+
+/** At most this many face photos per spouse's face profile. */
+export const MAX_FACE_PHOTOS = 4;
+
+/** One face reference photo: an encrypted blob in the chat's store (from the private gallery or chosen from the phone), not a copy. */
+export interface FacePhoto {
+  blob: string;
+  mime: string;
+  name?: string;
+}
+
+/** One spouse's face profile: references to encrypted photos from the private gallery or this phone. */
+export interface FaceRecord {
+  b: 'face';
+  /** Whose face this profile is (a username: the couple member the photos show). */
+  who: string;
+  photos: FacePhoto[];
+}
 
 export interface DayRecord {
   b: 'day';
@@ -107,7 +125,7 @@ export interface PlanRecord {
 }
 
 export type BelovedRecord =
-  | ProfileRecord | DayRecord | NoteRecord | HeartRecord | PrayerRecord | DevotionRecord | IdeaRecord | TogetherRecord | PlanRecord;
+  | ProfileRecord | FaceRecord | DayRecord | NoteRecord | HeartRecord | PrayerRecord | DevotionRecord | IdeaRecord | TogetherRecord | PlanRecord;
 
 /** What the server lists: one sealed record and who wrote it when. */
 export interface SealedRecord {
@@ -218,6 +236,21 @@ export function readRecord(kind: BelovedKind, raw: unknown): BelovedRecord | nul
         title: text(r.title, 120),
       });
     }
+    case 'face': {
+      const who = typeof r.who === 'string' && /^[A-Za-z0-9_.@-]{1,64}$/.test(r.who) ? r.who : undefined;
+      if (!who) return null;
+      const photos: FacePhoto[] = [];
+      if (Array.isArray(r.photos)) {
+        for (const raw of r.photos.slice(0, MAX_FACE_PHOTOS)) {
+          const p = (raw ?? {}) as Record<string, unknown>;
+          if (typeof p.blob === 'string' && /^[0-9a-f]{32}$/.test(p.blob) && typeof p.mime === 'string' && p.mime) {
+            const name = text(p.name, 200);
+            photos.push(name ? { blob: p.blob, mime: p.mime, name } : { blob: p.blob, mime: p.mime });
+          }
+        }
+      }
+      return photos.length ? { b: 'face', who, photos } : null;
+    }
     case 'day': {
       const name = text(r.name, 120);
       const date = day(r.date);
@@ -278,6 +311,8 @@ export function readRecord(kind: BelovedKind, raw: unknown): BelovedRecord | nul
 export interface BelovedView {
   /** The newest profile record (both spouses edit the same one; the latest change wins). */
   profile?: Opened<ProfileRecord>;
+  /** Face profiles by username: at most one is kept per spouse (the newest wins). */
+  faces: Record<string, Opened<FaceRecord>>;
   days: Opened<DayRecord>[];
   notes: Opened<NoteRecord>[];
   hearts: Opened<HeartRecord>[];
@@ -294,8 +329,14 @@ export function buildView(opened: Opened[]): BelovedView {
   const newest = <T extends BelovedRecord>(kind: BelovedKind) =>
     opened.filter((o) => o.kind === kind).sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1)) as Opened<T>[];
   const profiles = opened.filter((o) => o.kind === 'profile').sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? 1 : -1));
+  const faces: Record<string, Opened<FaceRecord>> = {};
+  for (const o of opened.filter((o) => o.kind === 'face').sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? 1 : -1))) {
+    const who = (o.record as FaceRecord).who;
+    if (!(who in faces)) faces[who] = o as Opened<FaceRecord>;
+  }
   return {
     profile: profiles[0] as Opened<ProfileRecord> | undefined,
+    faces,
     days: newest<DayRecord>('day'),
     notes: newest<NoteRecord>('note'),
     hearts: newest<HeartRecord>('heart'),

@@ -97,6 +97,9 @@ _POSITION_WORDS = frozenset({"book", "books", "number", "numbers", "no", "nos", 
 _POSITION_WORD = "(?:books?|numbers?|nos?|parts?|volumes?|novels?)"
 _TRAILING_POSITION = re.compile(rf"^(?P<name>.+?)(?:\s+{_POSITION_WORD})?\s+(?P<num>\d+)$")
 _LEADING_POSITION = re.compile(rf"^(?P<num>\d+)(?:\s+{_POSITION_WORD})?\s+(?P<name>.+?)(?:\s+books?)?$")
+#: A series position with the book's own subtitle after it: "Moon Garden 4 The Silver Door".
+#: The position still names book 4 of Moon Garden; the title after it is matched separately.
+_EMBEDDED_POSITION = re.compile(r"^(?P<name>.+?)\s+(?P<num>\d{1,3})\s+(?P<rest>\S.*)$")
 
 
 def series_query(query: str) -> tuple[str, int | None]:
@@ -115,6 +118,11 @@ def series_query(query: str) -> tuple[str, int | None]:
             name = m.group("name").strip()
             if name and name not in _POSITION_WORDS:
                 return name, int(m.group("num"))
+    m = _EMBEDDED_POSITION.match(" ".join(words))
+    if m:
+        name = m.group("name").strip()
+        if name and name not in _POSITION_WORDS:
+            return name, int(m.group("num"))
     return "", None
 
 

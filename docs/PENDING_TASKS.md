@@ -783,9 +783,11 @@ existing Nextcloud private calendars need migration.
   (`GET/POST/DELETE /api/private-chat/chats/{token}/beloved/encouragement-queue`)
   delivered FIFO by the daily encouragement picker (`services/gateway/beloved.py`,
   `beloved_encouragements.py`).
-- **Gallery collage** (requested 2026-12-23): basic collage is built (2-9 pictures,
-  layouts, swap, pan/zoom, border/corners/colour, saved to the gallery). Still open:
-  stickers/text and any richer layout editing (see [BELOVED.md](BELOVED.md)).
+- **Gallery collage** (requested 2026-12-23): **Stickers and text shipped
+  (2026-12-29):** the collage editor now adds text (editable, colour, size,
+  turn) and stickers (a built-in local set, size, turn), drag them on the
+  picture, restack them, and the finished saved picture includes them. Still
+  open: any richer layout editing (see [BELOVED.md](BELOVED.md)).
 - **Chat, voice and video calls that are a joy to use** (planned; starts after
   the shared library below): playful touches in chat and calls that fit the
   couple. Done means: designed from real screenshots, and every part can be

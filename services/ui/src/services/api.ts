@@ -5870,11 +5870,12 @@ export const api = {
    * Send one sealed message (made on this device; the server refuses anything else). `blobs` names the
    * encrypted blobs it is made of (a picture, or a clip's pieces and poster), which go with it when it is deleted.
    */
-  async sendPrivateMessage(token: string, sealed: string, replyTo?: number, blobs?: string[]): Promise<ExecutionResponse> {
+  async sendPrivateMessage(token: string, sealed: string, replyTo?: number, blobs?: string[], generated?: boolean): Promise<ExecutionResponse> {
     const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/messages`, {
       sealed,
       ...(replyTo ? { reply_to: replyTo } : {}),
       ...(blobs?.length ? { blobs } : {}),
+      ...(generated ? { generated: true } : {}),
     });
     return resp.data;
   },
@@ -6035,13 +6036,16 @@ export const api = {
   },
 
   /** Pictures added straight to the gallery (sealed entries, not chat messages), oldest first. */
-  async getPrivateGallery(token: string): Promise<{ entries: Array<{ id: string; at: number; own: boolean; by_name: string; sealed: string }> }> {
+  async getPrivateGallery(token: string): Promise<{ entries: Array<{ id: string; at: number; own: boolean; by_name: string; sealed: string; generated?: boolean }> }> {
     const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/gallery`);
     return resp.data;
   },
 
-  async addPrivateGalleryEntry(token: string, sealed: string): Promise<{ id: string; at: number }> {
-    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/gallery`, { sealed });
+  async addPrivateGalleryEntry(token: string, sealed: string, generated?: boolean): Promise<{ id: string; at: number }> {
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/gallery`, {
+      sealed,
+      ...(generated ? { generated: true } : {}),
+    });
     return resp.data;
   },
 
@@ -8645,7 +8649,10 @@ export const api = {
       frames?: number;
       audio_prompt?: string;
       with_audio?: boolean;
+      ephemeral?: boolean;
       model?: string;
+      /** Up to two groups (one per spouse) of 1-4 saved face photos, as data URLs. */
+      face_profiles?: string[][];
     },
     options: { signal?: AbortSignal } = {},
   ): Promise<VideoJobResult> {
@@ -8661,6 +8668,33 @@ export const api = {
 
   async fetchVideoJob(jobId: string): Promise<VideoJobResult> {
     return fetchVideoJob(jobId);
+  },
+
+  async suggestVideoPrompt(
+    payload: {
+      mode: 'reference' | 'keyframes';
+      images: string[];
+      current_prompt?: string;
+      output_format?: 'video' | 'gif';
+      with_audio?: boolean;
+      /** Up to two groups (one per spouse) of 1-4 saved face photos, as data URLs. */
+      face_profiles?: string[][];
+    },
+    options: { signal?: AbortSignal } = {},
+  ): Promise<{
+    status: string;
+    prompt?: string;
+    suggested_duration?: number;
+    duration_reason?: string;
+    directions?: Array<{ label: string; prompt: string }>;
+    audio_prompt?: string;
+    message?: string;
+  }> {
+    const resp = await apiClient.post('/api/videos/suggest-prompt', payload, {
+      timeout: 180_000,
+      signal: options.signal,
+    });
+    return resp.data;
   },
 
   async listVideoModels(): Promise<{ status: string; models?: string[]; message?: string }> {

@@ -267,7 +267,7 @@ class MessageStore:
                 write_atomic(self._dir(token) / "meta.json", json.dumps({"floor": int(floor)}).encode())
 
     def append(self, token: str, by: str, sealed: str, reply_to: int | None = None,
-               blobs: list[str] | None = None) -> dict[str, Any]:
+               blobs: list[str] | None = None, generated: bool = False) -> dict[str, Any]:
         with _write_lock:
             ids = self.ids(token)
             if len(ids) >= MAX_MESSAGES:
@@ -277,6 +277,10 @@ class MessageStore:
                       "reply_to": reply_to, "deleted": False}
             if blobs:
                 record["blobs"] = list(blobs)
+            if generated:
+                # Server-visible marker (never reads the sealed payload): an AI
+                # generation either spouse may delete, unlike an ordinary message.
+                record["generated"] = True
             write_atomic(self._path(token, new_id), json.dumps(record, sort_keys=True).encode())
             return record
 
@@ -344,7 +348,7 @@ def public(record: dict[str, Any], token: str, people: dict[str, dict[str, Any]]
     by = str(record.get("by") or "")
     deleted = bool(record.get("deleted"))
     reply_to = record.get("reply_to") if isinstance(record.get("reply_to"), int) else None
-    return {
+    out = {
         "id": record["id"],
         "token": token,
         "actor_type": "users",
@@ -361,6 +365,11 @@ def public(record: dict[str, Any], token: str, people: dict[str, dict[str, Any]]
         "reactions_self": [],
         "parameters": {},
     }
+    # The AI-generation marker travels in the clear (it names no content) so
+    # either spouse's screen offers to delete the clip without opening it.
+    if record.get("generated") is True:
+        out["generated"] = True
+    return out
 
 
 def _ok(messages: list[dict[str, Any]], source: str, **extra: Any) -> dict[str, Any]:
@@ -964,6 +973,7 @@ async def send_message(token: str, request: Request):
     sealed = _sealed(body.get("sealed"))
     reply_to = _int(body.get("reply_to"), "reply_to", low=1)
     blobs = await asyncio.to_thread(_blob_ids, token, body.get("blobs"))
+    generated = body.get("generated") is True
     if not is_store_chat(chat):
         status_code, result = await private_chat._talk(request, {
             "action": "send", "token": token, "message": sealed, **({"reply_to": reply_to} if reply_to else {})})
@@ -972,7 +982,7 @@ async def send_message(token: str, request: Request):
     if reply_to is not None and await asyncio.to_thread(store.get, token, reply_to) is None:
         raise HTTPException(status_code=422, detail="That reply is to a message this chat does not have.")
     try:
-        record = await asyncio.to_thread(store.append, token, user, sealed, reply_to, blobs)
+        record = await asyncio.to_thread(store.append, token, user, sealed, reply_to, blobs, generated)
     except OSError as exc:
         log.error("[private-chat] %s: could not store a message: %s", token, type(exc).__name__)
         raise HTTPException(status_code=500, detail="Could not save the message (PRIVATE_CHAT_DIR not writable).") from exc
@@ -999,13 +1009,20 @@ async def delete_message(token: str, message_id: str, request: Request):
     record = await asyncio.to_thread(store.get, token, mid)
     if record is None or record.get("deleted"):
         raise HTTPException(status_code=404, detail="No such message.")
-    if record.get("by") != user:
+    generated = record.get("generated") is True
+    if record.get("by") != user and not generated:
+        # An AI generation may be cleaned away by either spouse; an ordinary
+        # message stays its author's alone to delete.
         raise HTTPException(status_code=403, detail="Only the one who wrote it can delete it.")
     _record, blobs = await asyncio.to_thread(store.tombstone, token, mid)
     await asyncio.to_thread(private_chat_marks.forget_message, token, mid)
     gone = await asyncio.to_thread(_delete_blobs, token, blobs) if blobs else 0
     _ring(token)
-    log.info("[private-chat] %s: message %s deleted by its author (%d blobs with it)", token, mid, gone)
+    if generated and record.get("by") != user:
+        log.info("[private-chat] %s: message %s deleted by %s, the other spouse (an AI generation; %d blobs with it)",
+                 token, mid, user, gone)
+    else:
+        log.info("[private-chat] %s: message %s deleted by its author (%d blobs with it)", token, mid, gone)
     return {"status": "SUCCESS", "message": "Message deleted.", "source": "store", "detail": {"deleted": mid, "blobs_deleted": gone}}
 
 

@@ -31,12 +31,11 @@ HOUSEHOLD_USER = "household"
 ACTIVE_STATES = frozenset({"playing", "paused", "buffering"})
 
 _LEADING_FILLER = re.compile(
-    r"^(?:(?:hey|ok|okay|hi)\s+)?(?:jarvis\b[\s,.!]*)?"
-    r"(?:(?:can|could|would|will)\s+you\s+|please\s+|(?:i(?:'d|\s+would)\s+like|i\s+want)\s+(?:you\s+)?to\s+|"
-    r"let'?s\s+|go\s+ahead\s+and\s+|just\s+)",
+    r"^(?:(?:can|could|would|will)\s+you\s+|please\s+|(?:i(?:'d|\s+would)\s+like|i\s+want)\s+(?:you\s+)?to\s+|"
+    r"let'?s\s+|go\s+ahead\s+and\s+|just\s+)?",
     re.IGNORECASE,
 )
-_TRAILING_FILLER = re.compile(r"(?:[\s,]+(?:please|for\s+me|thanks|thank\s+you|now|jarvis))+$", re.IGNORECASE)
+_TRAILING_FILLER = re.compile(r"(?:[\s,]+(?:please|for\s+me|thanks|thank\s+you|now))+$", re.IGNORECASE)
 _DEVICE_CLAUSE = re.compile(r"\s+on\s+\S", re.IGNORECASE)
 
 _GENERIC_MUSIC = re.compile(
@@ -62,16 +61,64 @@ class AudiobookAsk:
     chapter: int | None = None  # "chapter": the chapter of the book to play
 
 
-def strip_request_filler(query: str) -> str:
-    """The command without "Jarvis, can you ... please?" around it.
+def _wake_phrases(wake_words) -> list[str]:
+    """Normalise configured wake words to lower-case whole phrases, longest first."""
+    if isinstance(wake_words, str):
+        wake_words = [wake_words]
+    phrases: list[str] = []
+    for raw in wake_words or []:
+        if not isinstance(raw, str):
+            continue
+        phrase = " ".join(raw.strip(" \t\r\n,.!?;:-").split())
+        if len(phrase) < 2:
+            continue
+        lowered = phrase.lower()
+        if lowered not in phrases:
+            phrases.append(lowered)
+    return sorted(phrases, key=len, reverse=True)
 
-    A trailing "Jarvis" stays when the sentence names a device ("on Office,
-    Jarvis"): there it may be part of the device's name.
+
+def strip_wake_words(query: str, wake_words=None) -> str:
+    """Remove configured wake words from a request.
+
+    Only the selected wake phrases are removed: nothing is hardcoded to a
+    particular assistant name. Punctuation is kept when no wake word matched.
     """
-    text = (query or "").strip().strip("?.!").strip()
+    original = (query or "").strip()
+    text = original
+    phrases = _wake_phrases(wake_words)
+    if not text or not phrases:
+        return original
+    changed = False
+    for phrase in phrases:
+        if not re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", text, re.IGNORECASE):
+            continue
+        pattern = re.compile(rf"(?<!\w){re.escape(phrase)}(?!\w)[\s,.!?;:-]*", re.IGNORECASE)
+        trailing = re.compile(rf"[\s,]+{re.escape(phrase)}\s*[.!?]?$", re.IGNORECASE)
+        keep_trailing = bool(_DEVICE_CLAUSE.search(text))
+        while True:
+            if keep_trailing and trailing.search(text):
+                break
+            new = pattern.sub(" ", text, count=1)
+            new = " ".join(new.split())
+            if new == text:
+                break
+            text = new
+            changed = True
+    if not changed:
+        return original
+    return " ".join(text.split()).strip(" ,;:-")
+
+
+def strip_request_filler(query: str, wake_words=None) -> str:
+    """The command without "<wake word>, can you ... please?" around it.
+
+    Configured wake words are removed from anywhere in the request.
+    """
+    text = strip_wake_words(query, wake_words=wake_words).strip().strip("?.!").strip()
     while True:
         new = _LEADING_FILLER.sub("", text, count=1).strip()
-        if new == text:
+        if not new or new == text:
             break
         text = new
     if _DEVICE_CLAUSE.search(text):
@@ -92,9 +139,9 @@ def is_here_device(name: str | None) -> bool:
     return bool(_HERE_DEVICE.match((name or "").strip(" ,.!?")))
 
 
-def is_clear_play_request(query: str | None) -> bool:
+def is_clear_play_request(query: str | None, wake_words=None) -> bool:
     """True when the request clearly asks to play media ("Can you play ...?")."""
-    cleaned = strip_request_filler(query or "")
+    cleaned = strip_request_filler(query or "", wake_words=wake_words)
     return bool(re.match(r"^(?:play|playing|put\s+on|throw\s+on|listen\s+to)\b", cleaned, re.IGNORECASE))
 
 
@@ -162,14 +209,14 @@ def _strip_repeat(pattern: re.Pattern, text: str) -> str:
         text = new
 
 
-def parse_music_request(text: str | None) -> MusicAsk:
+def parse_music_request(text: str | None, wake_words=None) -> MusicAsk:
     """The music a request asks for, from the whole sentence or the words after the verb.
 
     "Play some worship music." is the genre "worship music" (then "worship"); "Playin' music."
     and "Play music." name nothing; "Play Example Band" and "Always Holding On by Example
     Band" stay as they were said.
     """
-    t = strip_request_filler(text or "")
+    t = strip_request_filler(text or "", wake_words=wake_words)
     t = _strip_repeat(_LEADING_VERB, t)
     t = _TRAILING_WORDS.sub("", t).strip(" ,.!?\"'")
     t = _strip_repeat(_LEADING_WORDS, t)
@@ -213,13 +260,13 @@ def _name(value: str) -> str:
     return " ".join(value.replace(".", " ").split()).strip(" ,'\"")
 
 
-def parse_audiobook_request(query: str, is_device=None) -> tuple[AudiobookAsk, str | None] | None:
+def parse_audiobook_request(query: str, is_device=None, wake_words=None) -> tuple[AudiobookAsk, str | None] | None:
     """(what is asked, named device) for an audiobook request, or None when it is not one.
 
     "... on <device>" names a device only when ``is_device`` (when given) knows it, so
     "Murder on the Orient Express audiobook" keeps its title.
     """
-    full = strip_request_filler(query)
+    full = strip_request_filler(query, wake_words=wake_words)
     head, device = _split_device(full)
     if device and is_here_device(device):
         ask = _parse_audiobook(head)
@@ -289,14 +336,14 @@ def _parse_chapter(text: str) -> AudiobookAsk | None:
     return None
 
 
-def is_audiobook_chapter_request(query: str | None) -> bool:
+def is_audiobook_chapter_request(query: str | None, wake_words=None) -> bool:
     """True for "Play chapter 5 of <book>": a chapter of a named book, never a music search.
 
     The gateway's fast path routes these to Audiobookshelf before the classifier has
     scored them: start/resume/replay/restart are not the clear play requests
     ``is_clear_play_request`` recognises, and a chapter phrase never names a song.
     """
-    parsed = parse_audiobook_request(query or "")
+    parsed = parse_audiobook_request(query or "", wake_words=wake_words)
     return parsed is not None and parsed[0].kind == "chapter"
 
 
@@ -363,14 +410,14 @@ _LIST_PATTERNS = (
 )
 
 
-def parse_audiobook_list_request(query: str, is_device=None) -> tuple[AudiobookAsk, str | None] | None:
+def parse_audiobook_list_request(query: str, is_device=None, wake_words=None) -> tuple[AudiobookAsk, str | None] | None:
     """(what to list, named device) for a "list all the <series> books" request, or None when it is not one.
 
     The same "... on <device>" rule as ``parse_audiobook_request``: a device is taken only
     when ``is_device`` (when given) knows it, so names with "on" in them keep it. "Play ..."
     and "read ..." never match: playing one book is not listing several.
     """
-    full = strip_request_filler(query)
+    full = strip_request_filler(query, wake_words=wake_words)
     head, device = _split_device(full)
     if device and is_here_device(device):
         ask = _parse_audiobook_list(head)
@@ -421,6 +468,117 @@ def audiobook_payload(ask: AudiobookAsk, base: dict) -> dict:
     if ask.kind == "chapter":
         return {**base, "action": "play", "query": ask.value, "chapter": ask.chapter}
     return {**base, "action": "play", "query": ask.value}
+
+
+@dataclass(frozen=True)
+class MediaSearchAsk:
+    """What a spoken search request asks for: where, what words, and a kind hint."""
+
+    source: str                 # "audiobookshelf" or "media" (Music Assistant + libraries)
+    query: str
+    media_type: str | None = None
+
+
+_ABS_SOURCE = r"(?:abs|audiobookshelf|audio\s*-?\s*bookshelf|my\s+audiobooks?|audiobooks?|books?|book\s+library|library)"
+_MEDIA_SOURCE = r"(?:music\s+assistant|my\s+music|music|songs?|tracks?|albums?|artists?|playlists?|podcasts?)"
+_SEARCH_VERB = r"(?:search|find|look\s+up|look\s+for)"
+_NO_MEDIA_SEARCH = re.compile(
+    r"\b(?:phone|keys?|wallet|remote|glasses|car|device|location|way|route|address|restaurant|store|shop|"
+    r"place|weather|time|date|recipe|number|closest|nearest)\b", re.IGNORECASE)
+_SEARCH_PATTERNS: tuple[tuple[re.Pattern[str], str, str | None], ...] = (
+    # search ABS for X / find book X / search books for X
+    (re.compile(rf"^{_SEARCH_VERB}\s+(?:for\s+|about\s+)?(?:the\s+)?{_ABS_SOURCE}\s+(?:for\s+|about\s+|by\s+|called\s+|named\s+|titled\s+)?(?P<q>.+)$", re.IGNORECASE), "audiobookshelf", None),
+    (re.compile(rf"^{_SEARCH_VERB}\s+(?:for\s+|about\s+)?(?:the\s+)?(?:book|audiobook|books|audiobooks)\s+(?:by\s+|from\s+|called\s+|named\s+|titled\s+|for\s+|about\s+)?(?P<q>.+)$", re.IGNORECASE), "audiobookshelf", None),
+    # search for X in ABS/books/audiobooks, look up X in audiobooks
+    (re.compile(rf"^{_SEARCH_VERB}\s+(?:for\s+|about\s+)?(?P<q>.+?)\s+(?:in|on|from|among)\s+(?:the\s+)?{_ABS_SOURCE}$", re.IGNORECASE), "audiobookshelf", None),
+    # search Music Assistant for X / search music for X / find song X
+    (re.compile(rf"^{_SEARCH_VERB}\s+(?:for\s+|about\s+)?(?:the\s+)?(?P<src>{_MEDIA_SOURCE})\s+(?:for\s+|about\s+|by\s+|called\s+|named\s+|titled\s+)?(?P<q>.+)$", re.IGNORECASE), "media", None),
+    (re.compile(rf"^{_SEARCH_VERB}\s+(?:for\s+|about\s+)?(?P<q>.+?)\s+(?:in|on|from)\s+(?:the\s+)?{_MEDIA_SOURCE}$", re.IGNORECASE), "media", None),
+    (re.compile(rf"^{_SEARCH_VERB}\s+(?:for\s+)?(?:the\s+)?(?P<src>songs?|tracks?|albums?|artists?|playlists?|podcasts?|music)\s+(?:by\s+|from\s+|called\s+|named\s+|titled\s+)?(?P<q>.+)$", re.IGNORECASE), "media", None),
+)
+
+
+def _media_search_kind(src: str | None, query: str, source: str) -> str | None:
+    text = f"{src or ''} {query}".lower()
+    if "podcast" in text:
+        return "podcast"
+    if source == "audiobookshelf" or re.search(r"\b(?:book|audiobook|audiobooks|books)\b", text):
+        return None
+    # "Music Assistant" names the source, not the kind: a search there may find a song or a book.
+    src_text = re.sub(r"\bmusic\s+assistant\b", "", (src or "").lower())
+    if re.search(r"\b(?:song|songs|track|tracks|album|albums|artist|artists|playlist|playlists|tune|tunes)\b",
+                 f"{src_text} {query.lower()}") or src_text.strip() in ("music", "my music"):
+        return "music"
+    return None
+
+
+def _parse_media_search(text: str) -> MediaSearchAsk | None:
+    t = text.strip(" ,.!?\"'")
+    if not t:
+        return None
+    for pattern, source, hint in _SEARCH_PATTERNS:
+        m = pattern.match(t)
+        if not m:
+            continue
+        q = (m.groupdict().get("q") or "").strip(" ,.!?\"'")
+        src = m.groupdict().get("src") or ""
+        if not q or q.lower() in _LIST_NO_NAME:
+            continue
+        # "search music" alone names no query: that is a play/library request, not a search.
+        return MediaSearchAsk(source, q, hint or _media_search_kind(src, q, source))
+    # "find <title>": searches every media library, never a home device ("find my phone").
+    m = re.match(r"^find\s+(?:me\s+)?(?P<q>.+)$", t, re.IGNORECASE)
+    if m:
+        q = m.group("q").strip(" ,.!?\"'")
+        if q and not _NO_MEDIA_SEARCH.search(q) and q.lower() not in _LIST_NO_NAME:
+            return MediaSearchAsk("media", q, None)
+    return None
+
+
+def parse_media_search_request(query: str, is_device=None, wake_words=None) -> tuple[MediaSearchAsk, str | None] | None:
+    """(what to search, named device) for a spoken media/book search, or None when it is not one."""
+    full = strip_request_filler(query, wake_words=wake_words)
+    if not full:
+        return None
+    head, device = _split_device(full)
+    if device and is_here_device(device):
+        ask = _parse_media_search(head)
+        if ask is not None:
+            return ask, None
+    elif device and is_device is not None and is_device(device):
+        ask = _parse_media_search(head)
+        if ask is not None:
+            return ask, device
+    ask = _parse_media_search(full)
+    return (ask, None) if ask is not None else None
+
+
+def search_answer(detail: dict | None) -> str | None:
+    """A short spoken answer listing the choices a search returned, or None."""
+    if not isinstance(detail, dict):
+        return None
+    choice = detail.get("choice") if isinstance(detail.get("choice"), dict) else None
+    options = choice.get("options") if choice else None
+    if not options:
+        if detail.get("route") == "none":
+            return "I couldn't find that."
+        if isinstance(detail.get("books"), list) and not detail["books"] and not detail.get("podcasts"):
+            return "I couldn't find that."
+        return None
+    titles = []
+    for opt in options[:5]:
+        if not isinstance(opt, dict):
+            continue
+        pick = opt.get("pick") if isinstance(opt.get("pick"), dict) else {}
+        title = str(pick.get("title") or opt.get("label") or "").strip()
+        if title:
+            titles.append(title)
+    if not titles:
+        return None
+    if len(titles) == 1:
+        return f"I found {titles[0]}. Do you want me to play it?"
+    numbered = "; ".join(f"{i}. {title}" for i, title in enumerate(titles, 1))
+    return f"I found {len(titles)} matches: {numbered}. Which one would you like?"
 
 
 #: voice_satellite_playback values: media asked for at a satellite with no device named plays on the
@@ -625,7 +783,7 @@ _CANCEL = re.compile(r"^(?:no|nope|neither|none|nothing|cancel|never\s*mind|forg
 #: A sentence that starts like a new request, not an answer ("turn off the lights", "what time is it").
 _NEW_REQUEST = re.compile(
     r"^(?:play|read|turn|switch|set|stop|pause|skip|resume|start|put|open|close|lock|unlock|call|text|tell|"
-    r"show|add|remind|what|who|when|where|why|how|is|are|can|could|will|would|do|does|did|please|hey|jarvis|"
+    r"show|add|remind|what|who|when|where|why|how|is|are|can|could|will|would|do|does|did|please|hey|"
     r"volume|louder|quieter|next|previous|good|thanks|thank|cancel)\b")
 
 
@@ -732,7 +890,7 @@ def read_choice_answer(answer: str, choice: dict) -> ChoiceAnswer:
 
 
 _FILLER = frozenset({"the", "a", "an", "one", "please", "that", "this", "it", "me", "us", "play", "read", "put", "on",
-                     "start", "of", "by", "as", "version", "kind", "jarvis"})
+                     "start", "of", "by", "as", "version", "kind"})
 
 
 def _unexplained(text: str, choice: dict) -> list[str]:

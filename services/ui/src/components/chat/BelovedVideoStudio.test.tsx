@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BelovedVideoStudio, type BelovedVideoDestination, type BelovedVideoPhoto, type BelovedVideoResult } from './BelovedVideoStudio';
+import { clearAllVideoSessions, openVideoSession } from '../../lib/belovedVideoSession';
 
 const createVideoJob = vi.hoisted(() => vi.fn());
+const suggestVideoPrompt = vi.hoisted(() => vi.fn());
 const readClip = vi.hoisted(() => vi.fn());
 
 vi.mock('../../services/api', async (importOriginal) => {
@@ -12,6 +14,7 @@ vi.mock('../../services/api', async (importOriginal) => {
     api: {
       ...(actual.api as Record<string, unknown>),
       createVideoJob,
+      suggestVideoPrompt,
     },
   };
 });
@@ -50,11 +53,13 @@ const videoDone = {
 
 describe('BelovedVideoStudio', () => {
   beforeEach(() => {
+    clearAllVideoSessions();
     // The gateway answers with the mime of the format that was asked for.
     createVideoJob.mockReset().mockImplementation(async (payload: { output_format?: string }) => ({
       ...videoDone,
       mime: payload.output_format === 'gif' ? 'image/gif' : 'video/mp4',
     }));
+    suggestVideoPrompt.mockReset();
     readClip.mockReset().mockResolvedValue({ duration: 6, width: 64, height: 48, poster: new Uint8Array() });
     URL.createObjectURL = vi.fn(() => 'blob:clip');
     URL.revokeObjectURL = vi.fn();
@@ -71,9 +76,16 @@ describe('BelovedVideoStudio', () => {
       prompt: 'She waves and laughs',
       output_format: 'video',
       duration_seconds: 8,
+      ephemeral: true,
       ref_images: [LAKE, HILL],
     });
     expect(screen.getByTestId('beloved-video-preview').tagName).toBe('VIDEO');
+    // Video preview has required attributes for inline playback and poster frame.
+    expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('controls');
+    expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('playsInline');
+    expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('preload', 'metadata');
+    // Poster is available from the clip metadata and rendered on the video preview.
+    expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('poster');
     // Neither destination is selected automatically.
     expect(screen.getByTestId('beloved-video-dest-gallery')).not.toBeChecked();
     expect(screen.getByTestId('beloved-video-dest-chat')).not.toBeChecked();
@@ -233,5 +245,138 @@ describe('BelovedVideoStudio', () => {
     fireEvent.click(screen.getByTestId('beloved-video-close'));
     await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps photos, prompt, and an in-flight generation across lock/unlock unmount and remount', async () => {
+    let resolveJob!: (value: unknown) => void;
+    let seenSignal: AbortSignal | undefined;
+    createVideoJob.mockImplementation((_payload, { signal }: { signal: AbortSignal }) => {
+      seenSignal = signal;
+      return new Promise((resolve) => {
+        resolveJob = resolve;
+      });
+    });
+
+    const token = 'chat-keep-spot';
+    openVideoSession(token, [
+      { id: 0, blob: 'b0', mime: 'image/jpeg', name: 'At the lake' },
+      { id: 1, blob: 'b1', mime: 'image/jpeg', name: 'On the hill' },
+    ]);
+    const keyedPhotos: BelovedVideoPhoto[] = [
+      { id: 0, url: LAKE, name: 'At the lake' },
+      { id: 1, url: HILL, name: 'On the hill' },
+    ];
+    const onCancel = vi.fn();
+    const onMake = vi.fn();
+
+    const first = render(<BelovedVideoStudio token={token} photos={keyedPhotos} onCancel={onCancel} onMake={onMake} />);
+    fireEvent.click(screen.getByTestId('beloved-video-mode-keyframes'));
+    fireEvent.click(screen.getByRole('button', { name: 'Move picture 1 later' }));
+    fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Smooth dusk transition' } });
+    fireEvent.click(screen.getByTestId('beloved-video-make'));
+    await waitFor(() => expect(screen.getByTestId('beloved-video-stop')).toBeInTheDocument());
+
+    // Switching tabs locks the vault and unmounts the studio: generation must NOT be aborted.
+    first.unmount();
+    expect(seenSignal?.aborted).toBe(false);
+
+    // The server finishes rendering while the tab is hidden / locked.
+    resolveJob(videoDone);
+
+    // Coming back and unlocking remounts the studio with the exact same prompt, mode, order, and finished preview.
+    render(<BelovedVideoStudio token={token} photos={keyedPhotos} onCancel={onCancel} onMake={onMake} />);
+    await waitFor(() => expect(screen.getByTestId('beloved-video-preview')).toBeInTheDocument());
+    expect(screen.getByTestId('beloved-video-prompt')).toHaveValue('Smooth dusk transition');
+    expect(screen.getByTestId('beloved-video-mode-keyframes')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('generates an editable prompt, matches duration, and offers clickable direction chips', async () => {
+    suggestVideoPrompt.mockResolvedValueOnce({
+      status: 'SUCCESS',
+      prompt: 'Smooth golden-hour transition from the lake to the sunlit hill.',
+      suggested_duration: 3,
+      duration_reason: 'Matched 3s across 1 transition (~3.0s each)',
+      directions: [
+        { label: 'Natural & subtle', prompt: 'Smooth golden-hour transition from the lake to the sunlit hill.' },
+        { label: 'Cinematic drift', prompt: 'Slow cinematic camera glide from the lake shore up to the hill.' },
+      ],
+      audio_prompt: '',
+    });
+
+    render(<BelovedVideoStudio photos={photos} onCancel={vi.fn()} onMake={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('beloved-video-mode-keyframes'));
+    fireEvent.click(screen.getByTestId('beloved-video-suggest'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('beloved-video-prompt')).toHaveValue(
+        'Smooth golden-hour transition from the lake to the sunlit hill.',
+      ),
+    );
+    expect(suggestVideoPrompt.mock.calls[0][0]).toMatchObject({
+      mode: 'keyframes',
+      images: [LAKE, HILL],
+      output_format: 'video',
+      with_audio: false,
+    });
+    expect(screen.getByTestId('beloved-video-length')).toHaveValue('3');
+    expect(screen.getByTestId('beloved-video-duration-reason')).toHaveTextContent('Matched 3s');
+
+    // Clicking a direction chip swaps the prompt and remains fully editable.
+    fireEvent.click(screen.getByTestId('beloved-video-direction-1'));
+    expect(screen.getByTestId('beloved-video-prompt')).toHaveValue(
+      'Slow cinematic camera glide from the lake shore up to the hill.',
+    );
+    fireEvent.change(screen.getByTestId('beloved-video-prompt'), {
+      target: { value: 'Slow cinematic camera glide with a warm smile.' },
+    });
+    expect(screen.getByTestId('beloved-video-prompt')).toHaveValue(
+      'Slow cinematic camera glide with a warm smile.',
+    );
+  });
+
+  describe('face profiles', () => {
+    // One group per spouse: each a data URL the gateway forwards as base64.
+    const faces = [[LAKE], [HILL]];
+
+    async function openWithFaces() {
+      const onCancel = vi.fn();
+      const onMake = vi.fn();
+      render(<BelovedVideoStudio photos={photos} faceProfiles={faces} onCancel={onCancel} onMake={onMake} />);
+      fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Move naturally' } });
+      await waitFor(() => expect(screen.getByTestId('beloved-video-make')).toBeEnabled());
+      return { onCancel, onMake };
+    }
+
+    it('shows no face toggle when the couple has not saved profiles', async () => {
+      await open();
+      expect(screen.queryByTestId('beloved-video-faces')).not.toBeInTheDocument();
+    });
+
+    it('uses saved face profiles by default and sends them with the job', async () => {
+      await openWithFaces();
+      const toggle = screen.getByTestId('beloved-video-faces');
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByTestId('beloved-video-make'));
+      await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+      expect(createVideoJob.mock.calls[0][0]).toMatchObject({ face_profiles: faces });
+    });
+
+    it('leaves the face profiles out when they are turned off', async () => {
+      await openWithFaces();
+      const toggle = screen.getByTestId('beloved-video-faces');
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(screen.getByTestId('beloved-video-make'));
+      await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+      expect(createVideoJob.mock.calls[0][0].face_profiles).toBeUndefined();
+    });
+
+    it('offers the saved face profiles to the prompt suggestions too', async () => {
+      suggestVideoPrompt.mockResolvedValue({ status: 'SUCCESS', prompt: 'A warm wave on the porch.' });
+      await openWithFaces();
+      fireEvent.click(screen.getByTestId('beloved-video-suggest'));
+      await waitFor(() => expect(suggestVideoPrompt).toHaveBeenCalled());
+      expect(suggestVideoPrompt.mock.calls[0][0]).toMatchObject({ face_profiles: faces });
+    });
   });
 });

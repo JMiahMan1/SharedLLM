@@ -394,18 +394,28 @@ Two shipped features the table above only summarises:
 - **Albums**: make one from selected pictures, rename it, put the pictures in
   order, choose the cover. Names and contents are sealed records of the private
   chat, so the server cannot read them. Removing an album keeps its pictures.
+- **Collage**: select 2 to 9 pictures and make one finished picture from them:
+  layouts, drag to swap pictures, pan/zoom inside each frame, border,
+  corners and colour, plus text and sticker overlays. Text is editable and
+  picks a colour; stickers come from a small built-in set drawn with the
+  device's own emoji font (nothing is fetched). Overlays can be dragged on the
+  picture, resized, turned and restacked. Everything, including the overlays,
+  is drawn on the device and saved to the gallery as an encrypted picture like
+  any other; the server never sees the collage code. Code:
+  `src/lib/collage/`, `src/components/gallery/collage/CollageEditor.tsx`.
 - **Slideshow**: before it starts the couple chooses which pictures (everything,
   the current filter, an album, the selected ones, a range of dates), the order,
   the seconds for each, the transition, repeat and a sleep timer. The choices
   are remembered on the device. The back button closes the show, not the gallery.
-- **AI video and GIF studio**: select 1 to 10 photos (or tap Animate with AI in
-  the viewer) to generate a photorealistic short video or animated GIF via the
-  local Alpaca video model. Choose reference-photo animation or multi-photo
-  keyframe motion stitching, prompt the motion (and optional audio for video),
-  preview the finished clip, and explicitly choose whether to add it to the
-  gallery, send it to the private chat, both, download it locally, or discard
-  it. Nothing is saved or sent automatically. Code:
+- **AI video and GIF studio**: choose 1 to 10 photos (of each other or places) to create a short video or animated GIF. Describe the scene or moment you want to recreate, optionally generate prompt ideas, preview the clip, and explicitly opt in to save to the gallery, send to chat, both, download, or discard. Nothing is saved or sent automatically. Code:
   `src/components/chat/BelovedVideoStudio.tsx`, `src/components/chat/PrivateGallery.tsx`.
+
+## Face profiles
+Each spouse can save up to 4 photos as a sealed face profile record. The face photo picker defaults to the private gallery and also offers an option to choose photos from the phone; phone photos are encrypted on the device and stored as private blobs referenced by the sealed record. These profiles are client-side only: the server never receives plaintext photos, embeddings, or labels. A face profile lets AI generations keep the couple looking like themselves. Either spouse can add, update, or remove either face profile; server authorization requires the couple's `is_couple` gate. Face profiles appear as a discreet toggle/indicator in the Beloved video studio when both profiles are saved. When enabled, up to 2 groups of face reference photos (one group per spouse, max 4 images per group, 8 total) are forwarded to the video generation pipeline as `face_profiles` in the job payload. Generated AI media (clips/GIFs) stored in the private chat/gallery are marked with a `generated` flag, and either spouse can delete such media regardless of who saved it. The old author-only deletion rules remain for non-generated messages.
+
+See the "Either spouse can delete anything generated" section for full details on deletion permissions.
+
+
 
 ## Files
 

@@ -172,6 +172,7 @@ def test_a_video_job_answers_at_once_and_finishes(client, monkeypatch):
     wire = seen["json"]
     assert wire["mode"] == "reference"
     assert wire["prompt"] == "make them dance"
+    assert wire["ephemeral"] is True
     assert wire["ref_images"][0] == _TINY_PNG
 
 
@@ -520,3 +521,134 @@ def test_no_plaintext_clip_is_ever_written_to_disk(client, monkeypatch, tmp_path
 
     after = set(os.listdir(os.getcwd()))
     assert after == before, f"the video flow wrote files to disk: {sorted(after - before)}"
+
+
+# --- couple face profiles -------------------------------------------------------
+
+
+def test_face_profiles_are_forwarded_to_the_proxy(client, monkeypatch):
+    """Up to two groups (one per spouse) ride the wire as bare base64 groups."""
+    seen = _patch_video_backend(
+        monkeypatch,
+        200,
+        {"status": "SUCCESS", "data": [{"b64_json": "RkFDRQ=="}]},
+    )
+    _do_not_schedule(monkeypatch)
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "us dancing",
+            "ref_images": [_png_url()],
+            "face_profiles": [[_png_url()], [_png_url(), _png_url()]],
+        },
+    )
+    assert started.status_code == 202
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+    view = client.get(f"/api/videos/jobs/{job_id}").json()
+    assert view["status"] == "SUCCESS"
+    wire = seen["json"]
+    assert wire["face_profiles"] == [[_TINY_PNG], [_TINY_PNG, _TINY_PNG]]
+
+
+def test_face_profiles_are_absent_from_the_wire_when_unused(client, monkeypatch):
+    """A job without face profiles must not carry the key at all."""
+    seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "RkFDRQ=="}]})
+    _do_not_schedule(monkeypatch)
+    started = client.post("/api/videos/jobs", json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()]})
+    assert started.status_code == 202
+    _run_job(started.json()["job_id"])
+    assert "face_profiles" not in seen["json"]
+
+
+def test_more_than_two_face_groups_is_rejected(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()], "face_profiles": [[_png_url()]] * 3},
+    )
+    assert resp.status_code == 400
+    assert "groups" in resp.json()["message"]
+
+
+def test_a_face_group_with_five_photos_is_rejected(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "move",
+            "ref_images": [_png_url()],
+            "face_profiles": [[_png_url()] * 5],
+        },
+    )
+    assert resp.status_code == 400
+    assert "photos" in resp.json()["message"]
+
+
+def test_nine_face_photos_in_total_are_rejected(client, monkeypatch):
+    """Nine photos cannot fit the shape: two groups of four is the ceiling (8)."""
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "move",
+            "ref_images": [_png_url()],
+            "face_profiles": [[_png_url()] * 4, [_png_url()] * 5],
+        },
+    )
+    assert resp.status_code == 400
+    assert "photos" in resp.json()["message"]
+
+
+def test_two_full_face_groups_are_accepted(client, monkeypatch):
+    """The ceiling itself (two groups of four, 8 photos) is a valid request."""
+    seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "RkFDRQ=="}]})
+    _do_not_schedule(monkeypatch)
+    resp = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "move",
+            "ref_images": [_png_url()],
+            "face_profiles": [[_png_url()] * 4, [_png_url()] * 4],
+        },
+    )
+    assert resp.status_code == 202
+    _run_job(resp.json()["job_id"])
+    assert len(seen["json"]["face_profiles"]) == 2
+    assert len(seen["json"]["face_profiles"][0]) == 4
+
+
+def test_an_empty_face_group_is_rejected(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()], "face_profiles": [[]]},
+    )
+    assert resp.status_code == 400
+
+
+def test_a_broken_face_photo_is_rejected_with_a_clear_message(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()], "face_profiles": [["not-base64-at-all!"]]},
+    )
+    assert resp.status_code == 400
+    assert "face profile photo" in resp.json()["message"]
+
+
+def test_face_profiles_survive_the_round_trip_intact(client, monkeypatch):
+    """The bytes the gateway decodes are the bytes it re-encodes onto the wire."""
+    seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "RkFDRQ=="}]})
+    _do_not_schedule(monkeypatch)
+    started = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "kiss", "ref_images": [_png_url()], "face_profiles": [[_png_url()]]},
+    )
+    _run_job(started.json()["job_id"])
+    group = seen["json"]["face_profiles"][0]
+    assert base64.b64decode(group[0])

@@ -190,7 +190,7 @@ export default function PrivateGalleryViewer({
   /** Take a picture sent in the chat out of the gallery (it stays in the chat). */
   onRemoveFromGallery?: (item: GalleryItem) => void;
   onSlideshow: (item: GalleryItem) => void;
-  /** Make an AI video or GIF from this photo. */
+  /** Create a scene or memory from this photo. */
   onAnimate?: (item: GalleryItem) => void;
   /** Edit a photo (always from its original): the edit is saved beside it, the original kept. */
   onEdit?: (item: GalleryItem) => void;
@@ -381,8 +381,8 @@ export default function PrivateGalleryViewer({
             <button
               type="button"
               onClick={() => onAnimate(item)}
-              aria-label="Animate with AI"
-              title="Animate with AI"
+              aria-label="Create a scene from this photo"
+              title="Create a scene from this photo"
               data-testid="private-gallery-viewer-animate"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
             >
@@ -414,7 +414,7 @@ export default function PrivateGalleryViewer({
               <ImageMinus size={17} />
             </button>
           )}
-          {item.own && (
+          {(item.own || item.generated) && (
             <button
               type="button"
               onClick={() => (item.entryId ? onRemoveEntry(item) : void onDelete(item.messageId, itemBlobs(item)))}

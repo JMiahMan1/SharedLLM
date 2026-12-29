@@ -143,6 +143,11 @@ events"), and the tab no longer links out to `/calendar` or `/notes` either.
   for every Talk room they are in over BLE in sealed AES-256-GCM envelopes
   (the same scheme as the private chat) and hand them to the server later.
   The parents' end-to-end private chats deliberately stay online-only.
+- **House BLE relays on the same mesh** (`services/homehub/ble_family_relay.py`):
+  stationary relays (Linux/Pi nodes, kiosks, the HomeHub) join that mesh as
+  blind store-and-forward nodes over `/api/family-mesh/relay/*` and
+  `/hub/bluetooth/family-relay/*` (see "House BLE relays on the family mesh"
+  below).
 - **Send to chat** (`components/chat/SendToChat.tsx`): a drawing, Jarvis's
   improved picture or a finished song goes into a conversation the person
   picks, as a Talk attachment (25 MB cap, like the composer).
@@ -208,6 +213,10 @@ earned, only when `FAMILY_CHAT_TOKEN` names a room.
 - `services/execution/tests/test_family_games.py` and `test_talk_games.py` for games;
   `src/components/family/*.test.*` for drawing and music;
   `services/gateway/tests/test_chat_notify.py` for notifications.
+- `services/gateway/tests/test_family_ble_encrypted_relay.py`,
+  `services/homehub/tests/test_ble_family_relay.py` and the new tests in
+  `services/ui/android/app/src/test/java/com/jarvisos/app/MeshRulesTest.java`
+  for the house BLE relays (below).
 
 ## Family games (shipped)
 
@@ -701,3 +710,57 @@ Limits, stated plainly:
   verification on the child is dropped, not stored.
 - Guardian schedules are delivered to the Android app; ESPHome voice
   satellites and other BLE-only peripherals do not consume them.
+
+## House BLE relays on the family mesh (shipped)
+
+A stationary relay (a Linux/Pi node with a BLE adapter, a Jarvis kiosk, the
+HomeHub) hears the same `MeshRules` sealed items the phones exchange over the
+air and hands them to the family mesh, so a message written on one floor
+reaches a phone on another and a sensor read in the porch reaches an offline
+phone - without either ever seeing plaintext (`services/homehub/ble_family_relay.py`,
+`services/gateway/family_mesh.py`).
+
+- **The item is exactly the phone's** (`MeshRules.java`): a 32-hex `id`, one
+  of the `T_*` types (`chat`, `rq`, `rs`, `cache`, `gc`, `ga`, `own`, `gs`),
+  `exp` (unix seconds), `hops` (at most `HOP_LIMIT` 4 for the hop-limited
+  types), the routing tag inside `meta.rt` (the same HMAC of the room key,
+  the period and the id as `route_tag`), and `env`: the private chat's
+  `sealed` envelope, AES-256-GCM
+  with a fresh 12-byte IV and the 16-byte tag after the ciphertext. The Python
+  helpers `seal_mesh_item` / `open_mesh_item` / `validate_sealed_item` /
+  `route_tag` are byte-compatible with the phones and with
+  `family_mesh.open_sealed`.
+- **Push** - `POST /api/family-mesh/relay/push` (gateway, authenticated) and
+  `POST /hub/bluetooth/family-relay/push` (HomeHub, admins): a batch of sealed
+  items heard by any relay. Each is validated fail-closed - plaintext, a
+  missing or tampered envelope, an expired item or too many hops gets a
+  reason, never a place in the store - and kept once by `id`, so two relays
+  that heard the same item store one copy. `chat` stays room-keyed and `own`
+  user-keyed: a relay forwards them on `{id, type, exp, hops,
+  meta.rt, env}` alone and cannot open them.
+- **Jarvis data only is opened.** When a `cache` / `rq` / `rs` item opens with
+  the household chat key, its sensor snapshot (relayed Govee H5075 / ThermoPro
+  TP359 / open-air temperature readings) or offline request kind updates the
+  live Jarvis data; a wrong key or a tampered envelope opens nothing. No
+  communication content is ever logged.
+- **Pending** - `GET /api/family-mesh/relay/pending` and
+  `GET /hub/bluetooth/family-relay/pending`: the unexpired sealed items queued
+  for the house relays to rebroadcast to nearby family devices - ciphertext and
+  blind headers only, never plaintext. With `include_snapshot=1` (and a key on
+  the hub) a fresh `T_CACHE` Jarvis sensor snapshot is sealed in and handed out.
+- **Snapshot sealing** - `POST /api/family-mesh/relay/jarvis-snapshot` seals
+  the household's latest sensor summary (or the one posted in the body, which
+  wins) as a fresh `T_CACHE` item for the relays to serve to offline phones;
+  the phone reads it with `MeshRules.sensorSnapshot`.
+
+Limits, stated plainly:
+
+- A relay is another hop, not a member: it stores and forwards sealed items
+  and can read nothing of `chat` / `own`. Only the gateway, which issues the
+  keys, opens Jarvis-data items, and only for the sensor snapshot and request
+  kinds.
+- The hub's store is in memory (bounded, pruned by expiry); the gateway keeps
+  relayed items in Redis until they expire. Neither outlives the mesh's TTLs
+  (72 h for messages, 7 d for cached household information).
+- A phone still needs a family device or relay in BLE range; a relay extends
+  the mesh's reach around the house, it does not make it global.

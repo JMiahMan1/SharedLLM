@@ -228,12 +228,16 @@ class Store:
         self._chat_path(token)  # validates the token
         return self.root / "gallery" / token
 
-    def add_entry(self, token: str, by: str, sealed: str) -> dict[str, Any]:
+    def add_entry(self, token: str, by: str, sealed: str, generated: bool = False) -> dict[str, Any]:
         folder = self._gallery_dir(token)
         folder.mkdir(parents=True, exist_ok=True)
         if sum(1 for _ in folder.glob("*.json")) >= MAX_GALLERY_ENTRIES:
             raise HTTPException(status_code=413, detail="The gallery is full.")
         entry = {"id": secrets.token_hex(16), "by": by, "at": int(time.time()), "sealed": sealed}
+        if generated:
+            # Server-visible marker (never reads the sealed payload): an AI
+            # generation either spouse may remove, unlike an ordinary entry.
+            entry["generated"] = True
         tmp = folder / f"{entry['id']}.tmp"
         tmp.write_text(json.dumps(entry))
         os.replace(tmp, folder / f"{entry['id']}.json")
@@ -821,16 +825,25 @@ async def list_gallery(token: str, request: Request):
     """Pictures added to the gallery without a chat message: sealed entries, oldest first."""
     user, _chat, people = await _member_chat(request, token)
     entries = await asyncio.to_thread(get_store().entries, token)
-    return {"entries": [
-        {"id": e["id"], "at": e.get("at", 0), "own": e.get("by") == user,
-         "by_name": _display(people.get(str(e.get("by")), {"username": e.get("by")})), "sealed": e["sealed"]}
-        for e in entries if isinstance(e.get("id"), str) and isinstance(e.get("sealed"), str)
-    ]}
+    out = []
+    for e in entries:
+        if not (isinstance(e.get("id"), str) and isinstance(e.get("sealed"), str)):
+            continue
+        item = {"id": e["id"], "at": e.get("at", 0), "own": e.get("by") == user,
+                "by_name": _display(people.get(str(e.get("by")), {"username": e.get("by")})), "sealed": e["sealed"]}
+        if e.get("generated") is True:
+            item["generated"] = True
+        out.append(item)
+    return {"entries": out}
 
 
 @router.post("/chats/{token}/gallery")
 async def add_gallery(token: str, request: Request):
-    """Add one sealed gallery entry. Not a Talk message: no unread count, no notice."""
+    """Add one sealed gallery entry. Not a Talk message: no unread count, no notice.
+
+    ``generated: true`` in the body marks an AI generation, which either spouse
+    may remove later; an ordinary entry stays its author's alone to remove.
+    """
     user, _chat, _ = await _member_chat(request, token)
     try:
         body = await request.json()
@@ -841,19 +854,20 @@ async def add_gallery(token: str, request: Request):
         raise HTTPException(status_code=422, detail="Only an encrypted entry can be added.")
     if len(sealed.encode()) > MAX_GALLERY_ENTRY_BYTES:
         raise HTTPException(status_code=413, detail="That entry is too large.")
-    entry = await asyncio.to_thread(get_store().add_entry, token, user, sealed)
+    generated = isinstance(body, dict) and body.get("generated") is True
+    entry = await asyncio.to_thread(get_store().add_entry, token, user, sealed, generated)
     return {"id": entry["id"], "at": entry["at"]}
 
 
 @router.delete("/chats/{token}/gallery/{entry_id}")
 async def delete_gallery(token: str, entry_id: str, request: Request):
-    """Remove a gallery entry; only the parent who added it may (like deleting a message)."""
+    """Remove a gallery entry: its author, or either spouse for an AI generation."""
     user, _chat, _ = await _member_chat(request, token)
     path = get_store().entry_path(token, entry_id)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="No such picture.")
     entry = json.loads(path.read_text())
-    if entry.get("by") != user:
+    if entry.get("by") != user and entry.get("generated") is not True:
         raise HTTPException(status_code=403, detail="Only the parent who added it can remove it.")
     path.unlink(missing_ok=True)
     return {"deleted": entry_id}

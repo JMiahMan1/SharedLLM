@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import { IMAGE_TYPES, type PrivateVault } from '../../../lib/privateChatCrypto';
 import { pickerDone, pickerOpening } from '../../../lib/privateChatSession';
+import { getBelovedTabSpot, hasOpenVideoSession, setBelovedTabSpot } from '../../../lib/belovedVideoSession';
 import { countdownLabel, dayLabel, dayNumber, durationLabel, elapsed, grouped, localToday, parseDay, upcomingMilestones } from '../../../lib/beloved/dates';
 import { dailyContent } from '../../../lib/beloved/content';
 import { specialDays } from '../../../lib/beloved/days';
@@ -23,6 +24,7 @@ import { BelovedStudyBooks } from './BelovedStudyBooks';
 import { DatesSection, DaysSection, NotesSection, SupportSection, TodaySection } from './BelovedSections';
 import { JustUsSection } from './JustUsSection';
 import { Card, Field } from './BelovedUi';
+import { FaceProfiles } from './FaceProfiles';
 import { useBeloved, useVerse, type BelovedData } from './useBeloved';
 import './beloved.css';
 import { dailyTip, type BelovedTipTarget } from '../../../lib/beloved/tips';
@@ -81,7 +83,14 @@ export default function BelovedPage({
 }) {
   const data = useBeloved(token, vault);
   const { confirm, show: showConfirm } = useBelovedConfirm();
-  const [tab, setTab] = useState<Tab>(initialTab ?? 'home');
+  const [tab, setTab] = useState<Tab>(() => {
+    if (initialTab) return initialTab;
+    if (hasOpenVideoSession(token)) return 'chat';
+    return (getBelovedTabSpot(token) as Tab | null) ?? 'home';
+  });
+  useEffect(() => {
+    setBelovedTabSpot(token, tab);
+  }, [token, tab]);
   const [daysSubView, setDaysSubView] = useState<'days' | 'milestones'>('days');
   const supportQuery = useQuery({
     queryKey: ['beloved-cycle-support', token],
@@ -697,6 +706,7 @@ function HomeSection({
           </button>
         ))}
       </div>
+      <FaceProfiles data={data} token={token} vault={vault} />
       <TodayStrip activity={data.activity} me={data.me} spouse={spouse?.username ?? ''} spouseName={spouseName} />
     </div>
   );

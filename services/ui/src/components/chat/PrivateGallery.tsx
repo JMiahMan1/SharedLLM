@@ -5,6 +5,13 @@ import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { GalleryItemStats } from '../../lib/beloved/activity';
 import { isSealedMessage, type PrivateVault } from '../../lib/privateChatCrypto';
+import {
+  clearVideoSession,
+  getVideoSession,
+  hasOpenVideoSession,
+  openVideoSession,
+  type BelovedVideoPhotoRef,
+} from '../../lib/belovedVideoSession';
 import { MAX_ATTACHMENT_BYTES, timeLabel, type TalkMessage } from './chatModel';
 import {
   buildAlbums,
@@ -50,6 +57,7 @@ import { CollageEditor } from '../gallery/collage/CollageEditor';
 import type { CollageSaveResult } from '../gallery/collage/CollageEditor';
 import { BelovedVideoStudio } from './BelovedVideoStudio';
 import type { BelovedVideoDestination, BelovedVideoResult } from './BelovedVideoStudio';
+import { readRecord } from '../../lib/beloved/records';
 import { errorText } from './privateChatModel';
 import { noSave, useNearScreen, usePrivatePicture } from './usePrivatePicture';
 
@@ -361,10 +369,83 @@ export default function PrivateGallery({
   const [collageLoading, setCollageLoading] = useState(false);
   const [collageSaving, setCollageSaving] = useState(false);
 
-  const [showVideoStudio, setShowVideoStudio] = useState(false);
-  const [videoPictures, setVideoPictures] = useState<Array<{ url: string; name: string }>>([]);
+  const [showVideoStudio, setShowVideoStudio] = useState(() => hasOpenVideoSession(token));
+  const [videoPictures, setVideoPictures] = useState<Array<{ id: number; url: string; name: string }>>([]);
   const [videoLoading, setVideoLoading] = useState(false);
   const [videoSaving, setVideoSaving] = useState(false);
+
+  // Restore decrypted thumbnails when remounting after a vault lock/unlock while a video session is open.
+  useEffect(() => {
+    if (!showVideoStudio || videoPictures.length > 0) return;
+    const session = getVideoSession(token);
+    if (!session?.open || !session.photoRefs.length) return;
+    let live = true;
+    void (async () => {
+      try {
+        const loaded: Array<{ id: number; url: string; name: string }> = [];
+        for (const ref of session.photoRefs) {
+          if (!live) return;
+          const objectUrl = await vault.pictureUrl(await api.getPrivateBlob(token, ref.blob), ref.mime);
+          try {
+            loaded.push({ id: ref.id, url: await thumbnailDataUrl(objectUrl), name: ref.name });
+          } finally {
+            vault.revoke(objectUrl);
+          }
+        }
+        if (live) setVideoPictures(loaded);
+      } catch {
+        // Keep the session open (in-flight generation or finished preview still works).
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [showVideoStudio, videoPictures.length, token, vault]);
+
+  // The couple's saved face profiles, opened and shrunk to data URLs only
+  // while the studio is open, so their clips can keep faces consistent. The
+  // sealed records live in Beloved; the gateway sees the photos only as
+  // base64 inside a job payload, never stored.
+  const [faceProfiles, setFaceProfiles] = useState<string[][]>([]);
+  useEffect(() => {
+    if (!showVideoStudio) return;
+    let live = true;
+    void (async () => {
+      try {
+        const res = await api.getBeloved(token);
+        const newestByWho = new Map<string, { blob: string; mime: string }[]>();
+        const faces = (res.records ?? []).filter((r) => r.kind === 'face').sort((a, b) => b.updated_at - a.updated_at);
+        for (const r of faces) {
+          if (newestByWho.size >= 2) break;
+          const raw = await vault.openRecord(r.sealed).catch(() => null);
+          const record = raw ? readRecord('face', raw) : null;
+          if (record?.b === 'face' && !newestByWho.has(record.who)) {
+            newestByWho.set(record.who, record.photos.map((p) => ({ blob: p.blob, mime: p.mime })));
+          }
+        }
+        const groups: string[][] = [];
+        for (const photos of newestByWho.values()) {
+          const urls: string[] = [];
+          for (const photo of photos.slice(0, 4)) {
+            if (!live) return;
+            const objectUrl = await vault.pictureUrl(await api.getPrivateBlob(token, photo.blob), photo.mime);
+            try {
+              urls.push(await thumbnailDataUrl(objectUrl, 768));
+            } finally {
+              vault.revoke(objectUrl);
+            }
+          }
+          if (urls.length) groups.push(urls);
+        }
+        if (live) setFaceProfiles(groups);
+      } catch {
+        if (live) setFaceProfiles([]);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [showVideoStudio, token, vault]);
 
   const openCollage = async () => {
     const photos = [...selectedPhotos].sort((a, b) => (a.takenAt ?? a.when) - (b.takenAt ?? b.when)).slice(0, 9);
@@ -431,17 +512,22 @@ export default function PrivateGallery({
     if (photos.length === 0) return;
     setVideoLoading(true);
     try {
-      const loaded: Array<{ url: string; name: string }> = [];
-      for (const item of photos) {
+      const loaded: Array<{ id: number; url: string; name: string }> = [];
+      const refs: BelovedVideoPhotoRef[] = [];
+      for (const [id, item] of photos.entries()) {
         // A thumbnail as a data URL: the clip request carries it in the body,
         // and it never touches the disk or the server's storage.
-        const objectUrl = await vault.pictureUrl(await api.getPrivateBlob(token, shownPicture(item).blob), shownPicture(item).mime);
+        const shownPic = shownPicture(item);
+        const name = item.name || 'Picture';
+        const objectUrl = await vault.pictureUrl(await api.getPrivateBlob(token, shownPic.blob), shownPic.mime);
         try {
-          loaded.push({ url: await thumbnailDataUrl(objectUrl), name: item.name || 'Picture' });
+          loaded.push({ id, url: await thumbnailDataUrl(objectUrl), name });
+          refs.push({ id, blob: shownPic.blob, mime: shownPic.mime, name });
         } finally {
           vault.revoke(objectUrl);
         }
       }
+      openVideoSession(token, refs);
       setVideoPictures(loaded);
       setShowVideoStudio(true);
     } catch (error) {
@@ -453,6 +539,7 @@ export default function PrivateGallery({
 
   const closeVideoStudio = () => {
     if (videoSaving) return;
+    clearVideoSession(token);
     setVideoPictures([]);
     setShowVideoStudio(false);
   };
@@ -473,7 +560,7 @@ export default function PrivateGallery({
             mime: 'image/gif',
             name: 'AI clip.gif',
             sent_at: now,
-          }), undefined, [gifId]);
+          }), undefined, [gifId], true);
           await recordMembership(token, vault, destination.gallery ? 'add' : 'remove', [gifId]);
         } else {
           await api.addPrivateGalleryEntry(token, await vault.seal({
@@ -483,7 +570,7 @@ export default function PrivateGallery({
             name: 'AI clip.gif',
             added_at: now,
             taken_at: now,
-          }));
+          }), true);
         }
       } else {
         const posterBytes = result.poster ?? new Uint8Array();
@@ -508,14 +595,15 @@ export default function PrivateGallery({
           hasAudio: Boolean(result.hasAudio),
         };
         if (destination.chat) {
-          await api.sendPrivateMessage(token, await vault.seal(videoPayload), undefined, [...sealed.chunks, posterId]);
+          await api.sendPrivateMessage(token, await vault.seal(videoPayload), undefined, [...sealed.chunks, posterId], true);
           await recordMembership(token, vault, destination.gallery ? 'add' : 'remove', [posterId]);
         } else {
-          await api.addPrivateGalleryEntry(token, await vault.seal(videoPayload));
+          await api.addPrivateGalleryEntry(token, await vault.seal(videoPayload), true);
         }
       }
       await refetchEntries();
       if (destination.chat) onChanged();
+      clearVideoSession(token);
       setShowVideoStudio(false);
       setVideoPictures([]);
       stopSelecting();
@@ -582,7 +670,8 @@ export default function PrivateGallery({
   const chosenItems = shown.filter((item) => selectedSet.has(item.blob));
   const selectedPhotos = chosenItems.filter((item) => !item.video && !item.audio);
   const takeOutable = chosenItems.filter(removable);
-  const deletable = chosenItems.filter((item) => item.own);
+  // The author, or either spouse for an AI generation (the server enforces the same rule).
+  const deletable = chosenItems.filter((item) => item.own || item.generated);
   const deleteSelected = async () => {
     setDeleting(true);
     let failed = 0;
@@ -1216,7 +1305,7 @@ export default function PrivateGallery({
               className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-4 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60"
             >
               {videoLoading ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Clapperboard size={15} aria-hidden />}
-              {videoLoading ? 'Opening...' : 'Animate with AI'}
+              {videoLoading ? 'Opening...' : 'Create scene'}
             </button>
           )}
           {selectedPhotos.length >= 2 && selectedPhotos.length <= 9 && (
@@ -1333,7 +1422,7 @@ export default function PrivateGallery({
             <p className="text-base font-bold text-white">Delete {countLabel(deletable)} for both of you?</p>
             <p className="mt-1 text-sm text-slate-400">
               {deletable.length < chosenItems.length
-                ? `Only the ones you sent or added can be deleted; the other ${chosenItems.length - deletable.length} stay.`
+                ? `Only the ones you sent or added, and the AI clips either of you made, can be deleted; the other ${chosenItems.length - deletable.length} stay.`
                 : 'They are removed from the chat and the gallery on both phones.'}
             </p>
             <div className="mt-4 flex gap-2">
@@ -1430,9 +1519,11 @@ export default function PrivateGallery({
           onSave={saveCollage}
         />
       )}
-      {showVideoStudio && videoPictures.length > 0 && (
+      {showVideoStudio && (videoPictures.length > 0 || hasOpenVideoSession(token)) && (
         <BelovedVideoStudio
+          token={token}
           photos={videoPictures}
+          faceProfiles={faceProfiles}
           onCancel={closeVideoStudio}
           onMake={saveVideoClip}
         />

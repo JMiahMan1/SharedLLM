@@ -69,3 +69,9 @@ def test_the_title_rules_themselves_are_unchanged():
     assert title_score("first chronicle", "1 Chronicle (Unabridged)") >= 0.98
     assert title_score("Moon Garden", "Moon Garden (Unabridged) | The Hidden Door") == NEAR_EXACT
     assert title_score("Moon Garden Book 4", "Moon Garden (Unabridged)") < MATCH_THRESHOLD
+
+
+def test_series_query_embedded_position_with_subtitle():
+    assert series_query("Moon Garden 4 The Hidden Door") == ("moon garden", 4)
+    assert series_query("Dork Diaries 4 The Not-So-Graceful Ice Princess") == ("dork diaries", 4)
+    assert series_position_score("Moon Garden 4 The Hidden Door", "Moon Garden", 4) == NEAR_EXACT

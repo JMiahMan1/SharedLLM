@@ -761,3 +761,29 @@ def test_deleting_the_chat_removes_its_gallery_entries(env):
     assert (env["root"] / "gallery" / "room123abc").is_dir()
     assert c.delete("/api/private-chat/chats/room123abc", headers=_as("alex")).status_code == 200
     assert not (env["root"] / "gallery" / "room123abc").exists()
+
+
+def test_a_generated_gallery_entry_is_removable_by_either_spouse(env):
+    """A clip added straight to the gallery from Beloved: either spouse may remove it."""
+    _create(env)
+    c = env["client"]
+    up = c.post("/api/private-chat/chats/room123abc/gallery",
+                json={"sealed": SEALED, "generated": True}, headers=_as("alex"))
+    assert up.status_code == 200, up.text
+    entry_id = up.json()["id"]
+    listed = c.get("/api/private-chat/chats/room123abc/gallery", headers=_as("sam")).json()["entries"]
+    assert listed[0].get("generated") is True
+    assert c.delete(f"/api/private-chat/chats/room123abc/gallery/{entry_id}", headers=_as("sam")).status_code == 200
+    assert c.get("/api/private-chat/chats/room123abc/gallery", headers=_as("alex")).json()["entries"] == []
+
+
+def test_an_ordinary_gallery_entry_stays_the_adders_alone(env):
+    _create(env)
+    c = env["client"]
+    up = c.post("/api/private-chat/chats/room123abc/gallery",
+                json={"sealed": SEALED, "generated": False}, headers=_as("alex"))
+    assert up.status_code == 200, up.text
+    entry_id = up.json()["id"]
+    listed = c.get("/api/private-chat/chats/room123abc/gallery", headers=_as("sam")).json()["entries"]
+    assert "generated" not in listed[0]
+    assert c.delete(f"/api/private-chat/chats/room123abc/gallery/{entry_id}", headers=_as("sam")).status_code == 403

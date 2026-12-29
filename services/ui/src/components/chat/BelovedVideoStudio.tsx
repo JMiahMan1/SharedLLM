@@ -2,45 +2,48 @@
  * Create an AI short video or GIF from chosen photos.
  *
  * Options: reference photos or keyframes (2+ ordered), output format
- * (Short Video or GIF), a motion prompt, an optional audio prompt (video
- * only), and the clip length. The generation is an ephemeral gateway job;
+ * (Short Video or GIF), a description of the scene or moment to recreate, an
+ * optional audio prompt (video only), and the clip length. The generation is an ephemeral gateway job;
  * this component asks the api, shows the finished clip's preview, and lets the
  * person choose whether to add it to the gallery, send it to the chat, both,
  * download it locally, or close without storing it.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Download, Loader2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, Download, Loader2, Sparkles, X } from 'lucide-react';
 import { useBackCloses } from '../../hooks/useBackCloses';
 import { api, type VideoJobResult } from '../../services/api';
 import { fromBase64 } from '../../lib/privateChatCrypto';
 import { readClip } from '../../lib/privateVideoMedia';
+import {
+  clearVideoSession,
+  moveVideoPhoto,
+  removeVideoPhoto,
+  startVideoGeneration,
+  stopVideoGeneration,
+  updateVideoSession,
+  useBelovedVideoSession,
+  type BelovedVideoDirection,
+  type BelovedVideoMode,
+  type BelovedVideoOutputFormat,
+  type BelovedVideoResult,
+} from '../../lib/belovedVideoSession';
 
 /** A chosen photo: a data URL of a decrypted photo. */
 export interface BelovedVideoPhoto {
+  /** Optional stable ID matching a persisted session's photoRef. */
+  id?: number;
   url: string;
   name: string;
 }
 
-interface WorkingPhoto extends BelovedVideoPhoto {
+interface WorkingPhoto {
   /** Stable identity for the session, so a removed photo cannot be moved. */
   id: number;
+  url: string;
+  name: string;
 }
 
-export type BelovedVideoMode = 'reference' | 'keyframes';
-export type BelovedVideoOutputFormat = 'video' | 'gif';
-
-/** The finished clip, ready for storage by the caller. */
-export interface BelovedVideoResult {
-  kind: 'video' | 'gif';
-  blob: Blob;
-  mime: string;
-  hasAudio?: boolean;
-  duration?: number;
-  width?: number;
-  height?: number;
-  /** A JPEG frame, for video clips. */
-  poster?: Uint8Array<ArrayBuffer>;
-}
+export type { BelovedVideoMode, BelovedVideoOutputFormat, BelovedVideoResult };
 
 /** Where the person chose to store the finished clip (nothing is chosen automatically). */
 export interface BelovedVideoDestination {
@@ -49,8 +52,14 @@ export interface BelovedVideoDestination {
 }
 
 export interface BelovedVideoStudioProps {
+  /** Optional chat token: when set, studio state & in-flight generation survive vault lock/unlock. */
+  token?: string;
   /** The chosen photos, as data URLs. */
   photos: BelovedVideoPhoto[];
+  /** The couple's saved face profiles, ready to send: up to two groups (one
+   *  per spouse) of 1-4 face photos as data URLs. Absent or empty means the
+   *  couple has not saved profiles yet, so nothing face-related shows. */
+  faceProfiles?: string[][];
   /** Called when the person closes the studio without saving the clip. */
   onCancel: () => void;
   /** Receives the finished clip and the chosen destination(s). */
@@ -103,62 +112,145 @@ function Choice({ title, options, value, onChange, testId, disabled }: {
   );
 }
 
-export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStudioProps) {
-  const [mode, setMode] = useState<BelovedVideoMode>('reference');
-  const [outputFormat, setOutputFormat] = useState<BelovedVideoOutputFormat>('video');
-  const [prompt, setPrompt] = useState('');
-  const [withAudio, setWithAudio] = useState(false);
-  const [audioPrompt, setAudioPrompt] = useState('');
-  const [duration, setDuration] = useState(5);
-  const [workingPhotos, setWorkingPhotos] = useState<WorkingPhoto[]>(() => photos.map((photo, id) => ({ ...photo, id })));
-  const [sequence, setSequence] = useState<number[]>(() => photos.map((_, id) => id));
-  const [generating, setGenerating] = useState(false);
+export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMake }: BelovedVideoStudioProps) {
+  const session = useBelovedVideoSession(token);
+  const backed = Boolean(token && session);
+  // Saved face profiles are used by default; the couple can leave them out of
+  // a clip with one tap. The toggle only exists when profiles are ready.
+  const [facesOn, setFacesOn] = useState(true);
+  const hasFaces = Boolean(faceProfiles?.length);
+
+  const [localMode, setLocalMode] = useState<BelovedVideoMode>('reference');
+  const [localOutputFormat, setLocalOutputFormat] = useState<BelovedVideoOutputFormat>('video');
+  const [localPrompt, setLocalPrompt] = useState('');
+  const [localWithAudio, setLocalWithAudio] = useState(false);
+  const [localAudioPrompt, setLocalAudioPrompt] = useState('');
+  const [localDuration, setLocalDuration] = useState(5);
+  const [localDurationReason, setLocalDurationReason] = useState('');
+  const [localDirections, setLocalDirections] = useState<BelovedVideoDirection[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
+  const suggestAbortRef = useRef<AbortController | null>(null);
+  const [localWorkingPhotos, setLocalWorkingPhotos] = useState<WorkingPhoto[]>(() =>
+    photos.map((photo, idx) => ({ url: photo.url, name: photo.name, id: photo.id ?? idx })),
+  );
+  const [localSequence, setLocalSequence] = useState<number[]>(() =>
+    photos.map((photo, idx) => photo.id ?? idx),
+  );
+  const [localGenerating, setLocalGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState('');
-  const [result, setResult] = useState<BelovedVideoResult | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [saveToGallery, setSaveToGallery] = useState(false);
-  const [sendToChat, setSendToChat] = useState(false);
+  const [localProblem, setLocalProblem] = useState('');
+  const [localResult, setLocalResult] = useState<BelovedVideoResult | null>(null);
+  const [localSaveToGallery, setLocalSaveToGallery] = useState(false);
+  const [localSendToChat, setLocalSendToChat] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+
+  const mode = backed ? session!.mode : localMode;
+  const outputFormat = backed ? session!.outputFormat : localOutputFormat;
+  const prompt = backed ? session!.prompt : localPrompt;
+  const withAudio = backed ? session!.withAudio : localWithAudio;
+  const audioPrompt = backed ? session!.audioPrompt : localAudioPrompt;
+  const duration = backed ? session!.duration : localDuration;
+  const durationReason = backed ? session!.durationReason : localDurationReason;
+  const directions = backed ? session!.directions : localDirections;
+  const generating = backed ? session!.generating : localGenerating;
+  const problem = backed ? session!.problem : localProblem;
+  const result = backed ? session!.result : localResult;
+  const saveToGallery = backed ? session!.saveToGallery : localSaveToGallery;
+  const sendToChat = backed ? session!.sendToChat : localSendToChat;
+
+  const workingPhotos: WorkingPhoto[] = useMemo(() => {
+    if (!backed || !session) return localWorkingPhotos;
+    const byId = new Map<number, BelovedVideoPhoto>();
+    photos.forEach((photo, idx) => {
+      byId.set(photo.id ?? idx, photo);
+    });
+    return session.photoRefs.map((ref) => ({
+      id: ref.id,
+      name: ref.name,
+      url: byId.get(ref.id)?.url ?? '',
+    }));
+  }, [backed, session, photos, localWorkingPhotos]);
+
+  const sequence = backed && session ? session.sequence : localSequence;
+
+  const setMode = (next: BelovedVideoMode) => (backed && token ? updateVideoSession(token, { mode: next }) : setLocalMode(next));
+  const setOutputFormat = (next: BelovedVideoOutputFormat) =>
+    (backed && token ? updateVideoSession(token, { outputFormat: next }) : setLocalOutputFormat(next));
+  const setPrompt = (next: string) => (backed && token ? updateVideoSession(token, { prompt: next }) : setLocalPrompt(next));
+  const setWithAudio = (next: boolean) => (backed && token ? updateVideoSession(token, { withAudio: next }) : setLocalWithAudio(next));
+  const setAudioPrompt = (next: string) => (backed && token ? updateVideoSession(token, { audioPrompt: next }) : setLocalAudioPrompt(next));
+  const setDuration = (next: number) => (backed && token ? updateVideoSession(token, { duration: next }) : setLocalDuration(next));
+  const setDurationReason = (next: string) =>
+    (backed && token ? updateVideoSession(token, { durationReason: next }) : setLocalDurationReason(next));
+  const setDirections = (next: BelovedVideoDirection[]) =>
+    (backed && token ? updateVideoSession(token, { directions: next }) : setLocalDirections(next));
+  const setProblemMessage = (next: string) =>
+    (backed && token ? updateVideoSession(token, { problem: next }) : setLocalProblem(next));
+  const setSaveToGallery = (next: boolean) =>
+    (backed && token ? updateVideoSession(token, { saveToGallery: next }) : setLocalSaveToGallery(next));
+  const setSendToChat = (next: boolean) =>
+    (backed && token ? updateVideoSession(token, { sendToChat: next }) : setLocalSendToChat(next));
+
+  const previewUrl = useMemo(() => (result ? URL.createObjectURL(result.blob) : undefined), [result]);
+  const posterUrl = useMemo(() => (result && result.kind === 'video' && result.poster ? URL.createObjectURL(new Blob([result.poster], { type: 'image/jpeg' })) : undefined), [result]);
 
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
-  }, [previewUrl]);
+    if (posterUrl) URL.revokeObjectURL(posterUrl);
+  }, [previewUrl, posterUrl]);
 
-  // Stop only ends the generation; closing the dialog also ends it.
+  // Stop only ends the generation; explicit close also ends and clears the session.
+  // Unmounting due to a vault lock does NOT abort a token-backed generation.
   const stop = () => {
-    abortRef.current?.abort();
+    if (backed && token) stopVideoGeneration(token);
+    else abortRef.current?.abort();
   };
   const close = () => {
     if (saving) return;
-    abortRef.current?.abort();
+    suggestAbortRef.current?.abort();
+    if (backed && token) clearVideoSession(token);
+    else abortRef.current?.abort();
     onCancel();
   };
   useBackCloses(close);
 
-  const canMake = prompt.trim().length > 0 && (mode === 'reference' || workingPhotos.length >= 2);
+  const photosReady = workingPhotos.length > 0 && workingPhotos.every((photo) => Boolean(photo.url));
+  const canMake = photosReady && prompt.trim().length > 0 && (mode === 'reference' || workingPhotos.length >= 2);
   const modeOptions = [
-    { id: 'reference', name: 'From reference photos' },
+    { id: 'reference', name: workingPhotos.length >= 2 ? 'Combine into one scene' : 'Recreate this moment' },
     { id: 'keyframes', name: 'Stitch motion across photos', disabled: workingPhotos.length < 2 },
   ];
+  const modeHint = mode === 'keyframes'
+    ? 'Transitions smoothly from one photo to the next in order.'
+    : workingPhotos.length >= 2
+      ? 'Combines people, places, or things from your photos into one living memory.'
+      : 'Brings this photo to life with natural movement.';
   const formatOptions = [
     { id: 'video', name: 'Short Video' },
     { id: 'gif', name: 'GIF' },
   ];
 
   const move = (from: number, to: number) => {
+    if (backed && token) {
+      moveVideoPhoto(token, from, to);
+      return;
+    }
     if (to < 0 || to >= sequence.length || from === to) return;
     const next = [...sequence];
     next.splice(to, 0, ...next.splice(from, 1));
-    setSequence(next);
+    setLocalSequence(next);
   };
 
   const remove = (id: number) => {
-    const next = workingPhotos.filter((photo) => photo.id !== id);
+    if (backed && token) {
+      removeVideoPhoto(token, id);
+      return;
+    }
+    const next = localWorkingPhotos.filter((photo) => photo.id !== id);
     if (!next.length) return;
-    if (mode === 'keyframes' && next.length < 2) setMode('reference');
-    setWorkingPhotos(next);
-    setSequence((current) => current.filter((at) => at !== id));
+    if (localMode === 'keyframes' && next.length < 2) setLocalMode('reference');
+    setLocalWorkingPhotos(next);
+    setLocalSequence((current) => current.filter((at) => at !== id));
   };
 
   const hasDestination = saveToGallery || sendToChat;
@@ -192,31 +284,86 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
     }
   };
 
+  const suggestPrompt = async () => {
+    if (!photosReady || generating || suggesting) return;
+    suggestAbortRef.current?.abort();
+    const controller = new AbortController();
+    suggestAbortRef.current = controller;
+    setSuggesting(true);
+    setProblemMessage('');
+    try {
+      const orderedUrls = mode === 'keyframes'
+        ? sequence.map((id) => workingPhotos.find((p) => p.id === id)?.url ?? '').filter(Boolean)
+        : workingPhotos.map((photo) => photo.url).filter(Boolean);
+      const res = await api.suggestVideoPrompt(
+        {
+          mode,
+          images: orderedUrls,
+          current_prompt: prompt.trim() || undefined,
+          output_format: outputFormat,
+          with_audio: outputFormat === 'video' && withAudio,
+          ...(facesOn && faceProfiles?.length ? { face_profiles: faceProfiles } : {}),
+        },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      if (res.status !== 'SUCCESS' || !res.prompt) {
+        setProblemMessage(res.message || 'Could not generate a prompt right now.');
+        return;
+      }
+      setPrompt(res.prompt);
+      if (typeof res.suggested_duration === 'number' && Number.isFinite(res.suggested_duration)) {
+        const clamped = Math.max(MIN_SECONDS, Math.min(MAX_SECONDS, Math.round(res.suggested_duration)));
+        setDuration(clamped);
+      }
+      setDurationReason(res.duration_reason || '');
+      setDirections(Array.isArray(res.directions) ? res.directions : []);
+      if (outputFormat === 'video' && withAudio && res.audio_prompt && !audioPrompt.trim()) {
+        setAudioPrompt(res.audio_prompt);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setProblemMessage(error instanceof Error ? error.message : 'Could not generate a prompt right now.');
+      }
+    } finally {
+      setSuggesting(false);
+      if (suggestAbortRef.current === controller) suggestAbortRef.current = null;
+    }
+  };
+
   const make = async () => {
     if (!canMake || generating) return;
+    const payload: Parameters<typeof api.createVideoJob>[0] = {
+      mode,
+      prompt: prompt.trim(),
+      output_format: outputFormat,
+      duration_seconds: duration,
+      ephemeral: true,
+    };
+    if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
+    else payload.ref_images = workingPhotos.map((photo) => photo.url);
+    if (facesOn && faceProfiles?.length) payload.face_profiles = faceProfiles;
+    if (outputFormat === 'video' && withAudio) {
+      payload.with_audio = true;
+      if (audioPrompt.trim()) payload.audio_prompt = audioPrompt.trim();
+    }
+
+    if (backed && token) {
+      await startVideoGeneration(token, payload, { outputFormat, withAudio });
+      return;
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
-    setGenerating(true);
-    setProblem('');
-    setSaveToGallery(false);
-    setSendToChat(false);
+    setLocalGenerating(true);
+    setLocalProblem('');
+    setLocalSaveToGallery(false);
+    setLocalSendToChat(false);
     try {
-      const payload: Parameters<typeof api.createVideoJob>[0] = {
-        mode,
-        prompt: prompt.trim(),
-        output_format: outputFormat,
-        duration_seconds: duration,
-      };
-      if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
-      else payload.ref_images = workingPhotos.map((photo) => photo.url);
-      if (outputFormat === 'video' && withAudio) {
-        payload.with_audio = true;
-        if (audioPrompt.trim()) payload.audio_prompt = audioPrompt.trim();
-      }
       const job: VideoJobResult = await api.createVideoJob(payload, { signal: controller.signal });
       if (controller.signal.aborted) return;
       if (job.status !== 'SUCCESS' || !job.data?.[0]?.b64_json) {
-        setProblem(job.message || 'The clip could not be made.');
+        setLocalProblem(job.message || 'The clip could not be made.');
         return;
       }
       const bytes = fromBase64(job.data[0].b64_json);
@@ -224,7 +371,7 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
       const blob = new Blob([bytes], { type: mime });
       if (outputFormat === 'video') {
         const facts = await readClip(blob);
-        setResult({
+        setLocalResult({
           kind: 'video',
           blob,
           mime,
@@ -235,15 +382,14 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
           poster: facts.poster,
         });
       } else {
-        setResult({ kind: 'gif', blob, mime });
+        setLocalResult({ kind: 'gif', blob, mime });
       }
-      setPreviewUrl(URL.createObjectURL(blob));
     } catch (error) {
       if (!controller.signal.aborted) {
-        setProblem(error instanceof Error ? error.message : 'The clip could not be made.');
+        setLocalProblem(error instanceof Error ? error.message : 'The clip could not be made.');
       }
     } finally {
-      setGenerating(false);
+      setLocalGenerating(false);
       abortRef.current = null;
     }
   };
@@ -253,12 +399,12 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Create AI video or GIF"
+        aria-label="Create scene from photos"
         data-testid="beloved-video-studio"
         className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-950 text-white shadow-2xl sm:h-[94dvh] sm:max-w-md sm:rounded-3xl sm:border sm:border-white/10 lg:h-auto lg:max-h-[94dvh] lg:max-w-4xl"
       >
         <header className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-[max(0.75rem,var(--safe-top))]">
-          <h2 className="text-lg font-bold">Create AI video or GIF</h2>
+          <h2 className="text-lg font-bold">Create scene from photos</h2>
           <button
             type="button"
             onClick={close}
@@ -273,18 +419,71 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
           <fieldset disabled={generating} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 disabled:opacity-60">
             <Choice title="Mode" options={modeOptions} value={mode} onChange={(id) => setMode(id as BelovedVideoMode)} testId="beloved-video-mode" />
+            <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-mode-hint">{modeHint}</p>
             <Choice title="Output" options={formatOptions} value={outputFormat} onChange={(id) => setOutputFormat(id as BelovedVideoOutputFormat)} testId="beloved-video-format" />
-            <Section title="Motion prompt">
+            {hasFaces && (
+              <section className="mt-5">
+                <h3 className="mb-2 text-sm font-semibold text-rose-100">Our faces</h3>
+                <button
+                  type="button"
+                  aria-pressed={facesOn}
+                  onClick={() => setFacesOn((value) => !value)}
+                  data-testid="beloved-video-faces"
+                  className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-semibold transition ${facesOn ? 'bg-rose-600 text-white' : 'bg-white/10 text-white/80 hover:bg-white/15'}`}
+                >
+                  <span>Use our saved face photos</span>
+                  <span aria-hidden>{facesOn ? 'On' : 'Off'}</span>
+                </button>
+                <p className="mt-1.5 text-xs text-slate-400">
+                  {facesOn
+                    ? 'Your faces stay consistent in this clip. Only the two of you see these photos.'
+                    : 'This clip is made without your saved face photos.'}
+                </p>
+              </section>
+            )}
+            <section className="mt-5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-rose-100">The scene to recreate</h3>
+                <button
+                  type="button"
+                  onClick={() => void suggestPrompt()}
+                  disabled={!photosReady || generating || suggesting}
+                  data-testid="beloved-video-suggest"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-semibold text-rose-100 transition hover:bg-white/15 disabled:opacity-40"
+                >
+                  {suggesting ? (
+                    <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden />
+                  ) : (
+                    <Sparkles size={14} aria-hidden />
+                  )}
+                  {suggesting ? 'Writing ideas...' : 'Generate prompt ideas'}
+                </button>
+              </div>
               <textarea
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
-                placeholder="Describe the motion or the look"
-                aria-label="Motion prompt"
+                placeholder="Describe the scene or moment to recreate, or Generate prompt ideas for suggestions"
+                aria-label="Describe the scene or moment to recreate"
                 data-testid="beloved-video-prompt"
                 rows={3}
                 className="min-h-14 w-full rounded-xl bg-white/10 px-3 py-2 text-base text-white placeholder:text-slate-400"
               />
-            </Section>
+              {directions.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Scene directions" data-testid="beloved-video-directions">
+                  {directions.map((dir, idx) => (
+                    <button
+                      key={`${dir.label}-${idx}`}
+                      type="button"
+                      onClick={() => setPrompt(dir.prompt)}
+                      data-testid={`beloved-video-direction-${idx}`}
+                      className={chip(prompt.trim() === dir.prompt.trim())}
+                    >
+                      {dir.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
             {outputFormat === 'video' && (
               <Section title="Audio">
                 <label className="flex min-h-11 items-center gap-3">
@@ -326,6 +525,11 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
                 />
                 <span className="w-20 text-right text-sm tabular-nums">{duration} seconds</span>
               </label>
+              {durationReason && (
+                <p className="mt-1 text-xs text-rose-200/80" data-testid="beloved-video-duration-reason">
+                  {durationReason}
+                </p>
+              )}
             </Section>
             {mode === 'keyframes' && (
               <Section title={`Order of the ${sequence.length} photos`}>
@@ -335,7 +539,11 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
                     return (
                       <li key={id} className="shrink-0">
                         <div className="relative">
-                          <img src={photo.url} alt={photo.name} className="h-20 w-20 rounded-xl object-cover" />
+                          {photo.url ? (
+                            <img src={photo.url} alt={photo.name} className="h-20 w-20 rounded-xl object-cover" />
+                          ) : (
+                            <div className="h-20 w-20 animate-pulse rounded-xl bg-white/10" aria-label={photo.name} />
+                          )}
                           <span className="absolute left-1.5 top-1.5 rounded-full bg-black/70 px-2 text-xs font-semibold">{at + 1}</span>
                         </div>
                         <div className="mt-1 flex justify-between gap-1">
@@ -378,7 +586,11 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
                 <ul className="flex gap-3 overflow-x-auto pb-2" data-testid="beloved-video-reference-photos">
                   {workingPhotos.map((photo) => (
                     <li key={photo.id} className="shrink-0">
-                      <img src={photo.url} alt={photo.name} className="h-20 w-20 rounded-xl object-cover" />
+                      {photo.url ? (
+                        <img src={photo.url} alt={photo.name} className="h-20 w-20 rounded-xl object-cover" />
+                      ) : (
+                        <div className="h-20 w-20 animate-pulse rounded-xl bg-white/10" aria-label={photo.name} />
+                      )}
                       <button
                         type="button"
                         disabled={workingPhotos.length <= 1}
@@ -395,15 +607,15 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
               </Section>
             )}
             {result && (
-              <Section title="The clip">
+              <Section title="Your scene">
                 {result.kind === 'video' ? (
-                  <video controls src={previewUrl ?? undefined} className="w-full rounded-xl" data-testid="beloved-video-preview" />
+                  <video controls playsInline preload="metadata" poster={posterUrl} src={previewUrl ?? undefined} className="w-full rounded-xl" data-testid="beloved-video-preview" />
                 ) : (
-                  <img src={previewUrl ?? undefined} alt="The GIF the AI made" className="w-full rounded-xl" data-testid="beloved-video-preview" />
+                  <img src={previewUrl ?? undefined} alt="Your scene as a GIF" className="w-full rounded-xl" data-testid="beloved-video-preview" />
                 )}
                 <div className="mt-3 rounded-2xl border border-white/10 bg-white/5 p-3" data-testid="beloved-video-destinations">
                   <p className="text-xs text-slate-300">
-                    Nothing is added automatically. Choose where to keep this clip, download it, or close to discard it.
+                    Nothing is added automatically. Choose where to keep this scene, download it, or close to discard it.
                   </p>
                   <div className="mt-2 flex flex-col gap-1">
                     <label className="flex min-h-11 items-center gap-3">
@@ -443,7 +655,7 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
                       data-testid="beloved-video-remake"
                       className="flex min-h-11 items-center justify-center rounded-xl bg-white/10 px-3 text-sm font-semibold text-slate-200 hover:bg-white/15 disabled:opacity-40"
                     >
-                      Make another
+                      Create another
                     </button>
                   </div>
                 </div>
@@ -457,8 +669,13 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1" role="status">
                 <p className="flex items-center gap-2 text-sm">
-                  <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden /> Making your clip...
+                  <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden /> Creating your scene...
                 </p>
+                {backed && (
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    You can switch tabs while this renders; unlocking brings you right back here.
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -488,7 +705,7 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
               data-testid="beloved-video-make"
               className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-rose-600 text-lg font-bold shadow-lg shadow-rose-900/30 transition hover:bg-rose-500 disabled:opacity-50"
             >
-              Make it
+              Create scene
             </button>
           )}
         </footer>
