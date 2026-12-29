@@ -41,6 +41,11 @@ export interface BelovedVideoResult {
   poster?: Uint8Array<ArrayBuffer>;
 }
 
+export interface BelovedVideoDirection {
+  label: string;
+  prompt: string;
+}
+
 export interface BelovedVideoSessionSnapshot {
   open: boolean;
   photoRefs: BelovedVideoPhotoRef[];
@@ -51,6 +56,8 @@ export interface BelovedVideoSessionSnapshot {
   withAudio: boolean;
   audioPrompt: string;
   duration: number;
+  durationReason: string;
+  directions: BelovedVideoDirection[];
   saveToGallery: boolean;
   sendToChat: boolean;
   generating: boolean;
@@ -87,6 +94,8 @@ function publish(token: string, next: InternalSession): void {
     withAudio: next.withAudio,
     audioPrompt: next.audioPrompt,
     duration: next.duration,
+    durationReason: next.durationReason,
+    directions: next.directions,
     saveToGallery: next.saveToGallery,
     sendToChat: next.sendToChat,
     generating: next.generating,
@@ -134,6 +143,8 @@ export function openVideoSession(token: string, photoRefs: BelovedVideoPhotoRef[
     withAudio: false,
     audioPrompt: '',
     duration: 5,
+    durationReason: '',
+    directions: [],
     saveToGallery: false,
     sendToChat: false,
     generating: false,
@@ -154,6 +165,8 @@ export function updateVideoSession(
     | 'withAudio'
     | 'audioPrompt'
     | 'duration'
+    | 'durationReason'
+    | 'directions'
     | 'saveToGallery'
     | 'sendToChat'
     | 'problem'
