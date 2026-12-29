@@ -48,7 +48,7 @@ public final class ShareTargetRules {
         // Check if this is an attachment-only share (key starts with "attachments:")
         boolean isAttachmentShare = nextKey.startsWith("attachments:");
         // Require text or attachments before delivering
-        if (!isAttachmentShare && (sanitizedText == null || sanitizedText.isEmpty())) return false;
+        if (sanitizedText == null && !isAttachmentShare) return false;
         // Prevent duplicate deliveries
         return !nextKey.equals(lastDeliveredKey);
     }
