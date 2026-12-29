@@ -514,7 +514,7 @@ export default function PrivateGallery({
             mime: 'image/gif',
             name: 'AI clip.gif',
             sent_at: now,
-          }), undefined, [gifId]);
+          }), undefined, [gifId], true);
           await recordMembership(token, vault, destination.gallery ? 'add' : 'remove', [gifId]);
         } else {
           await api.addPrivateGalleryEntry(token, await vault.seal({
@@ -524,7 +524,7 @@ export default function PrivateGallery({
             name: 'AI clip.gif',
             added_at: now,
             taken_at: now,
-          }));
+          }), true);
         }
       } else {
         const posterBytes = result.poster ?? new Uint8Array();
@@ -549,10 +549,10 @@ export default function PrivateGallery({
           hasAudio: Boolean(result.hasAudio),
         };
         if (destination.chat) {
-          await api.sendPrivateMessage(token, await vault.seal(videoPayload), undefined, [...sealed.chunks, posterId]);
+          await api.sendPrivateMessage(token, await vault.seal(videoPayload), undefined, [...sealed.chunks, posterId], true);
           await recordMembership(token, vault, destination.gallery ? 'add' : 'remove', [posterId]);
         } else {
-          await api.addPrivateGalleryEntry(token, await vault.seal(videoPayload));
+          await api.addPrivateGalleryEntry(token, await vault.seal(videoPayload), true);
         }
       }
       await refetchEntries();
