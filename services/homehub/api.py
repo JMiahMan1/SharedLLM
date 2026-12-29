@@ -2028,8 +2028,7 @@ class WSConnection:
         except WebSocketDisconnect:
             pass
         except RuntimeError:
-            if not self.gone:  # reading from a connection that ended while an answer was sent
-                raise
+            pass
         finally:
             self.gone = True
             for unsub in self.subs.values():
