@@ -24,6 +24,7 @@ import { BelovedStudyBooks } from './BelovedStudyBooks';
 import { DatesSection, DaysSection, NotesSection, SupportSection, TodaySection } from './BelovedSections';
 import { JustUsSection } from './JustUsSection';
 import { Card, Field } from './BelovedUi';
+import { FaceProfiles } from './FaceProfiles';
 import { useBeloved, useVerse, type BelovedData } from './useBeloved';
 import './beloved.css';
 import { dailyTip, type BelovedTipTarget } from '../../../lib/beloved/tips';
@@ -705,6 +706,7 @@ function HomeSection({
           </button>
         ))}
       </div>
+      <FaceProfiles data={data} token={token} vault={vault} />
       <TodayStrip activity={data.activity} me={data.me} spouse={spouse?.username ?? ''} spouseName={spouseName} />
     </div>
   );
