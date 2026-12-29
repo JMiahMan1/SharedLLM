@@ -261,10 +261,6 @@ class RelayStore:
                 continue
             item_id = str(item.get("id") or "").lower()
             reason = validate_sealed_item(item, now=now)
-            if reason is None and key is not None:
-                item_type = item.get("type", "chat")
-                if item_type in JARVIS_DATA_TYPES:
-                    opened[item_id] = open_mesh_item(item.get("env"), key)
             if reason is not None:
                 results[item_id or "?"] = reason
                 continue
@@ -287,6 +283,12 @@ class RelayStore:
                                         "ver": int(item.get("ver") or 0)}
                 self._prune(now)
             results[item_id] = "stored"
+            # Open Jarvis data only for items actually stored (not duplicates), so dispatch
+            # side-effects (live snapshot / request log) stay idempotent across relays.
+            if key is not None:
+                item_type = wire.get("type", "chat")
+                if item_type in JARVIS_DATA_TYPES:
+                    opened[item_id] = open_mesh_item(item.get("env"), key)
         if key is not None:
             self._dispatch(opened, now)
         return results
