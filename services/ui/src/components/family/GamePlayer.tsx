@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useHaptics } from '../../hooks/useHaptics';
 import GameArtwork from './GameArtwork';
@@ -82,9 +82,12 @@ export default function GamePlayer({ slug, title, src, frameRef, onClose, emoji,
     confirmOnBack ?? ((slug ?? '').toLowerCase().includes('jubilee') || title.toLowerCase().includes('jubilee'));
   // The history and key handlers below register once, so they read the two
   // values that change over time through refs instead of re-registering.
+  // They are kept in step with a layout effect, which runs with the commit:
+  // a Back that arrives the moment the game says it is ready must not be
+  // judged by the previous render's values.
   const confirmBackRef = useRef(confirmBack);
   const readyRef = useRef(ready);
-  useEffect(() => {
+  useLayoutEffect(() => {
     confirmBackRef.current = confirmBack;
     readyRef.current = ready;
   }, [confirmBack, ready]);
