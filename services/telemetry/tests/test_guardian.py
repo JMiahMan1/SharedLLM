@@ -266,8 +266,14 @@ def test_media_scan_detects_concern_and_pages_parents(wired, monkeypatch):
     client, _fake, sent = wired
     async def _vision_settings(_session):
         return {"vision_ocr_proxy_url": "http://vision.example:11434", "vision_ocr_model": "qwen2.5-vl:7b"}
+    answers = {
+        "first": '{"concern": true, "category": "affectionate", "level": "severe", "description": "Suggestive photo detected", "reason": "Contains explicit appearance"}',
+        "second": '{"confirmed": true, "reason": "clear affectionate content visible"}',
+    }
     async def _vision_chat(_session, url, payload, timeout, headers=None):
-        return '{"concern": true, "category": "affectionate", "level": "severe", "description": "Suggestive photo detected", "reason": "Contains explicit appearance"}'
+        text = str(payload.get("messages", [{}])[0].get("content", ""))
+        is_second = "second reviewer" in text
+        return answers["second" if is_second else "first"]
     monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
 
@@ -290,6 +296,8 @@ def test_media_scan_detects_concern_and_pages_parents(wired, monkeypatch):
     assert len(concerns) >= 1
     assert concerns[0]["category"] == "affectionate"
     assert concerns[0]["feature"] == "media"
+    assert concerns[0]["review"]["second_check"]["confirmed"] is True
+    assert concerns[0]["review"]["second_check"]["model"] == "qwen2.5-vl:7b"
 
 
 def test_media_scan_clean_image_leaves_no_concern(wired, monkeypatch):
@@ -344,6 +352,10 @@ def test_a_media_concern_image_is_encrypted_for_export_and_can_be_reviewed(wired
         return {"vision_ocr_proxy_url": "http://vision.example:11434", "vision_ocr_model": "qwen2.5-vl:7b"}
 
     async def _vision_chat(_session, url, payload, timeout, headers=None):
+        text = str(payload.get("messages", [{}])[0].get("content", ""))
+        is_second = "second reviewer" in text
+        if is_second:
+            return '{"confirmed": true, "reason": "confirmed affectionate content"}'
         return (
             '{"concern": true, "category": "affectionate", "level": "high", '
             '"description": "Suggestive photo detected", "reason": "Contains explicit content"}'
@@ -433,6 +445,10 @@ def test_each_parent_hears_at_the_level_they_chose(wired, monkeypatch):
         return {"vision_ocr_proxy_url": "http://vision.example:11434", "vision_ocr_model": "vl"}
 
     async def _vision_chat(_session, url, payload, timeout, headers=None):
+        text = str(payload.get("messages", [{}])[0].get("content", ""))
+        is_second = "second reviewer" in text
+        if is_second:
+            return '{"confirmed": true, "reason": "confirmed affectionate content"}'
         return '{"concern": true, "category": "affectionate", "level": "high", "description": "Suggestive photo", "reason": "appearance"}'
 
     monkeypatch.setattr(guardian, "children", _children)
