@@ -172,6 +172,7 @@ def test_a_video_job_answers_at_once_and_finishes(client, monkeypatch):
     wire = seen["json"]
     assert wire["mode"] == "reference"
     assert wire["prompt"] == "make them dance"
+    assert wire["ephemeral"] is True
     assert wire["ref_images"][0] == _TINY_PNG
 
 
