@@ -8,6 +8,21 @@ import { curatorWorkspaceHandlers } from './msw/handlers/curatorWorkspace';
 import { resetMediaStore } from '../features/media/store/mediaStore';
 import { resetBlobUrlCache } from '../lib/blobUrlCache';
 
+// happy-dom rejects an Animation's finished promise when cancel() runs. Node
+// reports that as an unhandled rejection even though components commonly
+// cancel animations during unmount, so mark it handled first.
+if (typeof window !== 'undefined' && window.Animation?.prototype) {
+  const animationPrototype = window.Animation.prototype;
+  const cancelAnimation = animationPrototype.cancel;
+  if (typeof cancelAnimation === 'function') {
+    animationPrototype.cancel = function cancel(this: Animation) {
+      const finished = this.finished;
+      if (finished && typeof finished.catch === 'function') finished.catch(() => {});
+      return cancelAnimation.call(this);
+    };
+  }
+}
+
 // MapLibre needs WebGL; every map test gets the DOM-shaped stand-in instead.
 vi.mock('maplibre-gl', async () => await import('./__mocks__/maplibre-gl'));
 

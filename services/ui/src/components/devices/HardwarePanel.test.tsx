@@ -253,7 +253,7 @@ describe('HardwarePanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Porch lamp, On, 50%' }));
     const sheet = await screen.findByTestId('hardware-detail');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Details' }));
-    expect(within(sheet).getByTestId('voice-access')).toBeVisible();
+    await waitFor(() => expect(within(sheet).getByTestId('voice-access')).toBeVisible());
     expect(within(sheet).getByText('Voice Assistant, part by part')).toBeInTheDocument();
     const toggle = within(sheet).getByRole('switch', { name: 'Voice Assistant can control the Porch lamp entity' });
     expect(toggle).toHaveAttribute('aria-checked', 'true');

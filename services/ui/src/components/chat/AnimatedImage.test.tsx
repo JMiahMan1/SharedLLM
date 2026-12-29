@@ -109,6 +109,7 @@ describe('AnimatedImage', () => {
     const first = show();
     fireEvent.click(await screen.findByRole('button', { name: 'Pause animation' }));
     first.unmount();
+    drawn = [];
     // A reload: only sessionStorage is left.
     resetAnimationChoicesForTests();
     show();
