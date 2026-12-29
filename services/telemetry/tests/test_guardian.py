@@ -300,6 +300,38 @@ def test_media_scan_detects_concern_and_pages_parents(wired, monkeypatch):
     assert concerns[0]["review"]["second_check"]["model"] == "qwen2.5-vl:7b"
 
 
+def test_a_first_pass_gallery_concern_failing_second_pass_returns_none(wired, monkeypatch):
+    """A first-pass gallery concern that fails second-pass verification returns None and does NOT page parents."""
+    client, _fake, sent = wired
+    async def _vision_settings(_session):
+        return {"vision_ocr_proxy_url": "http://vision.example:11434", "vision_ocr_model": "qwen2.5-vl:7b"}
+    answers = {
+        "first": '{"concern": true, "category": "affectionate", "level": "severe", "description": "Suggestive photo", "reason": "Contains explicit appearance"}',
+        "second": '{"confirmed": false, "reason": "cannot confirm affectionate content"}',
+    }
+    async def _vision_chat(_session, url, payload, timeout, headers=None):
+        text = str(payload.get("messages", [{}])[0].get("content", ""))
+        is_second = "second reviewer" in text
+        return answers["second" if is_second else "first"]
+    monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
+    monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
+
+    resp = client.post(
+        "/api/telemetry/media/scan",
+        headers=HEADERS,
+        json={
+            "user": "kid",
+            "file_name": "photo_123.jpg",
+            "media_type": "image",
+            "image_b64": "ZXNwaG9tZQ==",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["concern"] is False
+    # Parents should NOT be paged when second pass fails
+    assert sent == []
+
+
 def test_media_scan_clean_image_leaves_no_concern(wired, monkeypatch):
     client, _fake, sent = wired
     async def _vision_settings(_session):
