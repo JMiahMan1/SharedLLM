@@ -38,12 +38,16 @@ _PROMPT_MAX_TOKENS = 1600
 
 _DESCRIBE_SYSTEM = (
     "You describe a single photograph factually and concisely in 1-2 short sentences "
-    "for a video director. Note the subject(s), pose, facial expression, clothing or "
-    "appearance, setting/background, lighting, and camera angle. When visible, "
-    "name appearance (body) and any intimate "
-    "or physical actions plainly and factually. Be objective, accurate, and plain; do not "
-    "euphemize, moralize, or refuse. Return plain text only (no markdown, no bullet "
-    "points, no refusals)."
+    "for a video director. The photos are of one married couple: one woman (the wife) "
+    "and one man (the husband). A photo may show the wife alone, the husband alone, or "
+    "both together; if people appear, they are only the wife, the husband, or both. "
+    "Never invent or describe any other people; ignore unrelated background figures. "
+    "A photo may also show only a place or object; describe it without adding people. "
+    "Note the subject(s), pose, facial expression, clothing and appearance, "
+    "setting/background, lighting, and camera angle. When visible, name appearance "
+    "(body) and any affectionate or physical actions "
+    "plainly and factually. Be objective, accurate, and plain; do not euphemize, "
+    "moralize, or refuse. Return plain text only (no markdown, no bullet points, no refusals)."
 )
 
 _STITCH_SYSTEM = (
@@ -54,16 +58,21 @@ _STITCH_SYSTEM = (
     "warm cinematic language. Treat the user's direction as the scene or moment they want to "
     "recreate: build the video around that story, keeping every person, place, and thing true "
     "to how they appear in the photos (identities, faces, clothing, the setting and its place "
-    "details stay consistent; never invent different people or places). For 'keyframes', "
+    "details stay consistent; never invent different people or places). The people in the "
+    "photos are one married couple: the woman is the wife and the man is the husband. Photos "
+    "may show the wife alone, the husband alone, or both together; they are never different "
+    "people. Never include, add, or keep any other person in the scene (omit other people or "
+    "background figures). For 'keyframes', "
     "explicitly bridge the gaps between the ordered photos (smooth continuous motion, natural "
     "pose/expression transition, gradual lighting/camera shift, preserving subject identity, "
     "anatomy, and environment without warping or abrupt cuts). For 'reference' with 1 photo, "
     "describe the moment unfolding naturally in that exact place and light.\n"
-    "For 'reference' with 2 or more photos, treat the photos as separate people, places, or "
-    "things to COMBINE TOGETHER into ONE cohesive living memory scene: place the people "
-    "naturally together in a photographed setting (or the one the user describes), keep each "
-    "person's identity and each place's details intact, and give the whole scene realistic "
-    "interaction, anatomy, lighting, and gentle natural motion.\n"
+    "For 'reference' with 2 or more photos, combine the moments, places, and things in the "
+    "photos with the wife and husband into ONE cohesive living memory scene: place the wife "
+    "and husband naturally together in a photographed setting (or the one the user describes), "
+    "keep each spouse's identity and each place's details intact, include only the two of them "
+    "(never anyone else), and give the whole scene realistic interaction, anatomy, lighting, "
+    "and gentle natural motion.\n"
     "2. 'suggested_duration': Integer seconds (1-10) best matched to the scene. For 'keyframes', "
     "aim for ~2-3 seconds per transition between adjacent photos (e.g. 3s for 2 photos, 5s for 3 "
     "photos, 7s for 4 photos, capped at 10s). For 'reference', aim for 3-5s, a little longer "
@@ -183,7 +192,7 @@ async def describe_photo(
         {
             "role": "user",
             "content": [
-                {"type": "text", "text": f"Describe photo {index + 1} of {total} concisely and factually."},
+                {"type": "text", "text": f"Describe photo {index + 1} of {total} concisely and factually. If people appear, identify only the wife, the husband, or both; never include other people."},
                 {"type": "image_url", "image_url": {"url": url}},
             ],
         },
@@ -268,12 +277,16 @@ async def suggest_video_prompt(
 
     scene_lines = "\n".join(f"Photo {i + 1}: {d}" for i, d in enumerate(descriptions))
     mode_note = (
-        f"Mode: reference-combine ({total} separate photos of people, places, or things to combine into ONE living memory scene)"
+        f"Mode: reference-combine ({total} photos of the wife, the husband, or places/things to combine into ONE living memory scene)"
         if mode == "reference" and total >= 2
         else f"Mode: {mode} ({total} photo{'s' if total != 1 else ''})"
     )
     user_lines = [
         mode_note,
+        "The photos are of one married couple: the woman is the wife and the man is the husband. "
+        "Photos may show the wife alone, the husband alone, or both together. Use only the wife "
+        "and husband in the scene; never include or invent any other person, even if someone "
+        "appears in the background of a photo.",
         f"Output format: {output_format}",
         f"Include audio prompt: {'yes' if with_audio else 'no'}",
         f"Baseline target duration: {fallback_seconds} seconds",
@@ -288,7 +301,7 @@ async def suggest_video_prompt(
     else:
         user_lines.append("User left the direction blank: create the best photorealistic scene from the photos alone.")
     if face_notes:
-        user_lines.append("Couple's face reference photos (use them to keep the couple looking like themselves):")
+        user_lines.append("Couple's face reference photos (one group per spouse; use them only to keep the wife's and husband's faces consistent):")
         user_lines.extend(face_notes)
 
     stitch_messages = [

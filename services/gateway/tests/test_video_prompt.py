@@ -312,3 +312,44 @@ async def test_multi_photo_reference_mode_instructs_combining_people_and_places(
     assert res["status"] == "SUCCESS"
     synth_user = client.calls[3]["json"]["messages"][1]["content"]
     assert "combine into ONE living memory scene" in synth_user
+
+
+@pytest.mark.asyncio
+async def test_prompt_suggestion_knows_the_married_couple_and_never_adds_anyone_else():
+    """The prompt suggestion knows the photos are one wife and one husband and excludes anyone else."""
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx < 3:
+            return 200, {"choices": [{"message": {"content": f"Description {idx + 1}"}}]}
+        return 200, {"choices": [{"message": {"content": json.dumps({
+            "prompt": "The wife and husband share a quiet moment in the kitchen.",
+            "suggested_duration": 4,
+            "directions": [{"label": "Quiet moment", "prompt": "The wife and husband in the kitchen."}],
+            "audio_prompt": "",
+        })}}]}
+
+    client = _FakeClient(handler)
+    res = await video_prompt.suggest_video_prompt(
+        client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG],
+        face_profiles=[[_TINY_PNG], [_TINY_PNG]],
+    )
+    assert res["status"] == "SUCCESS"
+    assert len(client.calls) == 4
+    describe_system = client.calls[0]["json"]["messages"][0]["content"]
+    describe_user = client.calls[0]["json"]["messages"][1]["content"][0]["text"]
+    stitch_system = client.calls[3]["json"]["messages"][0]["content"]
+    stitch_user = client.calls[3]["json"]["messages"][1]["content"]
+    assert "one married couple" in describe_system
+    assert "the wife" in describe_system and "the husband" in describe_system
+    assert "Never invent or describe any other people" in describe_system
+    assert "identify only the wife, the husband, or both" in describe_user
+    assert "the woman is the wife and the man is the husband" in stitch_system
+    assert "Never include, add, or keep any other person" in stitch_system
+    assert "one married couple" in stitch_user
+    assert "Use only the wife and husband" in stitch_user
+    assert "never include or invent any other person" in stitch_user
+    assert "one group per spouse" in stitch_user
