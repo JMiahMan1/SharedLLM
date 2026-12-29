@@ -260,7 +260,7 @@ async def suggest_video_prompt(
     ]
     if current_prompt.strip():
         user_lines.append(
-            "The user's written direction — the scene or moment they want to recreate "
+            "The user's written direction -- the scene or moment they want to recreate "
             f"(build the video around this story): {current_prompt.strip()[:800]}"
         )
     else:
