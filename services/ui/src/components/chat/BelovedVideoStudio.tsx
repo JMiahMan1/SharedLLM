@@ -184,10 +184,12 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
     (backed && token ? updateVideoSession(token, { sendToChat: next }) : setLocalSendToChat(next));
 
   const previewUrl = useMemo(() => (result ? URL.createObjectURL(result.blob) : null), [result]);
+  const posterUrl = useMemo(() => (result && result.kind === 'video' ? URL.createObjectURL(new Blob([result.poster], { type: 'image/jpeg' })) : null), [result]);
 
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
-  }, [previewUrl]);
+    if (posterUrl) URL.revokeObjectURL(posterUrl);
+  }, [previewUrl, posterUrl]);
 
   // Stop only ends the generation; explicit close also ends and clears the session.
   // Unmounting due to a vault lock does NOT abort a token-backed generation.
@@ -577,7 +579,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
             {result && (
               <Section title="Your scene">
                 {result.kind === 'video' ? (
-                  <video controls playsInline preload="metadata" poster={result.poster instanceof Uint8Array ? undefined : result.poster} src={previewUrl ?? undefined} className="w-full rounded-xl" data-testid="beloved-video-preview" />
+                  <video controls playsInline preload="metadata" poster={posterUrl} src={previewUrl ?? undefined} className="w-full rounded-xl" data-testid="beloved-video-preview" />
                 ) : (
                   <img src={previewUrl ?? undefined} alt="Your scene as a GIF" className="w-full rounded-xl" data-testid="beloved-video-preview" />
                 )}

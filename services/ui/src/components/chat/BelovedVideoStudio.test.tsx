@@ -84,8 +84,8 @@ describe('BelovedVideoStudio', () => {
     expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('controls');
     expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('playsInline');
     expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('preload', 'metadata');
-    // Poster attribute is only present when poster data is a string URL (not binary Uint8Array).
-    expect(screen.getByTestId('beloved-video-preview')).not.toHaveAttribute('poster');
+    // Poster is available from the clip metadata and rendered on the video preview.
+    expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('poster');
     // Neither destination is selected automatically.
     expect(screen.getByTestId('beloved-video-dest-gallery')).not.toBeChecked();
     expect(screen.getByTestId('beloved-video-dest-chat')).not.toBeChecked();
