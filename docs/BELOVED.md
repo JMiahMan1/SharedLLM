@@ -410,6 +410,13 @@ Two shipped features the table above only summarises:
 - **AI video and GIF studio**: choose 1 to 10 photos (of each other or places) to create a short video or animated GIF. Describe the scene or moment you want to recreate, optionally generate prompt ideas, preview the clip, and explicitly opt in to save to the gallery, send to chat, both, download, or discard. Nothing is saved or sent automatically. Code:
   `src/components/chat/BelovedVideoStudio.tsx`, `src/components/chat/PrivateGallery.tsx`.
 
+## Face profiles
+Each spouse can save up to 4 gallery photos as a sealed face profile record. These profiles are client-side only: the server never receives plaintext photos, embeddings, or labels. A face profile lets AI generations keep the couple looking like themselves. Either spouse can add, update, or remove either face profile; server authorization requires the couple's `is_couple` gate. Face profiles appear as a discreet toggle/indicator in the Beloved video studio when both profiles are saved. When enabled, up to 2 groups of face reference photos (one group per spouse, max 4 images per group, 8 total) are forwarded to the video generation pipeline as `face_profiles` in the job payload. Generated AI media (clips/GIFs) stored in the private chat/gallery are marked with a `generated` flag, and either spouse can delete such media regardless of who saved it. The old author-only deletion rules remain for non-generated messages.
+
+See the "Either spouse can delete anything generated" section for full details on deletion permissions.
+
+
+
 ## Files
 
 - Server: `services/gateway/beloved.py`, `private_chat.is_couple`,
