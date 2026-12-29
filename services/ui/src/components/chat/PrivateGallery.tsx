@@ -14,6 +14,8 @@ import {
 } from '../../lib/belovedVideoSession';
 import { MAX_ATTACHMENT_BYTES, timeLabel, type TalkMessage } from './chatModel';
 import {
+  AI_ALBUM_ID,
+  buildAiAlbum,
   buildAlbums,
   buildGallery,
   countLabel,
@@ -223,14 +225,18 @@ export default function PrivateGallery({
   const membership = useMembership(all, opened, added);
   // Edited pictures show their newest edit; the original stays as it is, under the same blob.
   const edits = useMemo(() => currentEdits(added), [added]);
-  const items = useMemo(() => withEdits(inGallery(everything, membership.members), edits), [everything, membership.members, edits]);
+  const allItems = useMemo(() => withEdits(inGallery(everything, membership.members), edits), [everything, membership.members, edits]);
+  const generatedItems = useMemo(() => allItems.filter((item) => item.generated), [allItems]);
+  const items = useMemo(() => allItems.filter((item) => !item.generated), [allItems]);
   const [filter, setFilter] = useState<GalleryFilter>('all');
   const [sort, setSort] = useState<GallerySort>('recent');
   const videoCount = useMemo(() => items.filter((item) => item.video).length, [items]);
   const audioCount = useMemo(() => items.filter((item) => item.audio).length, [items]);
   const photoCount = items.length - videoCount - audioCount;
   const favouriteCount = useMemo(() => items.filter((item) => Boolean(galleryStats[item.blob]?.favourited)).length, [items, galleryStats]);
-  const albumViews = useMemo(() => buildAlbums(added), [added]);
+  const manualAlbumViews = useMemo(() => buildAlbums(added), [added]);
+  const aiAlbum = useMemo(() => buildAiAlbum(generatedItems), [generatedItems]);
+  const albumViews = useMemo(() => (aiAlbum ? [aiAlbum, ...manualAlbumViews] : manualAlbumViews), [aiAlbum, manualAlbumViews]);
   const [activeAlbumId, setActiveAlbumId] = useState<string | null>(null);
   const [albumNameDraft, setAlbumNameDraft] = useState('');
   const [renamingAlbum, setRenamingAlbum] = useState(false);
@@ -238,6 +244,7 @@ export default function PrivateGallery({
   const [albumBusy, setAlbumBusy] = useState(false);
   // An album that is removed simply stops being found; activeAlbum turns null and the strip shows again.
   const activeAlbum = useMemo(() => albumViews.find((album) => album.id === activeAlbumId) ?? null, [albumViews, activeAlbumId]);
+  const activeIsAiAlbum = activeAlbum?.id === AI_ALBUM_ID;
   const albums: GalleryAlbum[] = useMemo(
     () =>
       albumViews.map((album) => ({
@@ -252,9 +259,9 @@ export default function PrivateGallery({
   );
   const activeAlbumItems = useMemo(() => {
     if (!activeAlbum) return [] as GalleryItem[];
-    const byBlob = new Map(items.map((item) => [item.blob, item]));
+    const byBlob = new Map(allItems.map((item) => [item.blob, item]));
     return activeAlbum.pictures.map((blob) => byBlob.get(blob)).filter((item): item is GalleryItem => Boolean(item));
-  }, [activeAlbum, items]);
+  }, [activeAlbum, allItems]);
 
   // A filter with nothing left in it falls back to everything.
   const effectiveFilter: GalleryFilter =
@@ -277,7 +284,7 @@ export default function PrivateGallery({
   );
   const [chosen, setChosen] = useState<string | undefined>(initialBlob);
   // The viewer moves through what is on screen; a picture opened from the thread may be filtered out.
-  const viewList = chosen && !shown.some((item) => item.blob === chosen) ? items : shown;
+  const viewList = chosen && !shown.some((item) => item.blob === chosen) ? allItems : shown;
   const viewIndex = chosen ? viewList.findIndex((item) => item.blob === chosen) : -1;
   const viewing = viewIndex >= 0 ? viewList[viewIndex] : undefined;
   const decrypting = history.isLoading || entriesOpening || all.some((m) => isSealedMessage(m.message) && !(String(m.id) in opened));
@@ -752,7 +759,7 @@ export default function PrivateGallery({
   /** The gallery's pictures as plain facts for the start sheet: never the image data itself. */
   const pictures = useMemo<GalleryPicture[]>(
     () =>
-      items.map((item) => ({
+      allItems.map((item) => ({
         id: item.blob,
         blob: item.blob,
         mime: shownPicture(item).mime,
@@ -767,7 +774,7 @@ export default function PrivateGallery({
         favourited: Boolean(galleryStats[item.blob]?.favourited),
         viewCount: galleryStats[item.blob]?.total_views ?? 0,
       })),
-    [items, galleryStats],
+    [allItems, galleryStats],
   );
 
   // Albums are sealed gallery records (name and pictures live inside the encryption). The server never learns them.
@@ -788,7 +795,7 @@ export default function PrivateGallery({
   const createAlbumFromSelection = async () => {
     const picked = items.filter((item) => selectedSet.has(item.blob)).map((item) => item.blob);
     if (!picked.length || albumBusy) return;
-    const name = `Album ${albumViews.length + 1}`;
+    const name = `Album ${manualAlbumViews.length + 1}`;
     const id = newAlbumId();
     await saveAlbum({ id, name, cover: picked[0], pictures: picked }, 'Album created.');
     setActiveAlbumId(id);
@@ -870,7 +877,7 @@ export default function PrivateGallery({
   };
   const openCompare = async () => {
     if (compareBusy || selected.length !== 2) return;
-    const picked = items.filter((item) => selectedSet.has(item.blob)).slice(0, 2);
+    const picked = allItems.filter((item) => selectedSet.has(item.blob)).slice(0, 2);
     if (picked.length !== 2) return;
     if (picked.some((item) => item.video || item.audio)) {
       toast.error('Choose two pictures to compare.');
@@ -893,7 +900,7 @@ export default function PrivateGallery({
   };
 
   const openSheet = (from?: GalleryItem, hint?: SlideshowSource) => {
-    if (!items.length) return;
+    if (!allItems.length) return;
     setSheetFrom(from ?? null);
     setSheetHint(hint ?? null);
     setSheetOpen(true);
@@ -920,7 +927,7 @@ export default function PrivateGallery({
     setRememberedChoices(options);
     const album = albums.find((entry) => entry.id === options.albumId);
     const chosen = picturesForSource(pictures, options.source, { selectedIds: selected, album, dateRange: options.dateRange });
-    const byBlob = new Map(items.map((item) => [item.blob, item]));
+    const byBlob = new Map(allItems.map((item) => [item.blob, item]));
     const list = chosen.map((picture) => byBlob.get(picture.id)).filter((item): item is GalleryItem => Boolean(item));
     setSheetOpen(false);
     if (!list.length) return;
@@ -977,10 +984,10 @@ export default function PrivateGallery({
             <div className="min-w-0 flex-1">
               <h2 className="truncate text-base font-bold text-white">Gallery</h2>
               <p className="text-xs text-slate-400" data-testid="private-gallery-count">
-                {countLabel(items)}
+                {countLabel(activeAlbum ? activeAlbumItems : items)}
               </p>
             </div>
-            {items.length > 0 && (
+            {(items.length > 0 || activeAlbumItems.length > 0) && (
               <>
                 <button
                   type="button"
@@ -1055,7 +1062,7 @@ export default function PrivateGallery({
           </button>
         </div>
       )}
-      {(albumViews.length > 0 || selecting) && items.length > 0 && (
+      {(albumViews.length > 0 || selecting) && allItems.length > 0 && (
         <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-2 pb-1 sm:px-4" aria-label="Albums" data-testid="private-gallery-albums">
           <span className="shrink-0 pr-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Albums</span>
           {albumViews.map((album) => (
@@ -1077,7 +1084,7 @@ export default function PrivateGallery({
               <span className={`text-xs tabular-nums ${activeAlbumId === album.id ? 'text-rose-100' : 'text-slate-500'}`}>{album.pictures.length}</span>
             </button>
           ))}
-          {selecting && selected.length > 0 && (
+          {selecting && selected.length > 0 && !activeIsAiAlbum && (
             <button
               type="button"
               onClick={() => void createAlbumFromSelection()}
@@ -1094,7 +1101,12 @@ export default function PrivateGallery({
       {activeAlbum && (
         <div className="mx-2 mb-2 rounded-2xl border border-white/10 bg-white/5 p-3 sm:mx-4" data-testid="private-gallery-album-header">
           <div className="flex flex-wrap items-center gap-2">
-            {renamingAlbum ? (
+            {activeIsAiAlbum ? (
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-white" data-testid="private-gallery-album-title">{activeAlbum.name}</p>
+                <p className="text-xs text-slate-400">{activeAlbum.pictures.length} {activeAlbum.pictures.length === 1 ? 'picture' : 'pictures'}</p>
+              </div>
+            ) : renamingAlbum ? (
               <>
                 <label className="sr-only" htmlFor="album-name-input">Album name</label>
                 <input
@@ -1119,14 +1131,18 @@ export default function PrivateGallery({
                 </button>
               </>
             )}
-            <button type="button" onClick={() => setReorderAlbum((value) => !value)} aria-pressed={reorderAlbum} data-testid="private-gallery-album-reorder" className={`min-h-11 rounded-xl px-3 text-sm font-semibold ${reorderAlbum ? 'bg-amber-500/25 text-amber-100 ring-1 ring-amber-400/40' : 'bg-white/10 text-slate-100 hover:bg-white/15'}`}>
+            {!activeIsAiAlbum && (
+              <button type="button" onClick={() => setReorderAlbum((value) => !value)} aria-pressed={reorderAlbum} data-testid="private-gallery-album-reorder" className={`min-h-11 rounded-xl px-3 text-sm font-semibold ${reorderAlbum ? 'bg-amber-500/25 text-amber-100 ring-1 ring-amber-400/40' : 'bg-white/10 text-slate-100 hover:bg-white/15'}`}>
               {reorderAlbum ? 'Done reordering' : 'Reorder'}
             </button>
-            <button type="button" onClick={() => void deleteActiveAlbum()} disabled={albumBusy} data-testid="private-gallery-album-remove" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60">
+            )}
+            {!activeIsAiAlbum && (
+              <button type="button" onClick={() => void deleteActiveAlbum()} disabled={albumBusy} data-testid="private-gallery-album-remove" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60">
               <Trash2 size={14} aria-hidden /> Remove album
             </button>
+            )}
           </div>
-          <p className="mt-2 text-xs text-slate-400">The name and pictures in this album are sealed on this device. The server cannot read them.</p>
+          <p className="mt-2 text-xs text-slate-400">{activeIsAiAlbum ? 'AI-generated scenes and GIFs. Kept separate from real photos.' : 'The name and pictures in this album are sealed on this device. The server cannot read them.'}</p>
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[max(1rem,var(--safe-bottom))] pt-0 sm:px-4">
@@ -1140,18 +1156,16 @@ export default function PrivateGallery({
             {errorText(history.error, 'Could not load older pictures; showing the newest.')}
           </p>
         )}
-        {!items.length && decrypting && (
+        {!shown.length && decrypting && (
           <p className="flex items-center justify-center gap-2 py-12 text-sm text-slate-400">
             <Loader2 size={14} className="animate-spin" /> Decrypting...
           </p>
         )}
-        {!items.length && !decrypting && (
+        {!shown.length && !decrypting && (
           <p className="flex flex-col items-center gap-2 py-12 text-center text-sm text-slate-400">
             <Images size={28} aria-hidden />
-            <span className="font-semibold text-slate-200" data-testid="private-gallery-empty">Nothing in the gallery yet.</span>
-            <span className="max-w-sm">
-              Add pictures from the chat with Add to gallery (or answer one with &ldquo;save to gallery&rdquo;), or add pictures here without sending them.
-            </span>
+            <span className="font-semibold text-slate-200" data-testid="private-gallery-empty">{generatedItems.length > 0 ? 'Your real gallery is empty.' : 'Nothing in the gallery yet.'}</span>
+            <span className="max-w-sm">{generatedItems.length > 0 ? 'Your AI-generated scenes and GIFs are in the AI album.' : 'Add pictures from the chat with Add to gallery (or answer one with &ldquo;save to gallery&rdquo;), or add pictures here without sending them.'}</span>
           </p>
         )}
         <div ref={gridRef}>
@@ -1332,6 +1346,7 @@ export default function PrivateGallery({
             </button>
           )}
           {activeAlbum ? (
+            activeIsAiAlbum ? null : (
             <>
               <button
                 type="button"
@@ -1352,6 +1367,7 @@ export default function PrivateGallery({
                 <Images size={15} aria-hidden /> Set as cover
               </button>
             </>
+            )
           ) : (
             <>
               <button
@@ -1363,7 +1379,7 @@ export default function PrivateGallery({
               >
                 <FolderPlus size={15} aria-hidden /> New album
               </button>
-              {albumViews.length > 0 && (
+              {manualAlbumViews.length > 0 && (
                 <label className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-3 text-sm font-semibold text-rose-100">
                   <span>Add to</span>
                   <select
@@ -1372,14 +1388,14 @@ export default function PrivateGallery({
                     defaultValue=""
                     disabled={albumBusy}
                     onChange={(event) => {
-                      const album = albumViews.find((entry) => entry.id === event.target.value);
+                      const album = manualAlbumViews.find((entry) => entry.id === event.target.value);
                       event.target.value = '';
                       if (album) void addSelectionToAlbum(album);
                     }}
                     className="min-h-11 rounded-xl bg-transparent text-sm font-semibold text-white outline-none"
                   >
                     <option value="" disabled>Choose album</option>
-                    {albumViews.map((album) => (
+                    {manualAlbumViews.map((album) => (
                       <option key={album.id} value={album.id}>{album.name}</option>
                     ))}
                   </select>
@@ -1532,7 +1548,7 @@ export default function PrivateGallery({
         <PrivateGalleryImport
           token={token}
           vault={vault}
-          known={knownFrom(items)}
+          known={knownFrom(allItems)}
           onClose={() => setImporting(false)}
           onAdded={() => void entries.refetch()}
         />

@@ -645,6 +645,26 @@ export function buildAlbums(entries: OpenedEntry[]): GalleryAlbumView[] {
 }
 
 /** The sealed-to-be record that writes an album's state (an empty name removes it). */
+/** The automatic album that keeps every AI-generated picture and clip together, apart from real ones. */
+export const AI_ALBUM_ID = 'ai-generated';
+export const AI_ALBUM_NAME = 'AI';
+
+/** All AI-generated gallery media as a read-only album, or null when there is none. */
+export function buildAiAlbum(items: GalleryItem[]): GalleryAlbumView | null {
+  const generated = items.filter((item) => item.generated);
+  if (!generated.length) return null;
+  return {
+    id: AI_ALBUM_ID,
+    name: AI_ALBUM_NAME,
+    cover: generated[0].blob,
+    pictures: generated.map((item) => item.blob),
+    at: Math.max(0, ...generated.map((item) => item.when)),
+    own: true,
+    byName: AI_ALBUM_NAME,
+    entryId: '',
+  };
+}
+
 export function albumRecord(album: { id: string; name: string; cover?: string; pictures: string[]; updated_at?: number }): GalleryAlbum & { p: string } {
   return padded({
     t: 'gallery_album',

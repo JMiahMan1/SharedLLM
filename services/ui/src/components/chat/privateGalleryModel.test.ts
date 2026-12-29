@@ -29,7 +29,9 @@ import {
   type GalleryItem,
   type Opened,
   type OpenedEntry,
-} from './privateGalleryModel';
+  AI_ALBUM_ID,
+  AI_ALBUM_NAME,
+  buildAiAlbum,} from './privateGalleryModel';
 import type { VideoPayload } from '../../lib/privateChatCrypto';
 
 const me = new Set(['alex']);
@@ -506,5 +508,24 @@ describe('a voice note in the gallery', () => {
     expect(filterGallery(items, 'favourites', stats).map((i) => i.blob)).toEqual(['c', 'a']);
     expect(sortGallery(items, 'most_viewed', stats).map((i) => i.blob)).toEqual(['c', 'a', 'b']);
     expect(sortGallery(items, 'recent', stats).map((i) => i.blob)).toEqual(['c', 'b', 'a']);
+  });
+});
+
+
+describe('automatic AI album', () => {
+  it('collects only AI-generated items and stays hidden when there are none', () => {
+    const fake = (blob: string, generated = false, when = 0) => ({ blob, generated, when } as GalleryItem);
+    expect(buildAiAlbum([fake('a'), fake('b')])).toBeNull();
+    const album = buildAiAlbum([fake('a'), fake('b', true, 10), fake('c', true, 20)]);
+    expect(album).toMatchObject({
+      id: AI_ALBUM_ID,
+      name: AI_ALBUM_NAME,
+      cover: 'b',
+      pictures: ['b', 'c'],
+      own: true,
+      byName: AI_ALBUM_NAME,
+      entryId: '',
+      at: 20,
+    });
   });
 });
