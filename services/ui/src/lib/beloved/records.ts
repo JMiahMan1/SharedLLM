@@ -40,14 +40,14 @@ export const MAX_CHILDREN = 20;
 /** At most this many face photos per spouse's face profile. */
 export const MAX_FACE_PHOTOS = 4;
 
-/** One face reference photo: an encrypted blob already in the chat's store, not a copy. */
+/** One face reference photo: an encrypted blob in the chat's store (from the private gallery or chosen from the phone), not a copy. */
 export interface FacePhoto {
   blob: string;
   mime: string;
   name?: string;
 }
 
-/** One spouse's face profile: references to photos already in their private gallery. */
+/** One spouse's face profile: references to encrypted photos from the private gallery or this phone. */
 export interface FaceRecord {
   b: 'face';
   /** Whose face this profile is (a username: the couple member the photos show). */
