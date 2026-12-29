@@ -1261,6 +1261,63 @@ def not_found_message(what: str, searched: list[str], skipped: list[str]) -> str
     return msg
 
 
+def _spoken_search_words(title: str) -> list[str]:
+    """Words a follow-up answer may use to pick a search result by its title."""
+    words = [w for w in re.findall(r"[a-z0-9']+", clean_title(title).lower()) if w]
+    joined = " ".join(words)
+    return list(dict.fromkeys([*words, *([joined] if joined else [])]))
+
+
+async def search_media(req: MediaPlayRequest) -> ExecutionResult:
+    """Search the ready media libraries (Music Assistant, Audiobookshelf) and offer a choice.
+
+    A search is a read: nothing plays and no player is needed. The choices returned in
+    ``detail.choice`` are the same pick shape ``/execute/media/play`` accepts, so
+    "number two" or a title from the list plays on the device that asked.
+    """
+    ctx = req.user_context
+    title, group, _kind = split_kind(req.query or "", req.media_type)
+    title = title.strip()
+    if not title:
+        return ExecutionResult.fail("What should I search for?", service=SERVICE,
+                                    detail={"route": "none", "reason": "empty_query"})
+    sources = [s for s in await discover_sources(ctx, screen=False, wants_video=False)
+               if s.key in ("music_assistant", "audiobookshelf")]
+    ready = [s for s in sources if s.ready]
+    if not ready:
+        why = " ".join(f"{s.label}: {s.why}." for s in sources if not s.ready)
+        msg = "No music or audiobook source is set up yet. Add one in Accounts & Integrations."
+        if why:
+            msg = f"I couldn't search: {why}"
+        return ExecutionResult.ok(msg, service=SERVICE,
+                                  detail={"route": "none", "searched": [], "skipped": [s.label for s in sources if not s.ready]})
+    ranked, what, _by, searched, skipped = await collect(ctx, ready, title)
+    if group:
+        named = [c for c in ranked if c.group == group]
+        if named:
+            ranked = named
+    results = [c for c in ranked if c.score >= 0.35][:5]
+    if not results:
+        return ExecutionResult.ok(not_found_message(what, searched, skipped), service=SERVICE,
+                                  detail={"route": "none", "query": what, "searched": searched,
+                                          "skipped": skipped, "results": []})
+    options = [{
+        "label": clean_title(c.title),
+        "words": list(dict.fromkeys([*_spoken_search_words(c.title), *choice_words(c)])),
+        "pick": c.as_pick(),
+    } for c in results]
+    if len(results) == 1:
+        message = f"I found {results[0].spoken()}. Do you want me to play it?"
+    else:
+        numbered = "; ".join(f"{i}. {clean_title(c.title)}" for i, c in enumerate(results, 1))
+        message = f"I found {len(results)} matches: {numbered}. Which one would you like?"
+    return ExecutionResult.ok(message, service=SERVICE, detail={
+        "route": "ask", "query": what, "searched": searched, "skipped": skipped,
+        "results": [c.as_pick() for c in results],
+        "choice": {"list": len(options) > 3, "query": what, "entity_id": req.entity_id, "options": options},
+    })
+
+
 async def play_pick(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionResult:
     """Play the option a person chose after a question, after checking its source is still usable."""
     try:

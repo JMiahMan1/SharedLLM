@@ -103,3 +103,17 @@ def test_skip_and_stop_pick_the_named_player_that_is_playing():
     # No player named: the last one used, while it plays.
     assert pick("skip this track", players, media_type="transport", cached_device="media_player.den_tv_cast") \
         == "media_player.den_tv_cast"
+
+
+def test_configured_wake_words_travel_with_the_trusted_voice_context(monkeypatch):
+    monkeypatch.setattr(gateway_main, "INTERNAL_SECRET", "s3cret")
+    ctx = gateway_main._voice_context_from(_request("s3cret"), {"voice_context": {
+        "area": "Den", "wake_word": "Hey Computer",
+        "wake_words": ["Hey Computer", "Okay Computer", "Hey Computer", "", 4],
+    }})
+    assert ctx == {"area": "Den", "wake_word": "Hey Computer",
+                   "wake_words": ["Hey Computer", "Okay Computer"]}
+    # Untrusted callers cannot supply wake words.
+    ctx = gateway_main._voice_context_from(_request("wrong"), {"voice_context": {
+        "area": "Den", "wake_words": ["Hey Computer"]}})
+    assert ctx is None

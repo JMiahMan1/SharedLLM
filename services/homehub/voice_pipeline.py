@@ -2727,6 +2727,15 @@ class SatelliteVoice:
             "language": settings.language,
         }
         # "Play music" with no device named plays here, on the satellite's own speaker (gateway fast path).
+        active_wakes: list[str] = []
+        for wake_id in self.active_wake_words:
+            phrase = self.wake_words.get(wake_id)
+            if phrase and phrase not in active_wakes:
+                active_wakes.append(phrase)
+        if run.wake_word and run.wake_word not in active_wakes:
+            active_wakes.append(run.wake_word)
+        if active_wakes:
+            ctx["wake_words"] = active_wakes
         player = self.own_media_player()
         if player:
             ctx["media_player"] = player

@@ -1297,6 +1297,14 @@ async def execute_media_find(req: MediaPlayRequest):
     return await media_finder.find_only(_with_hub_login(req))
 
 
+@app.post("/execute/media/search", response_model=ExecutionResult)
+async def execute_media_search(req: MediaPlayRequest):
+    """Search Music Assistant and Audiobookshelf and offer a playable choice (media_finder.search_media)."""
+    from services.execution import media_finder
+
+    return await media_finder.search_media(_with_hub_login(req))
+
+
 @app.post("/execute/media/resolve_stream", response_model=ExecutionResult)
 async def execute_media_resolve_stream(req: ResolveStreamRequest):
     from services.execution.handlers import video as video_handler

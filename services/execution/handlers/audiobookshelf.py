@@ -9,7 +9,14 @@ import re
 from datetime import datetime
 
 from services.common import chapter_numbers, ma_identity
-from services.common.media_titles import clean_title
+from services.common.media_titles import (
+    MATCH_THRESHOLD,
+    NEAR_EXACT,
+    clean_title,
+    series_position_score,
+    series_query,
+    title_score,
+)
 from services.execution import abs_client, abs_podcasts, abs_session_state, ha_client, media_vocabulary
 from services.execution.schemas import AudiobookshelfRequest, ExecutionResult
 from services.shared import ma_library
@@ -69,7 +76,7 @@ async def handle_audiobookshelf(req: AudiobookshelfRequest) -> ExecutionResult:
         except Exception as exc:
             log.warning(f"[abs] could not resolve device_name {req.device_name!r}: {exc}")
             req.entity_id = None
-    if not req.entity_id and getattr(req, "device_name", None):
+    if not req.entity_id and getattr(req, "device_name", None) and req.action in _PLAYBACK_ACTIONS:
         return ExecutionResult(
             status="FAILURE",
             message=f"I couldn't find a speaker in {req.device_name}.",
@@ -217,6 +224,77 @@ def _is_unplayable_abs_book(item: dict) -> bool:
     )
 
 
+def _series_entries(item: dict) -> list[tuple[str, int | float | None]]:
+    """Series name and position pairs from an Audiobookshelf item's metadata."""
+    meta = (item.get("media") or {}).get("metadata") or {}
+    entries: list[tuple[str, int | float | None]] = []
+
+    def _position(raw) -> int | float | None:
+        m = re.search(r"\d+(?:\.\d+)?", str(raw or ""))
+        if not m:
+            return None
+        value = float(m.group(0))
+        return int(value) if value.is_integer() else value
+
+    for entry in meta.get("series") or []:
+        if not isinstance(entry, dict):
+            continue
+        inner = entry.get("series") if isinstance(entry.get("series"), dict) else {}
+        name = str(inner.get("name") or entry.get("name") or "").strip()
+        position = _position(entry.get("position") if entry.get("position") is not None
+                             else entry.get("sequence") if entry.get("sequence") is not None
+                             else inner.get("position"))
+        if name and (name, position) not in entries:
+            entries.append((name, position))
+    raw = str(meta.get("seriesName") or "")
+    parts = re.split(r",\s*(?=[^,]*#)", raw) if "#" in raw else ([raw] if raw else [])
+    for part in parts:
+        found = re.search(r"#\s*([\w.\-]+)\s*$", part)
+        name = part[: found.start()].strip() if found else part.strip()
+        position = _position(found.group(1) if found else None)
+        if name and (name, position) not in entries:
+            entries.append((name, position))
+    return entries
+
+
+def _catalogue_score(item: dict, query: str) -> float:
+    """How well one library book matches a spoken title or series request."""
+    meta = (item.get("media") or {}).get("metadata") or {}
+    title = str(meta.get("title") or "")
+    score = title_score(query, title)
+    subtitle = str(meta.get("subtitle") or "")
+    if subtitle:
+        score = max(score, title_score(query, subtitle, cap=NEAR_EXACT))
+    for name, position in _series_entries(item):
+        if position is not None:
+            score = max(score, series_position_score(query, name, position))
+    return score
+
+
+async def _book_catalogue(abs_url: str, abs_key: str) -> list[dict]:
+    """Every playable book in the book library; empty when it cannot be read."""
+    try:
+        items = await abs_client.get_book_library_items(abs_url, abs_key)
+    except Exception as exc:
+        log.warning(f"[abs] could not read the book library for local matching: {exc}")
+        return []
+    if isinstance(items, dict):
+        return []
+    return [item for item in items if isinstance(item, dict) and item.get("id") and not _is_unplayable_abs_book(item)]
+
+
+async def _catalogue_matches(abs_url: str, abs_key: str, query: str) -> list[dict]:
+    """Library books matching ``query`` by title, subtitle or series position, best first."""
+    items = await _book_catalogue(abs_url, abs_key)
+    if not items:
+        return []
+    _learn_names(items)
+    scored = [(_catalogue_score(item, query), item) for item in items]
+    scored = [(score, item) for score, item in scored if score >= MATCH_THRESHOLD]
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    return [item for _score, item in scored]
+
+
 async def _handle_search(abs_url: str, abs_key: str, req) -> ExecutionResult:
     if not req.query:
         return ExecutionResult(status="FAILURE", message="Search query is required.", service="audiobookshelf")
@@ -358,17 +436,55 @@ async def _handle_search(abs_url: str, abs_key: str, req) -> ExecutionResult:
                 if isinstance(item, dict):
                     _add_book(item)
 
+    # Audiobookshelf's server search is literal: a numbered series request ("Dork Diaries 4")
+    # or a title with a subtitle finds nothing when the metadata stores the number in the series
+    # name. Fall back to the same title/series matching used by play and list requests.
+    if not book_summaries and (series_query(q)[1] is not None or re.search(r"\d", q)):
+        for item in await _catalogue_matches(abs_url, abs_key, q):
+            _add_book(item)
+            if len(book_summaries) >= req.limit:
+                break
+
     total = len(book_summaries) + len(podcast_summaries) + len(authors)
+    options: list[dict] = []
+    for book in book_summaries[:5]:
+        options.append({
+            "label": clean_title(book.get("title") or ""),
+            "words": _title_words(book.get("title") or ""),
+            "pick": {
+                "source": "audiobookshelf", "kind": "audiobook",
+                "title": book.get("title") or "", "ident": book.get("id") or "",
+                "by": book.get("author") or "", "score": 1.0, "extra": {},
+            },
+        })
+    for podcast in podcast_summaries[: max(0, 5 - len(options))]:
+        options.append({
+            "label": clean_title(podcast.get("title") or ""),
+            "words": _title_words(podcast.get("title") or ""),
+            "pick": {
+                "source": "audiobookshelf", "kind": "podcast",
+                "title": podcast.get("title") or "", "ident": podcast.get("id") or "",
+                "by": podcast.get("author") or "", "score": 1.0, "extra": {},
+            },
+        })
+    detail = {
+        "books": book_summaries[: req.limit],
+        "podcasts": podcast_summaries[: req.limit],
+        "authors": list(authors.values())[: req.limit],
+        "total": total,
+    }
+    if options:
+        detail["choice"] = {
+            "list": len(options) > 3,
+            "query": req.query,
+            "entity_id": req.entity_id,
+            "options": options,
+        }
     return ExecutionResult(
         status="SUCCESS",
         message=f"Found {total} result(s) for '{req.query}'.",
         service="audiobookshelf",
-        detail={
-            "books": book_summaries[: req.limit],
-            "podcasts": podcast_summaries[: req.limit],
-            "authors": list(authors.values())[: req.limit],
-            "total": total,
-        },
+        detail=detail,
     )
 
 
@@ -381,6 +497,11 @@ async def _handle_play(abs_url: str, abs_key: str, req) -> ExecutionResult:
     elif req.query:
         search = await abs_client.search_library(abs_url, abs_key, req.query, limit=1)
         if "error" not in search and not search.get("results"):
+            # A numbered series ("Dork Diaries 4") or subtitle is literal for ABS's
+            # substring search. Match it against the catalogue by title/series position.
+            matches = await _catalogue_matches(abs_url, abs_key, req.query)
+            if matches:
+                return await _play_book_session(abs_url, abs_key, req, str(matches[0]["id"]))
             # A misheard title or author ("Ginny B. Jones"): the library name it most likely was.
             corrected = await _corrected_book_query(abs_url, abs_key, req.query)
             if corrected:
@@ -1058,7 +1179,7 @@ def _title_words(title: str) -> list[str]:
     words = [w for w in re.sub(r"[^a-z0-9' ]+", " ", title.lower()).split() if w]
     if not words:
         return []
-    return list(dict.fromkeys(words + [" ".join(words)]))
+    return list(dict.fromkeys([*words, " ".join(words)]))
 
 
 async def _handle_list_by(abs_url: str, abs_key: str, req) -> ExecutionResult:
@@ -1262,7 +1383,18 @@ async def _handle_libraries(abs_url: str, abs_key: str) -> ExecutionResult:
 
 
 async def _handle_list(abs_url: str, abs_key: str, req) -> ExecutionResult:
-    result = await abs_client.get_library_items(abs_url, abs_key, req.library_id or "", limit=req.limit, page=req.page)
+    library_id = getattr(req, "library_id", None) or ""
+    if not library_id:
+        libs_res = await abs_client.get_libraries(abs_url, abs_key)
+        if "error" in libs_res:
+            return ExecutionResult(status="FAILURE", message=libs_res["error"], service="audiobookshelf")
+        libraries = [lib for lib in libs_res.get("libraries", []) if lib.get("id")]
+        books = [lib for lib in libraries if "podcast" not in (lib.get("mediaType") or "").lower()]
+        chosen = (books or libraries)[0] if libraries else None
+        if chosen is None:
+            return ExecutionResult(status="FAILURE", message="No Audiobookshelf libraries found.", service="audiobookshelf")
+        library_id = chosen["id"]
+    result = await abs_client.get_library_items(abs_url, abs_key, library_id, limit=req.limit, page=req.page)
     if "error" in result:
         return ExecutionResult(status="FAILURE", message=result["error"], service="audiobookshelf")
 

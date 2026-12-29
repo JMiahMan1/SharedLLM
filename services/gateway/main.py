@@ -5280,6 +5280,21 @@ def _voice_context_from(request: Request, body: dict) -> dict | None:
     out["media_player"] = player if player and re.fullmatch(r"media_player\.[a-z0-9_]+", player) else None
     if raw.get("whispered") is True:
         out["whispered"] = True
+    wake_word = text("wake_word", 80)
+    if wake_word:
+        out["wake_word"] = wake_word
+    raw_wakes = raw.get("wake_words")
+    wakes: list[str] = []
+    if isinstance(raw_wakes, str):
+        raw_wakes = [raw_wakes]
+    if isinstance(raw_wakes, (list, tuple)):
+        for item in raw_wakes[:8]:
+            if isinstance(item, str):
+                phrase = " ".join(item.strip().split())[:80]
+                if phrase and phrase not in wakes:
+                    wakes.append(phrase)
+    if wakes:
+        out["wake_words"] = wakes
     return {k: v for k, v in out.items() if v}
 
 
@@ -6333,6 +6348,20 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         if heard != query:
             log.info(f"[Heard] {query!r} taken as {heard!r}")
             query = heard
+    if not grounded:
+        configured_wakes: list[str] = []
+        if isinstance(voice_context, dict):
+            raw_wakes = voice_context.get("wake_words")
+            if isinstance(raw_wakes, list):
+                configured_wakes.extend(str(w) for w in raw_wakes if isinstance(w, str))
+            elif isinstance(raw_wakes, str):
+                configured_wakes.append(raw_wakes)
+            if isinstance(voice_context.get("wake_word"), str):
+                configured_wakes.append(voice_context["wake_word"])
+        cleaned_wake = fast_media.strip_wake_words(str(query), wake_words=configured_wakes)
+        if cleaned_wake and cleaned_wake != query:
+            log.info("[Heard] wake word removed")
+            query = cleaned_wake
 
     # The answer to "Harbor: the song, or the audiobook?" (or "Do you want me to read it?"):
     # the option the person named, played on the device that asked (fast_media.py). A pending
@@ -6474,6 +6503,13 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         # asks, so they keep their paths.
         log.info(f"[FastPath] audiobook chapter request: {fast_media.strip_request_filler(query)}")
         intent, confidence = "play_media", 1.0
+    if not grounded:
+        search_ask_cls = fast_media.parse_media_search_request(query)
+        if search_ask_cls is not None:
+            # "Search ABS for Dork Diaries 4": a plain search is answered by the libraries
+            # directly, never sent to the model to guess a tool call.
+            log.info(f"[FastPath] media search request ({search_ask_cls[0].source})")
+            intent, confidence = "play_media", 1.0
     if not grounded and is_plain_media_command(query):
         # "Can you skip this track?" scored 0.79 and went to the model, which said it
         # skipped and called nothing. A plain skip/stop/pause is never the model's job.
@@ -6866,6 +6902,7 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         }
         endpoint = endpoint_map.get(intent)
         direct_answer: str | None = None  # an answer that needs no execution call
+        search_ask = None
         if endpoint:
             exec_payload: dict = {
                 "user_context": creds.model_dump(),
@@ -6893,6 +6930,14 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                 svc_base = EXECUTION_SVC
             elif intent == "play_media":
                 media_query, named_device = extract_media_place(query, media_entities or [])
+                if not grounded:
+                    parsed_search = fast_media.parse_media_search_request(
+                        query, is_device=lambda d: resolve_media_target(query, media_entities or [], requested_device=d) is not None)
+                    if parsed_search is not None:
+                        search_ask, search_device = parsed_search
+                        if search_device is not None:
+                            named_device = search_device
+                            resolved_entity = resolve_media_target(query, media_entities or [], requested_device=search_device)
                 # "read <title>" / "read me <title>"
                 m_read = re.match(r"^read(?:\s+me)?\s+(.+?)(?:\s+on\s+(.+))?$", query.strip(), flags=re.IGNORECASE)
                 if m_read and not media_query:
@@ -6944,7 +6989,29 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                 area = (voice_context or {}).get("area") if isinstance(voice_context, dict) else None
                 device_name = area if not named_device and area else named_device
 
-                if book_ask is not None:
+                if search_ask is not None:
+                    log.info(f"[FastPath] media search ({search_ask.source}): {search_ask.query!r} kind={search_ask.media_type}")
+                    if search_ask.source == "audiobookshelf":
+                        exec_payload = {
+                            "user_context": creds.model_dump(),
+                            "entity_id": resolved_entity,
+                            "device_name": device_name,
+                            "action": "search",
+                            "query": search_ask.query,
+                            "limit": 5,
+                        }
+                        endpoint = "/execute/audiobookshelf"
+                    else:
+                        exec_payload = {
+                            "user_context": creds.model_dump(),
+                            "entity_id": resolved_entity,
+                            "device_name": device_name,
+                            "query": search_ask.query,
+                            "media_type": search_ask.media_type,
+                        }
+                        endpoint = "/execute/media/search"
+                    svc_base = EXECUTION_SVC
+                elif book_ask is not None:
                     ask = book_ask[0]
                     if ask.mine and creds.user == fast_media.HOUSEHOLD_USER:
                         log.info(f"[FastPath] '{query}' asks for the speaker's own audiobook; the speaker was not recognised")
@@ -7056,6 +7123,10 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                 exec_data = await read_execution_reply(exec_resp, endpoint)
                 ans = str(exec_data.get("message") or "Action completed.")
             exec_detail = exec_data.get("detail")
+            if search_ask is not None and isinstance(exec_detail, dict):
+                spoken_search = fast_media.search_answer(exec_detail)
+                if spoken_search:
+                    ans = spoken_search
             exec_choice = exec_detail.get("choice") if isinstance(exec_detail, dict) else None
             if intent == "play_media" and isinstance(exec_choice, dict):
                 # A question ("Harbor: the song, or the audiobook?"): its answer comes as the next request.
