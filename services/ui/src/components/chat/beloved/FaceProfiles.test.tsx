@@ -6,6 +6,7 @@ import type { PrivateVault } from '../../../lib/privateChatCrypto';
 import type { FacePhoto } from '../../../lib/beloved/records';
 
 const getPrivateGallery = vi.hoisted(() => vi.fn());
+const getPrivateMessages = vi.hoisted(() => vi.fn());
 const uploadPrivateBlob = vi.hoisted(() => vi.fn());
 const deletePrivateBlob = vi.hoisted(() => vi.fn());
 const pickerOpening = vi.hoisted(() => vi.fn());
@@ -14,6 +15,7 @@ const pickerDone = vi.hoisted(() => vi.fn());
 vi.mock('../../../services/api', () => ({
   api: {
     getPrivateGallery,
+    getPrivateMessages,
     uploadPrivateBlob,
     deletePrivateBlob,
   },
@@ -32,6 +34,8 @@ vi.mock('../usePrivatePicture', () => ({
 const GALLERY_BLOB = 'a'.repeat(32);
 const PHONE_BLOB = 'b'.repeat(32);
 const SAVED_PHONE_BLOB = 'c'.repeat(32);
+const CHAT_GALLERY_BLOB = 'd'.repeat(32);
+const SEALED_MESSAGE = '🔒 Encrypted message\n\n```jarvis-envelope\n{"kind":"sealed","title":"Encrypted message","v":1,"iv":"a","ct":"b"}\n```jarvis-envelope';
 
 function dataWith(photosByWho: Record<string, FacePhoto[]> = {}) {
   const save = vi.fn(async (kind: string, record: unknown) => {
@@ -73,12 +77,15 @@ function makeVault() {
     const sealed = plain.slice();
     return sealed;
   });
-  const openRecord = vi.fn(async () => ({ t: 'image', blob: GALLERY_BLOB, mime: 'image/jpeg', name: 'Gallery photo' }));
-  return { vault: { encrypt, openRecord } as unknown as PrivateVault, encrypt, openRecord };
+  const open = vi.fn(async () => ({ t: 'added', blob: GALLERY_BLOB, mime: 'image/jpeg', name: 'Gallery photo', added_at: 1 }));
+  const openRecord = vi.fn(async () => ({ t: 'added', blob: GALLERY_BLOB, mime: 'image/jpeg', name: 'Gallery photo', added_at: 1 }));
+  return { vault: { encrypt, open, openRecord } as unknown as PrivateVault, encrypt, open, openRecord };
 }
 
 beforeEach(() => {
   getPrivateGallery.mockReset();
+  getPrivateMessages.mockReset();
+  getPrivateMessages.mockResolvedValue({ detail: { messages: [] } });
   uploadPrivateBlob.mockReset();
   deletePrivateBlob.mockReset();
   pickerOpening.mockReset();
@@ -126,6 +133,42 @@ describe('FaceProfiles picker sources', () => {
       photos: [{ blob: PHONE_BLOB, mime: 'image/jpeg', name: 'phone.jpg' }],
     });
     await waitFor(() => expect(screen.queryByTestId('face-picker')).not.toBeInTheDocument());
+  });
+
+  it('includes photos sent in the chat that are in the private gallery', async () => {
+    getPrivateGallery.mockResolvedValue({ entries: [] });
+    getPrivateMessages.mockResolvedValue({
+      detail: {
+        messages: [
+          {
+            id: 7,
+            actor_type: 'users',
+            actor_id: 'sam',
+            actor_display_name: 'Sam',
+            timestamp: 100,
+            message: SEALED_MESSAGE,
+          },
+        ],
+      },
+    });
+    const { data, save } = dataWith();
+    const encrypt = vi.fn(async (plain: Uint8Array<ArrayBuffer>) => plain.slice());
+    const open = vi.fn(async () => ({ t: 'image', blob: CHAT_GALLERY_BLOB, mime: 'image/jpeg', name: 'Sent photo' }));
+    const vault = { encrypt, open, openRecord: vi.fn() } as unknown as PrivateVault;
+
+    render(<FaceProfiles data={data} token="room one" vault={vault} />);
+    fireEvent.click(screen.getByTestId('beloved-face-profile-alex'));
+
+    await waitFor(() => expect(screen.getAllByTestId('face-picker-photo')).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('face-picker-photo'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][1]).toEqual({
+      b: 'face',
+      who: 'alex',
+      photos: [{ blob: CHAT_GALLERY_BLOB, mime: 'image/jpeg', name: 'Sent photo' }],
+    });
   });
 
   it('keeps saved phone-only photos and supports mixing them with gallery photos', async () => {

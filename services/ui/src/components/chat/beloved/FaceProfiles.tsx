@@ -9,13 +9,31 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Image, ImageMinus, ImagePlus, Loader2, Plus, Smartphone, User, X, Users2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
-import type { PrivateVault } from '../../../lib/privateChatCrypto';
+import { isSealedMessage, type PrivateVault } from '../../../lib/privateChatCrypto';
 import { MAX_PICTURE_BYTES, pictureType } from '../../../lib/galleryImport';
 import { pickerDone, pickerOpening } from '../../../lib/privateChatSession';
 import { noSave, usePrivatePicture } from '../usePrivatePicture';
+import type { TalkMessage } from '../chatModel';
+import {
+  buildGallery,
+  galleryMembership,
+  inGallery,
+  shownPicture,
+  type Opened,
+  type OpenedEntry,
+} from '../privateGalleryModel';
+import { currentEdits, withEdits } from '../privateGalleryEdits';
 import { MAX_FACE_PHOTOS, type FacePhoto, type FaceRecord } from '../../../lib/beloved/records';
 import { Card } from './BelovedUi';
 import type { BelovedData } from './useBeloved';
+
+/** The gateway answers at most this many messages a page; the gallery reads one page. */
+const GALLERY_HISTORY = 200;
+
+function detailMessages(response: unknown): TalkMessage[] {
+  const detail = (response as { detail?: { messages?: unknown } } | undefined)?.detail;
+  return Array.isArray(detail?.messages) ? (detail.messages as TalkMessage[]) : [];
+}
 
 /** One gallery photo offered for a face profile, opened on this phone. */
 interface GalleryPhoto {
@@ -163,19 +181,51 @@ function FaceProfilePicker({
     let live = true;
     void (async () => {
       try {
-        const res = await api.getPrivateGallery(token);
+        // Same source as the private gallery: pictures sent in the chat that
+        // are in the gallery, plus pictures added straight to it. Reading only
+        // the added entries would hide most of the couple's gallery.
+        const [historyResult, entriesResult] = await Promise.allSettled([
+          api.getPrivateMessages(token, GALLERY_HISTORY),
+          api.getPrivateGallery(token),
+        ]);
+        if (historyResult.status === 'rejected' && entriesResult.status === 'rejected') {
+          throw historyResult.reason;
+        }
+        const messages = historyResult.status === 'fulfilled' ? detailMessages(historyResult.value) : [];
+        const openedMessages: Record<string, Opened> = {};
+        await Promise.all(
+          messages.map(async (message) => {
+            if (typeof message.id !== 'number' || !isSealedMessage(message.message)) return;
+            openedMessages[String(message.id)] =
+              (await vault.open(message.message).catch(() => null)) ?? 'unreadable';
+          }),
+        );
+        const openedEntries: OpenedEntry[] = [];
+        if (entriesResult.status === 'fulfilled') {
+          for (const entry of entriesResult.value.entries) {
+            const payload = await vault.open(entry.sealed).catch(() => null);
+            openedEntries.push({
+              id: entry.id,
+              at: entry.at,
+              own: entry.own,
+              byName: entry.by_name,
+              ...(entry.generated ? { generated: true } : {}),
+              payload: payload && typeof payload === 'object' ? (payload as OpenedEntry['payload']) : 'unreadable',
+            });
+          }
+        }
+        const everything = buildGallery(messages, openedMessages, new Set<string>(), openedEntries);
+        const membership = galleryMembership(messages, openedMessages, openedEntries);
+        const items = withEdits(inGallery(everything, membership.members), currentEdits(openedEntries));
         const found: GalleryPhoto[] = [];
-        for (const entry of res.entries) {
-          const payload = await vault.openRecord(entry.sealed).catch(() => null);
-          if (!payload || typeof payload !== 'object') continue;
-          const p = payload as Record<string, unknown>;
-          if (p.t !== 'image') continue;
-          if (typeof p.blob !== 'string' || typeof p.mime !== 'string') continue;
+        for (const item of items) {
+          if (item.video || item.audio) continue;
+          const picture = shownPicture(item);
           found.push({
-            id: entry.id,
-            blob: p.blob as string,
-            mime: p.mime as string,
-            name: (typeof p.name === 'string' && p.name) || 'Photo',
+            id: item.entryId ?? String(item.messageId),
+            blob: picture.blob,
+            mime: picture.mime,
+            name: item.name || 'Photo',
           });
         }
         if (live) setGallery(found);
