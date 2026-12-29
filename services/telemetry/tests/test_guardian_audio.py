@@ -219,14 +219,23 @@ async def test_a_picture_message_keeps_the_words_that_came_with_it(monkeypatch):
     async def _settings(_session):
         return {"vision_ocr_proxy_url": "http://vision.test", "vision_ocr_model": "vlm"}
 
+    answers = {
+        "first": '{"concern": true, "category": "drugs", "level": "high", '
+        '"description": "a bag of pills on a desk", "reason": "drug paraphernalia"}',
+        "second": '{"confirmed": true, "reason": "clear drugs visible"}',
+    }
+
     async def _chat(_session, url, payload, timeout_s, background=False, queue_timeout=None):
         payloads.append(payload)
-        return (
-            '{"concern": true, "category": "drugs", "level": "high", '
-            '"description": "a bag of pills on a desk", "reason": "drug paraphernalia"}'
-        )
+        text = str(payload.get("messages", [{}])[0].get("content", ""))
+        is_second = "second reviewer" in text
+        return answers["second" if is_second else "first"]
+
+    async def _verify_model_choice(_session, _settings):
+        return ("vlm", "http://vision.test", "")
 
     monkeypatch.setattr(guardian, "_model_settings", _settings)
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
     monkeypatch.setattr(llm, "local_chat_content", _chat)
 
     concern = await guardian.scan_media_item(None, KIDS["kid"], "image", "photo.jpg", "AAAA", META)
@@ -250,10 +259,21 @@ async def test_a_picture_sent_by_the_child_is_not_called_incoming(monkeypatch):
             "vision_ocr_model": "vision-from-settings",
         }
 
+    answers = {
+        "first": '{"concern": true, "category": "violence", "level": "severe", "description": "a knife", "reason": "weapon"}',
+        "second": '{"confirmed": true, "reason": "clear weapon visible"}',
+    }
+
     async def _chat(_session, url, payload, timeout_s, background=False, queue_timeout=None):
-        return '{"concern": true, "category": "violence", "level": "severe", "description": "a knife", "reason": "weapon"}'
+        text = str(payload.get("messages", [{}])[0].get("content", ""))
+        is_second = "second reviewer" in text
+        return answers["second" if is_second else "first"]
+
+    async def _verify_model_choice(_session, _settings):
+        return ("vision-from-settings", "http://vision.test", "")
 
     monkeypatch.setattr(guardian, "_model_settings", _settings)
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
     monkeypatch.setattr(llm, "local_chat_content", _chat)
 
     sent_out = {**META, "direction": "out"}
