@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowLeft, ArrowRight, Check, GripHorizontal, ImagePlus, Loader2, X, ZoomIn } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, GripHorizontal, ImagePlus, Loader2, Plus, Sparkles, Trash2, X, ZoomIn } from 'lucide-react';
 import { useBackCloses } from '../../../hooks/useBackCloses';
 import { drawCollage, type CollagePicture } from '../../../lib/collage/render';
 import { firstOrder, movePosition, swapPositions } from '../../../lib/collage/order';
@@ -14,6 +14,7 @@ import {
   type CollageCrop,
   type CollageLook,
   type CollageOrientation,
+  type CollageOverlay,
 } from '../../../lib/collage/types';
 
 export interface CollageEditorPicture {
@@ -73,6 +74,9 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
   const [layoutId, setLayoutId] = useState(() => options[0]?.id ?? '2x1');
   const [orientation, setOrientation] = useState<CollageOrientation>(() => options[0]?.orientation ?? 'square');
   const [look, setLook] = useState<CollageLook>(DEFAULT_LOOK);
+  const [overlays, setOverlays] = useState<CollageOverlay[]>([]);
+  const [activeOverlayId, setActiveOverlayId] = useState<string | null>(null);
+  const [newTextContent, setNewTextContent] = useState('');
   const [order, setOrder] = useState(() => firstOrder(count));
   const [crops, setCrops] = useState<CollageCrop[]>(() => Array.from({ length: count }, () => ({ ...CENTRED_CROP })));
   const [selected, setSelected] = useState(0);
@@ -138,16 +142,43 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
     canvas.height = layout.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    drawCollage(ctx, layout, orderedPictures, orderedCrops, look);
-  }, [layout, orderedPictures, orderedCrops, look]);
+    drawCollage(ctx, layout, orderedPictures, orderedCrops, look, overlays);
+  }, [layout, orderedPictures, orderedCrops, look, overlays]);
 
-  const moveCrop = (cellIndex: number, next: Partial<CollageCrop>) => {
-    setCrops((current) => {
-      const copy = current.slice();
-      const sourceIndex = order[cellIndex];
-      copy[sourceIndex] = { ...(copy[sourceIndex] ?? CENTRED_CROP), ...next };
-      return copy;
-    });
+  const addTextOverlay = () => {
+    if (!newTextContent.trim()) return;
+    const overlay: CollageOverlay = {
+      id: Math.random().toString(36).slice(2, 9),
+      type: 'text',
+      x: 0.5,
+      y: 0.5,
+      scale: 1,
+      rotation: 0,
+      content: newTextContent.trim(),
+      colour: look.colour === '#ffffff' ? '#0f172a' : '#ffffff',
+    };
+    setOverlays((curr) => [...curr, overlay]);
+    setActiveOverlayId(overlay.id);
+    setNewTextContent('');
+  };
+
+  const addStickerOverlay = (sticker: string) => {
+    const overlay: CollageOverlay = {
+      id: Math.random().toString(36).slice(2, 9),
+      type: 'sticker',
+      x: 0.5,
+      y: 0.5,
+      scale: 1,
+      rotation: 0,
+      content: sticker,
+    };
+    setOverlays((curr) => [...curr, overlay]);
+    setActiveOverlayId(overlay.id);
+  };
+
+  const removeOverlay = (id: string) => {
+    setOverlays((curr) => curr.filter((o) => o.id !== id));
+    if (activeOverlayId === id) setActiveOverlayId(null);
   };
 
   const onPreviewPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -205,7 +236,7 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Could not prepare the collage.');
       const ordered = order.map((sourceIndex) => loaded[sourceIndex]).filter(Boolean) as CollagePicture[];
-      drawCollage(ctx, outLayout, ordered, orderedCrops, { ...look, border: outLayout.cells.length ? Math.round((look.border / layout.width) * out.width) : look.border, radius: Math.round((look.radius / layout.width) * out.width) });
+      drawCollage(ctx, outLayout, ordered, orderedCrops, { ...look, border: outLayout.cells.length ? Math.round((look.border / layout.width) * out.width) : look.border, radius: Math.round((look.radius / layout.width) * out.width) }, overlays);
       const blob = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob((value) => {
           if (value) resolve(value);
@@ -361,7 +392,67 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
             </section>
 
             <section className="mt-5">
-              <h3 className="mb-2 text-sm font-semibold text-rose-100">Border and corners</h3>
+              <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-rose-100"><Sparkles size={16} aria-hidden /> Text & Stickers</h3>
+              <p className="mb-2 text-xs text-slate-300">Add text or stickers to your collage.</p>
+              <div className="flex gap-2 mb-3">
+                <input
+                  type="text"
+                  placeholder="Add custom text..."
+                  value={newTextContent}
+                  onChange={(e) => setNewTextContent(e.target.value)}
+                  className="min-h-11 flex-1 rounded-xl bg-white/10 px-3 text-sm text-white placeholder-slate-400 border border-white/10 focus:outline-none focus:border-rose-400"
+                  data-testid="collage-text-input"
+                />
+                <button
+                  type="button"
+                  onClick={addTextOverlay}
+                  data-testid="collage-add-text"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-500"
+                >
+                  <Plus size={16} aria-hidden /> Add Text
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Stickers">
+                {['⭐', '❤️', '🌸', '✨', '🌿', '☕'].map((sticker) => (
+                  <button
+                    key={sticker}
+                    type="button"
+                    onClick={() => addStickerOverlay(sticker)}
+                    data-testid={`collage-sticker-${sticker}`}
+                    className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-lg hover:bg-white/15 border border-white/10"
+                    aria-label={`Add sticker ${sticker}`}
+                  >
+                    {sticker}
+                  </button>
+                ))}
+              </div>
+              {overlays.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs text-slate-300">Overlays ({overlays.length})</p>
+                  <div className="flex flex-wrap gap-2">
+                    {overlays.map((ov) => (
+                      <div
+                        key={ov.id}
+                        className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs ${activeOverlayId === ov.id ? 'border-rose-400 bg-rose-500/20' : 'border-white/10 bg-white/5'}`}
+                      >
+                        <button type="button" onClick={() => setActiveOverlayId(ov.id)} className="font-semibold text-white truncate max-w-[120px]">
+                          {ov.content}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeOverlay(ov.id)}
+                          aria-label={`Remove overlay ${ov.content}`}
+                          data-testid={`collage-remove-overlay-${ov.id}`}
+                          className="text-slate-400 hover:text-rose-300"
+                        >
+                          <Trash2 size={14} aria-hidden />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
               <label className="flex items-center gap-3">
                 <span className="w-16 text-xs text-slate-300">Border</span>
                 <input
