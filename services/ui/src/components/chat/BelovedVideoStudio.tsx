@@ -262,6 +262,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
       prompt: prompt.trim(),
       output_format: outputFormat,
       duration_seconds: duration,
+      ephemeral: true,
     };
     if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
     else payload.ref_images = workingPhotos.map((photo) => photo.url);
