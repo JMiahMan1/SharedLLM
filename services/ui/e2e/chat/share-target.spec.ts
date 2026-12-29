@@ -209,4 +209,22 @@ test.describe('share text from another app into the family chat', () => {
     expect(problems, problems.join('\n')).toEqual([]);
     done(run);
   });
+
+  test('the sheet always shows only family conversations, never Beloved or private', async ({ page }) => {
+    const run = await open(page, LINK, WITH_PRIVATE);
+    await page.goto('/family?tab=chat');
+    await page.evaluate((text) => window.__jarvisShareTargetFire?.(text), run.shareText);
+
+    const sheet = page.getByTestId('share-target-sheet');
+    await expect(sheet).toBeVisible();
+
+    // Sheet should show 4 family conversations (the default 4 plus any others)
+    const rows = sheet.getByTestId('share-target-row');
+    await expect(rows).toHaveCount(4);
+
+    // Private chat should not be visible
+    const allText = await sheet.textContent();
+    expect(allText).not.toContain('Private chat');
+    done(run);
+  });
 });

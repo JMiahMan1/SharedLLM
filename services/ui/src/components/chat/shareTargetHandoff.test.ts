@@ -1,33 +1,74 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { clearStagedShareText, peekStagedShareText, stageShareText, takeStagedShareText } from './shareTargetHandoff';
+import { clearStagedShare, peekStagedShare, stageShare, takeStagedShare } from './shareTargetHandoff';
+import type { ShareTargetAttachment } from '../plugins/shareTarget';
 
 describe('share target handoff', () => {
   beforeEach(() => {
-    clearStagedShareText();
+    clearStagedShare();
   });
 
   it('stages text for a conversation and takes it once', () => {
-    stageShareText('room1', 'hello');
-    expect(peekStagedShareText()).toEqual({ token: 'room1', text: 'hello' });
-    expect(takeStagedShareText('room1')).toBe('hello');
-    expect(takeStagedShareText('room1')).toBeNull();
+    stageShare('room1', 'hello', []);
+    const result = takeStagedShare('room1');
+    expect(result?.text).toBe('hello');
+    expect(result?.attachments).toEqual([]);
+    expect(takeStagedShare('room1')).toBeNull();
   });
 
-  it('does not take text staged for a different conversation', () => {
-    stageShareText('room1', 'hello');
-    expect(takeStagedShareText('room2')).toBeNull();
-    expect(takeStagedShareText('room1')).toBe('hello');
+  it('stages attachments for a conversation', () => {
+    const attachments: ShareTargetAttachment[] = [
+      { name: 'photo.jpg', mimeType: 'image/jpeg', size: 12345, uri: 'content://cache/photo.jpg' },
+    ];
+    stageShare('room1', 'Check this out!', attachments);
+    const result = takeStagedShare('room1');
+    expect(result?.text).toBe('Check this out!');
+    expect(result?.attachments).toEqual(attachments);
+    expect(takeStagedShare('room1')).toBeNull();
   });
 
-  it('clears staged text on cancel', () => {
-    stageShareText('room1', 'hello');
-    clearStagedShareText();
-    expect(peekStagedShareText()).toBeNull();
+  it('stages multiple attachments', () => {
+    const attachments: ShareTargetAttachment[] = [
+      { name: 'img1.jpg', mimeType: 'image/jpeg', size: 10000, uri: 'content://cache/img1.jpg' },
+      { name: 'video.mp4', mimeType: 'video/mp4', size: 5000000, uri: 'content://cache/video.mp4' },
+    ];
+    stageShare('room1', 'Family photos', attachments);
+    const result = takeStagedShare('room1');
+    expect(result?.text).toBe('Family photos');
+    expect(result?.attachments).toHaveLength(2);
+  });
+
+  it('does not take content staged for a different conversation', () => {
+    stageShare('room1', 'hello', []);
+    expect(takeStagedShare('room2')).toBeNull();
+    expect(takeStagedShare('room1')).toEqual({ text: 'hello', attachments: [] });
+  });
+
+  it('clears staged content on cancel', () => {
+    stageShare('room1', 'hello', []);
+    clearStagedShare();
+    expect(peekStagedShare()).toBeNull();
   });
 
   it('ignores empty staging', () => {
-    stageShareText('', 'hello');
-    stageShareText('room1', '');
-    expect(peekStagedShareText()).toBeNull();
+    stageShare('', 'hello', []);
+    stageShare('room1', '', []);
+    expect(peekStagedShare()).toBeNull();
+  });
+
+  it('handles text only share', () => {
+    stageShare('room1', 'Hello world', []);
+    const result = takeStagedShare('room1');
+    expect(result?.text).toBe('Hello world');
+    expect(result?.attachments).toEqual([]);
+  });
+
+  it('handles attachment-only share', () => {
+    const attachments: ShareTargetAttachment[] = [
+      { name: 'file.pdf', mimeType: 'application/pdf', size: 250000, uri: 'content://cache/file.pdf' },
+    ];
+    stageShare('room1', undefined, attachments);
+    const result = takeStagedShare('room1');
+    expect(result?.text).toBeUndefined();
+    expect(result?.attachments).toEqual(attachments);
   });
 });

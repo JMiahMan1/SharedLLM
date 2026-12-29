@@ -1,22 +1,32 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Search, X } from 'lucide-react';
+import { Search, X, FileText, ImageIcon } from 'lucide-react';
 import { api } from '../../services/api';
 import { useDialogFocus } from '../../lib/focusTrap';
 import ConversationAvatar from './ConversationAvatar';
 import { detailList, type TalkConversation } from './chatModel';
 import { useFamilyDirectory } from './familyDirectory';
+import { formatBytes } from './chatModel';
 
-/**
- * Pick a family conversation for a text shared in from another app.
- * Nothing is sent here: choosing opens the chat with the text in the field.
+/** An attachment shared from another app. */
+interface SharedAttachment {
+  name: string;
+  type: string;
+  size: number;
+  uri: string;
+}
+
+/** Pick a family conversation for a text or attachment shared in from another app.
+ * Nothing is sent here: choosing opens the chat with the content in the field.
  */
 export default function ShareTargetSheet({
   text,
+  attachments,
   onChoose,
   onClose,
 }: {
-  text: string;
+  text?: string;
+  attachments?: SharedAttachment[];
   onChoose: (token: string) => void;
   onClose: () => void;
 }) {
@@ -41,7 +51,12 @@ export default function ShareTargetSheet({
     return sorted.filter((c) => (c.display_name || '').toLowerCase().includes(q));
   }, [conversations, query]);
 
-  const preview = text.length > 160 ? `${text.slice(0, 160)}...` : text;
+  // Build the preview: text and/or attachments
+  const hasAttachments = attachments && attachments.length > 0;
+  const attachmentCount = attachments?.length ?? 0;
+
+  const previewText = text || (hasAttachments ? `${attachmentCount} file${attachmentCount > 1 ? 's' : ''}` : '');
+  const isImageOrVideo = (mimeType?: string) => mimeType?.startsWith('image/') || mimeType?.startsWith('video/');
 
   return (
     <div
@@ -75,13 +90,46 @@ export default function ShareTargetSheet({
           </button>
         </div>
 
-        <p
-          className="mb-3 rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-slate-300"
-          data-testid="share-target-preview"
-          data-preview
-        >
-          {preview}
-        </p>
+        {/* Preview of what's being shared */}
+        {(previewText || hasAttachments) && (
+          <div className="mb-3 rounded-xl border border-white/10 bg-white/5 p-3">
+            {text && (
+              <p
+                className="mb-2 text-xs text-slate-300"
+                data-testid="share-target-text-preview"
+                data-preview
+              >
+                {text.length > 160 ? `${text.slice(0, 160)}...` : text}
+              </p>
+            )}
+            {attachments && attachments.length > 0 && (
+              <div className="space-y-2" data-testid="share-target-attachments">
+                {attachments.slice(0, 5).map((a, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center gap-2 rounded-lg bg-white/10 p-2 text-xs"
+                    data-testid={`share-target-attachment-${idx}`}
+                  >
+                    {isImageOrVideo(a.type) ? (
+                      <ImageIcon size={14} className="text-sky-300" />
+                    ) : (
+                      <FileText size={14} className="text-amber-300" />
+                    )}
+                    <span className="flex-1 truncate" title={a.name}>
+                      {a.name}
+                    </span>
+                    <span className="text-slate-400">({formatBytes(a.size)})</span>
+                  </div>
+                ))}
+                {attachments.length > 5 && (
+                  <p className="text-xs text-slate-400">
+                    +{attachments.length - 5} more
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <label className="relative mb-2 block">
           <Search

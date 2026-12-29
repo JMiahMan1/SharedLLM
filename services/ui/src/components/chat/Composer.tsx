@@ -163,7 +163,10 @@ export default function Composer({
     if (!drafts || !token || editingNow) return;
     const take = () => {
       const shared = takeStagedShareText(token);
-      if (shared) setDraft((written) => (written ? `${written}\n${shared}` : shared));
+      // shared is now { text?: string, attachments: [] } for the share target handoff
+      // Extract just the text part for the draft
+      const sharedText = typeof shared?.text === 'string' ? shared.text : '';
+      if (sharedText) setDraft((written) => (written ? `${written}\n${sharedText}` : sharedText));
     };
     queueMicrotask(take);
     return subscribeStagedShare(take);

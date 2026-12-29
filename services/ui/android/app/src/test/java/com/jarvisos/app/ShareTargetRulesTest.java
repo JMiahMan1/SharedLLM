@@ -6,10 +6,16 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.Before;
 import org.junit.Test;
 
 /** Shared text is untrusted: capped, plain, and never delivered twice. */
 public class ShareTargetRulesTest {
+
+    @Before
+    public void setUp() {
+        ShareTargetPlugin.resetForTest();
+    }
 
     @Test
     public void plainTextIsKept() {
@@ -74,5 +80,23 @@ public class ShareTargetRulesTest {
     public void missingTextIsNeverDelivered() {
         assertFalse(ShareTargetRules.shouldDeliver(null, null, null));
         assertFalse(ShareTargetRules.shouldDeliver(null, "x", null));
+    }
+
+    // Attachment size limit tests
+    @Test
+    public void attachmentSizeLimitIsDefined() {
+        assertTrue(ShareTargetRules.MAX_SINGLE_ATTACHMENT_BYTES > 0);
+        assertTrue(ShareTargetRules.MAX_SINGLE_ATTACHMENT_BYTES <= 100 * 1024 * 1024); // Reasonable max
+    }
+
+    @Test
+    public void totalAttachmentSizeLimitIsDefined() {
+        assertTrue(ShareTargetRules.MAX_TOTAL_ATTACHMENT_BYTES > 0);
+    }
+
+    @Test
+    public void attachmentLimitsAreConsistent() {
+        // Per-file limit should be reasonable
+        assertTrue(ShareTargetRules.MAX_SINGLE_ATTACHMENT_BYTES >= 10 * 1024 * 1024); // At least 10MB
     }
 }

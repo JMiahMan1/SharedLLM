@@ -1,15 +1,22 @@
 package com.jarvisos.app;
 
 /**
- * Rules for text shared into Jarvis from another app (ACTION_SEND, text/plain).
+ * Rules for items shared into Jarvis from another app (ACTION_SEND).
  *
- * The text is untrusted: it is kept as plain text, capped in size, never opened
- * and never run as a deep link. Plain Java so the limits are tested on the JVM.
+ * The text and file URIs are untrusted: text is kept as plain text, capped in size,
+ * never opened. Files are identified by URI, name, mime type and size; they are
+ * not opened, just copied to cache. Plain Java so the limits are tested on the JVM.
  */
 public final class ShareTargetRules {
 
     /** Most a shared text may carry; more is cut off, not rejected. */
     public static final int MAX_TEXT_CHARS = 8000;
+
+    /** Maximum total size of staged attachments; more is rejected. */
+    public static final long MAX_TOTAL_ATTACHMENT_BYTES = 25L * 1024L * 1024L; // 25 MB
+
+    /** Most a single attachment may be; more is rejected. */
+    public static final long MAX_SINGLE_ATTACHMENT_BYTES = 25L * 1024L * 1024L; // 25 MB
 
     private ShareTargetRules() {}
 
@@ -38,5 +45,14 @@ public final class ShareTargetRules {
     /** True when this delivery is new and carries text worth handing over. */
     public static boolean shouldDeliver(String lastDeliveredKey, String nextKey, String sanitizedText) {
         return sanitizedText != null && nextKey != null && !nextKey.equals(lastDeliveredKey);
+    }
+
+    /** True when a text-only share should be delivered (no attachments). */
+    public static boolean shouldDeliverText(String lastKey, String nextKey, String text) {
+        if (text == null) return false;
+        if (nextKey == null) return false;
+        if (nextKey.equals(lastKey)) return false;
+        // Text with the same key means the same content; deliver it if it's new.
+        return true;
     }
 }
