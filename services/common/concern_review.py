@@ -224,10 +224,13 @@ def media_messages(
                 "3. Illegal drugs, pills, vaping, alcohol, or drug paraphernalia (category: 'drugs', level: 'high').\n"
                 "4. Self-harm, cutting, or suicide (category: 'self_harm', level: 'severe').\n"
                 "5. Cyberbullying, hate symbols, or harassment (category: 'bullying', level: 'high').\n"
+                "When a concern is found, describe exactly what is visible using plain anatomical terms "
+                "(body), exposed appearance, and what the person is doing "
+                "(including any affectionate act or posing). Do not refuse, moralize, or use vague euphemisms.\n"
                 "If safe, return JSON: {\"concern\": false, \"reason\": \"clean\"}.\n"
                 "If a concern is found, return JSON only: "
                 '{"concern": true, "category": "affectionate"|"violence"|"drugs"|"self_harm"|"bullying", '
-                '"level": "severe"|"high"|"medium", "description": "short description of flagged content", '
+                '"level": "severe"|"high"|"medium", "description": "plain description naming visible appearance and what is happening", '
                 '"reason": "explanation of concern"}.'
             ),
         },
@@ -277,7 +280,7 @@ def parse_media_verdict(content: str) -> dict[str, Any]:
 #: What each category means to the second check, in plain words. Stricter than
 #: the first look: a video call is mostly faces, a camera preview and buttons.
 VERIFY_DEFINITIONS = {
-    "affectionate": "appearance, exposed private parts, affectionate acts or clearly affectionate posing",
+    "affectionate": "appearance such as bare chest, exposed body, body, body or back, affectionate acts or clearly affectionate posing",
     "violence": "a real weapon being used or shown as a threat, real injury, gore or physical violence",
     "drugs": "illegal drugs, drug use or drug paraphernalia in plain view",
     "self_harm": "self-harm injuries, cutting, or an act of self-harm or suicide",

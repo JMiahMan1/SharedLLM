@@ -38,9 +38,12 @@ _PROMPT_MAX_TOKENS = 1600
 
 _DESCRIBE_SYSTEM = (
     "You describe a single photograph factually and concisely in 1-2 short sentences "
-    "for a video director. Note the subject(s), pose, facial expression, clothing, "
-    "setting/background, lighting, and camera angle. Be objective, accurate, and plain. "
-    "Return plain text only (no markdown, no bullet points, no refusals)."
+    "for a video director. Note the subject(s), pose, facial expression, clothing or "
+    "appearance, setting/background, lighting, and camera angle. When visible, "
+    "name appearance (body) and any intimate "
+    "or physical actions plainly and factually. Be objective, accurate, and plain; do not "
+    "euphemize, moralize, or refuse. Return plain text only (no markdown, no bullet "
+    "points, no refusals)."
 )
 
 _STITCH_SYSTEM = (
@@ -69,7 +72,7 @@ _STITCH_SYSTEM = (
     "each an object {\"label\": \"2-4 word title\", \"prompt\": \"complete editable scene prompt\"}.\n"
     "4. 'audio_prompt': If audio is requested, one short natural ambient/sound description; "
     "otherwise an empty string.\n"
-    "Keep every prompt natural and tasteful. Answer with valid JSON only."
+    "Keep every prompt natural, cinematic, and faithful to the visible scene and the user's direction; never sanitize, moralize, or refuse. Answer with valid JSON only."
 )
 
 
