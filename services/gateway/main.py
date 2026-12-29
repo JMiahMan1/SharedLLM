@@ -242,7 +242,7 @@ from services.gateway.media_models import (
     MediaSearchResponse,
 )
 from services.gateway.member_page import strip_technical
-from services.gateway.messaging import InferenceJobQueue, JobStatus
+from services.gateway.messaging import PRIORITY_HIGH, InferenceJobQueue, JobStatus
 from services.gateway.orchestrator import (
     WORKSPACE_QUICK_PASS_TURNS,
     _get,
@@ -6172,6 +6172,23 @@ def _device_surface_from(hint: str, user_agent: str) -> str:
     return ""
 
 
+def _external_agent_opted_in(body: dict) -> bool:
+    """Only explicit SharedLLM opt-in enters the Raven external-agent loop.
+
+    Open WebUI and other OpenAI/Ollama clients send their own ``tools`` array
+    even for ordinary chat. Treating any client tools list as SharedLLM tools
+    hijacked plain conversations and could return an empty assistant message.
+    """
+    return bool(body.get("agentic")) or bool(body.get("sharedllm_tools"))
+
+
+def _standard_chat_priority(standard_client: bool, voice_context: Any, body: dict) -> int | None:
+    """Give interactive standard chat priority over background queue work."""
+    if standard_client and not voice_context and not body.get("background") and body.get("priority") is None:
+        return PRIORITY_HIGH
+    return None
+
+
 async def _chat_handler_impl(request: Request, background_tasks=None):
     log.info("Chat handler entered")
     client = get_http_client()
@@ -7373,12 +7390,13 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
     # model can invoke the FULL Raven tool surface with thinking visible.
     # This is the endpoint to point chat windows at for Raven teaching data.
     _req_tools = [t for t in body.get("tools", []) if isinstance(t, dict)] if isinstance(body.get("tools"), list) else []
-    _wants_agentic = bool(body.get("agentic")) or len(_req_tools) > 0
+    _wants_agentic = _external_agent_opted_in(body)
     _std_client = (
         is_openai
         or body.get("standard_client", False)
         or ("/api/chat" in str(request.url) and not body.get("async_job", False) and body.get("client") != "voice")
     )
+    _chat_priority = _standard_chat_priority(_std_client, voice_context, body)
     if _wants_agentic and _std_client and isinstance(body.get("messages"), list) and body["messages"]:
         _msgs: list[dict] = []
         if body.get("system"):
@@ -7514,6 +7532,8 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
             else (180.0 if body.get("background") else None)
         ),
     }
+    if _chat_priority is not None:
+        job_payload["priority"] = _chat_priority
     # How this request goes is counted when its job ends (voice_outcomes).
     carried = voice_outcomes.defer()
     if carried:
