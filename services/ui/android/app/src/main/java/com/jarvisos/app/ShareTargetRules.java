@@ -42,18 +42,4 @@ public final class ShareTargetRules {
         return sanitizedText.length() + ":" + sanitizedText.hashCode();
     }
 
-    /** True when this delivery is new and carries text or attachments worth handing over. */
-    public static boolean shouldDeliver(String lastDeliveredKey, String nextKey, String sanitizedText) {
-        if (nextKey == null) return false;
-        return !nextKey.equals(lastDeliveredKey);
-    }
-
-    /** True when a text-only share should be delivered (no attachments). */
-    public static boolean shouldDeliverText(String lastKey, String nextKey, String text) {
-        if (text == null) return false;
-        if (nextKey == null) return false;
-        if (nextKey.equals(lastKey)) return false;
-        // Text with the same key means the same content; deliver it if it's new.
-        return true;
-    }
 }
