@@ -10,6 +10,11 @@ export interface CollagePicture {
 
 export type { CollageLook };
 
+/** Font size of text overlays, as a fraction of the canvas width. */
+const TEXT_SIZE_FRACTION = 0.06;
+/** Font size of sticker overlays, as a fraction of the canvas width. */
+const STICKER_SIZE_FRACTION = 0.1;
+
 export function roundedRectPath(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -58,24 +63,25 @@ export function drawCollage(
     ctx.restore();
   }
 
-  // Draw overlays
+  // Draw text and sticker overlays, in order: later overlays sit on top.
+  // Sizes are fractions of the canvas width, so the finished picture keeps
+  // the same look at any output size.
   for (const overlay of overlays) {
     ctx.save();
     const x = overlay.x * layout.width;
     const y = overlay.y * layout.height;
     ctx.translate(x, y);
-    ctx.rotate((overlay.rotation * Math.PI) / 180);
+    if (overlay.rotation) ctx.rotate((overlay.rotation * Math.PI) / 180);
     ctx.scale(overlay.scale, overlay.scale);
-
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     if (overlay.type === 'text') {
-      ctx.fillStyle = overlay.colour || '#000000';
-      ctx.font = '24px sans-serif';
-      ctx.textAlign = 'center';
+      ctx.fillStyle = overlay.colour || '#0f172a';
+      ctx.font = `bold ${Math.round(layout.width * TEXT_SIZE_FRACTION)}px system-ui, -apple-system, 'Segoe UI', sans-serif`;
       ctx.fillText(overlay.content, 0, 0);
     } else {
-      // For now, simple placeholder for stickers (e.g., text based emoji)
-      ctx.font = '48px sans-serif';
-      ctx.textAlign = 'center';
+      // Stickers are emoji drawn with the device's own font; nothing is fetched.
+      ctx.font = `${Math.round(layout.width * STICKER_SIZE_FRACTION)}px system-ui, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
       ctx.fillText(overlay.content, 0, 0);
     }
     ctx.restore();
