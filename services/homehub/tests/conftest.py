@@ -1,9 +1,37 @@
 """Shared fixtures: a hub with one config entry and the entities a test names."""
 from __future__ import annotations
 
+# aiohttp 3.14 (the homehub pins aiohttp>=3.14.5) gave ClientResponse a required
+# `stream_writer` kwarg, so a mocked response (respx, in test_tts.py) cannot be
+# constructed: the tests fail inside the mock harness, reading like an audio
+# server that "did not answer". Applied ONLY when the installed aiohttp actually
+# takes that kwarg, detected by signature rather than version number, so an
+# aiohttp that drops the parameter needs no change here - the same shim the
+# gateway (services/gateway/tests/conftest_media.py) and execution
+# (services/execution/tests/test_abs_client_paths.py) suites already carry.
+import inspect
+
+import aiohttp
+
 import pytest
 
 from services.homehub.core import Area, ConfigEntry, DeviceEntry, EntityEntry, Hub
+
+_NEEDS_STREAM_WRITER = "stream_writer" in inspect.signature(aiohttp.ClientResponse.__init__).parameters
+
+if _NEEDS_STREAM_WRITER and not getattr(aiohttp.ClientResponse.__init__, "_stream_writer_shim", False):
+
+    class _StreamWriterStub:
+        output_size = 0
+
+    _orig_client_response_init = aiohttp.ClientResponse.__init__
+
+    def _client_response_init(self, *args, **kwargs):
+        kwargs.setdefault("stream_writer", _StreamWriterStub())
+        return _orig_client_response_init(self, *args, **kwargs)
+
+    _client_response_init._stream_writer_shim = True
+    aiohttp.ClientResponse.__init__ = _client_response_init
 
 
 def make_hub(domain: str = "test", data: dict | None = None, entities: list[dict] | None = None,
