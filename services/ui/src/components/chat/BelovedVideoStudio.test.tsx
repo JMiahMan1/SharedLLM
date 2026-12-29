@@ -80,6 +80,12 @@ describe('BelovedVideoStudio', () => {
       ref_images: [LAKE, HILL],
     });
     expect(screen.getByTestId('beloved-video-preview').tagName).toBe('VIDEO');
+    // Video preview has required attributes for inline playback and poster frame.
+    expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('controls');
+    expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('playsInline');
+    expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('preload', 'metadata');
+    // Poster is available from the clip metadata.
+    expect(screen.getByTestId('beloved-video-preview')).toHaveAttribute('poster');
     // Neither destination is selected automatically.
     expect(screen.getByTestId('beloved-video-dest-gallery')).not.toBeChecked();
     expect(screen.getByTestId('beloved-video-dest-chat')).not.toBeChecked();
