@@ -581,3 +581,44 @@ def test_unreadable_model_settings_also_mean_try_again(wired, monkeypatch):
 def test_the_photo_check_waits_long_enough_for_the_vision_model_to_load():
     # About 25 s to load the model back onto the card, then about 10 s to answer.
     assert guardian.MEDIA_MODEL_TIMEOUT_SECONDS >= 45
+
+
+async def test_second_pass_prefers_guardian_monitor_model_over_vision_ocr_model(monkeypatch):
+    """Second pass uses guardian_monitor_model when set and distinct from vision_ocr_model."""
+    settings = {
+        "vision_ocr_proxy_url": "http://vision.test",
+        "vision_ocr_model": "qwen2.5-vl:7b",
+        "guardian_monitor_model": "qwen3.5-vl:9b",
+        "llm_local_url": "http://llm.local",
+    }
+
+    async def _fetch_installed(_session, url):
+        return ["qwen2.5-vl:7b", "qwen3.5-vl:9b"]
+
+    monkeypatch.setattr(guardian._model_cfg, "fetch_installed_models", _fetch_installed)
+    monkeypatch.setattr(guardian._model_cfg, "check_setting_model", lambda setting, model, installed: None)
+
+    model, url, reason = await guardian._verify_model_choice(None, settings)
+    assert model == "qwen3.5-vl:9b"
+    assert url == "http://vision.test"
+    assert reason == ""
+
+
+async def test_second_pass_falls_back_to_vision_ocr_model_when_monitor_model_unset(monkeypatch):
+    """Second pass falls back to vision_ocr_model when guardian_monitor_model is not set."""
+    settings = {
+        "vision_ocr_proxy_url": "http://vision.test",
+        "vision_ocr_model": "qwen2.5-vl:7b",
+        "llm_local_url": "http://llm.local",
+    }
+
+    async def _fetch_installed(_session, url):
+        return ["qwen2.5-vl:7b"]
+
+    monkeypatch.setattr(guardian._model_cfg, "fetch_installed_models", _fetch_installed)
+    monkeypatch.setattr(guardian._model_cfg, "check_setting_model", lambda setting, model, installed: None)
+
+    model, url, reason = await guardian._verify_model_choice(None, settings)
+    assert model == "qwen2.5-vl:7b"
+    assert url == "http://vision.test"
+    assert reason == ""
