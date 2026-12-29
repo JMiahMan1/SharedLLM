@@ -45,7 +45,8 @@ public final class ShareTargetRules {
     /** True when this delivery is new and carries text or attachments worth handing over. */
     public static boolean shouldDeliver(String lastDeliveredKey, String nextKey, String sanitizedText) {
         if (nextKey == null) return false;
+        // Require text or attachments before delivering
+        if (sanitizedText == null && (nextKey == null || nextKey.equals(lastDeliveredKey))) return false;
         return !nextKey.equals(lastDeliveredKey);
     }
-
 }

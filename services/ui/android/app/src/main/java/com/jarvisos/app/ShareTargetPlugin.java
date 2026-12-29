@@ -120,10 +120,15 @@ public class ShareTargetPlugin extends Plugin {
         SharePayload payload = new SharePayload();
 
         // Handle text/plain
+        String text = null;
+        String key = null;
+        // Handle text/plain (may be null for attachment-only shares)
         CharSequence extra = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        String text = ShareTargetRules.sanitize(extra == null ? null : extra.toString());
-        String key = ShareTargetRules.deliveryKey(text);
+        text = ShareTargetRules.sanitize(extra == null ? null : extra.toString());
 
+        // Handle text/plain (may be null for attachment-only shares)
+        CharSequence extra = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        text = ShareTargetRules.sanitize(extra == null ? null : extra.toString());
         List<Attachment> attachments = new ArrayList<>();
 
         // Handle ACTION_SEND_MULTIPLE for files
