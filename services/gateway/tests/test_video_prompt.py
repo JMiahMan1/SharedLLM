@@ -353,3 +353,7 @@ async def test_prompt_suggestion_knows_the_married_couple_and_never_adds_anyone_
     assert "Use only the wife and husband" in stitch_user
     assert "never include or invent any other person" in stitch_user
     assert "one group per spouse" in stitch_user
+    for text in (describe_system, describe_user, stitch_system, stitch_user):
+        assert "multiple photos" in text
+        assert "same person, the wife" in text
+        assert "same person, the husband" in text
