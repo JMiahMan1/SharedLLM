@@ -837,7 +837,7 @@ function FaceProfilePicker({
 /** The face-profiles card on the Beloved home tab ("Us"). */
 export function FaceProfiles({ data, token, vault }: { data: BelovedData; token: string; vault: PrivateVault }) {
   const couple = data.couple;
-  const faces = data.view.faces;
+  const faces = data.view.faces ?? {};
 
   const [picking, setPicking] = useState<{ who: string; whoName: string; photos: FacePhoto[] } | null>(null);
 
