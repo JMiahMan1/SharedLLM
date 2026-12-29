@@ -624,7 +624,8 @@ export default function PrivateGallery({
   const chosenItems = shown.filter((item) => selectedSet.has(item.blob));
   const selectedPhotos = chosenItems.filter((item) => !item.video && !item.audio);
   const takeOutable = chosenItems.filter(removable);
-  const deletable = chosenItems.filter((item) => item.own);
+  // The author, or either spouse for an AI generation (the server enforces the same rule).
+  const deletable = chosenItems.filter((item) => item.own || item.generated);
   const deleteSelected = async () => {
     setDeleting(true);
     let failed = 0;
@@ -1375,7 +1376,7 @@ export default function PrivateGallery({
             <p className="text-base font-bold text-white">Delete {countLabel(deletable)} for both of you?</p>
             <p className="mt-1 text-sm text-slate-400">
               {deletable.length < chosenItems.length
-                ? `Only the ones you sent or added can be deleted; the other ${chosenItems.length - deletable.length} stay.`
+                ? `Only the ones you sent or added, and the AI clips either of you made, can be deleted; the other ${chosenItems.length - deletable.length} stay.`
                 : 'They are removed from the chat and the gallery on both phones.'}
             </p>
             <div className="mt-4 flex gap-2">

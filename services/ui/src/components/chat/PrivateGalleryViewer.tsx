@@ -414,7 +414,7 @@ export default function PrivateGalleryViewer({
               <ImageMinus size={17} />
             </button>
           )}
-          {item.own && (
+          {(item.own || item.generated) && (
             <button
               type="button"
               onClick={() => (item.entryId ? onRemoveEntry(item) : void onDelete(item.messageId, itemBlobs(item)))}

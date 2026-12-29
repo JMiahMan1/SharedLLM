@@ -37,6 +37,8 @@ export interface TalkMessage {
   parameters?: Record<string, TalkParameter>;
   last_edit_time?: number | null;
   deleted?: boolean;
+  /** Server-side marker for an AI generation: either spouse may delete it. */
+  generated?: boolean;
   /** Client-only: a message still on its way, or one that failed to send. */
   pending?: 'sending' | 'failed';
   reply_to?: number;

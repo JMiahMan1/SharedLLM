@@ -32,7 +32,7 @@ export function useGalleryEntries(token: string, vault: PrivateVault) {
     () =>
       (entries.data?.entries ?? [])
         .filter((e) => e.id in openedEntries)
-        .map((e) => ({ id: e.id, at: e.at, own: e.own, byName: e.by_name, payload: openedEntries[e.id] })),
+        .map((e) => ({ id: e.id, at: e.at, own: e.own, byName: e.by_name, generated: e.generated === true || undefined, payload: openedEntries[e.id] })),
     [entries.data, openedEntries],
   );
   const opening = entries.isLoading || (entries.data?.entries ?? []).some((e) => !(e.id in openedEntries));

@@ -5870,11 +5870,12 @@ export const api = {
    * Send one sealed message (made on this device; the server refuses anything else). `blobs` names the
    * encrypted blobs it is made of (a picture, or a clip's pieces and poster), which go with it when it is deleted.
    */
-  async sendPrivateMessage(token: string, sealed: string, replyTo?: number, blobs?: string[]): Promise<ExecutionResponse> {
+  async sendPrivateMessage(token: string, sealed: string, replyTo?: number, blobs?: string[], generated?: boolean): Promise<ExecutionResponse> {
     const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/messages`, {
       sealed,
       ...(replyTo ? { reply_to: replyTo } : {}),
       ...(blobs?.length ? { blobs } : {}),
+      ...(generated ? { generated: true } : {}),
     });
     return resp.data;
   },
@@ -6035,13 +6036,16 @@ export const api = {
   },
 
   /** Pictures added straight to the gallery (sealed entries, not chat messages), oldest first. */
-  async getPrivateGallery(token: string): Promise<{ entries: Array<{ id: string; at: number; own: boolean; by_name: string; sealed: string }> }> {
+  async getPrivateGallery(token: string): Promise<{ entries: Array<{ id: string; at: number; own: boolean; by_name: string; sealed: string; generated?: boolean }> }> {
     const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/gallery`);
     return resp.data;
   },
 
-  async addPrivateGalleryEntry(token: string, sealed: string): Promise<{ id: string; at: number }> {
-    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/gallery`, { sealed });
+  async addPrivateGalleryEntry(token: string, sealed: string, generated?: boolean): Promise<{ id: string; at: number }> {
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/gallery`, {
+      sealed,
+      ...(generated ? { generated: true } : {}),
+    });
     return resp.data;
   },
 

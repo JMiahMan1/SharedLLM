@@ -51,6 +51,8 @@ export interface GalleryItem {
   /** Where it sits in the gallery: when it was sent, or for an added picture when it was taken. */
   when: number;
   own: boolean;
+  /** True when the server marked the message or entry an AI generation, which either spouse may delete. */
+  generated?: boolean;
   actorName: string;
   comments: GalleryComment[];
   /** What the original file said, for an added picture. */
@@ -89,6 +91,8 @@ export interface OpenedEntry {
   at: number;
   own: boolean;
   byName: string;
+  /** True when the server marked it an AI generation (either spouse may remove it). */
+  generated?: boolean;
   payload: Opened;
 }
 
@@ -122,6 +126,7 @@ export function buildGallery(
     const talkAt = seconds(message.timestamp) ?? Math.floor(now / 1000);
     const own = isMine(message, myActorIds);
     const actorName = String(message.actor_display_name || '');
+    const generated = message.generated === true || undefined;
     if (payload.t === 'image') {
       const at = seconds(payload.sent_at) ?? talkAt;
       items.set(payload.blob, {
@@ -134,6 +139,7 @@ export function buildGallery(
         ...(seconds(payload.taken_at) ? { takenAt: seconds(payload.taken_at) } : {}),
         when: at,
         own,
+        ...(generated ? { generated } : {}),
         actorName,
         comments: [],
         ...(payload.sha256 ? { sha256: payload.sha256 } : {}),
@@ -151,6 +157,7 @@ export function buildGallery(
         ...(seconds(payload.taken_at) ? { takenAt: seconds(payload.taken_at) } : {}),
         when: at,
         own,
+        ...(generated ? { generated } : {}),
         actorName,
         comments: [],
       });
@@ -168,6 +175,7 @@ export function buildGallery(
         ...(seconds(payload.taken_at) ? { takenAt: seconds(payload.taken_at) } : {}),
         when: at,
         own,
+        ...(generated ? { generated } : {}),
         actorName,
         comments: [],
         ...(payload.sha256 ? { sha256: payload.sha256 } : {}),
@@ -194,6 +202,7 @@ export function buildGallery(
         ...(takenAt ? { takenAt } : {}),
         when: takenAt ?? at,
         own: entry.own,
+        ...(entry.generated ? { generated: true } : {}),
         actorName: entry.byName,
         comments: [],
       });
@@ -218,6 +227,7 @@ export function buildGallery(
       // Years of imported pictures land on the days they were taken.
       when: takenAt ?? at,
       own: entry.own,
+      ...(entry.generated ? { generated: true } : {}),
       actorName: entry.byName,
       comments: [],
       ...(Object.keys(details).length ? { details } : {}),
