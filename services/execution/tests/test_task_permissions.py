@@ -107,5 +107,5 @@ def test_a_new_tool_for_people_is_placed_on_purpose():
             unplaced.add(path)
     assert unplaced == {
         "/discovery/network_scan", "deploy", "diagnostics", "discovery_sync", "docker", "docker_logs", "esphome/pair",
-        "ha_config", "ha_service", "identity", "identity/manage", "learning", "logs", "redis", "volumes",
+        "ha_config", "ha_service", "identity", "identity/manage", "learning", "logs", "media/search", "redis", "volumes",
     }, "name it in TOOLS, or here when it changes the system"

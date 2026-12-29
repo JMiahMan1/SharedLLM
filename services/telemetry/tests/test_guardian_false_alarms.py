@@ -46,12 +46,18 @@ def looks(wired, monkeypatch):  # noqa: F811
     async def _settings(_session):
         return {"vision_ocr_proxy_url": "http://vision.example:11434", "vision_ocr_model": "qwen2.5-vl:7b"}
 
-    async def _chat(*_a, **_k):
+    async def _verify_model_choice(_session, settings):
+        return "qwen2.5-vl:7b", "http://vision.example:11434", ""
+
+    async def _chat(_session, url, payload, timeout, headers=None):
         asked.append(1)
-        return '{"concern": true, "category": "violence", "level": "severe", "description": "A weapon", "reason": "Looks like one"}'
+        text = str(payload.get("messages", [{}])[0].get("content", ""))
+        is_second = "second reviewer" in text
+        return '{"concern": true, "category": "violence", "level": "severe", "description": "A weapon", "reason": "Looks like one"}' if not is_second else '{"confirmed": true, "reason": "Verified violent content"}'
 
     monkeypatch.setattr(guardian, "children", _children)
     monkeypatch.setattr(guardian, "_model_settings", _settings)
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _chat)
 
     def scan(image_b64, user="kid", kind="image", **meta):
