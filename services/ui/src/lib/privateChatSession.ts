@@ -11,6 +11,7 @@
  */
 import { PrivateVault } from './privateChatCrypto';
 import { watchVaultForBackupKey } from './privateChatBackupKey';
+import { clearAllVideoSessions } from './belovedVideoSession';
 
 export type LockAfter = 'leave' | '1m' | '5m' | '15m' | 'close';
 
@@ -138,6 +139,7 @@ export function lockNow(token: string): void {
 /** Lock every chat (signing out). */
 export function lockAll(): void {
   for (const token of [...vaults.keys()]) lockNow(token);
+  clearAllVideoSessions();
 }
 
 /** Whether a chat has a lock waiting to fire (for tests and the settings copy). */

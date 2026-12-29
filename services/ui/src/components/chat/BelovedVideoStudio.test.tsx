@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BelovedVideoStudio, type BelovedVideoDestination, type BelovedVideoPhoto, type BelovedVideoResult } from './BelovedVideoStudio';
+import { clearAllVideoSessions, openVideoSession } from '../../lib/belovedVideoSession';
 
 const createVideoJob = vi.hoisted(() => vi.fn());
 const readClip = vi.hoisted(() => vi.fn());
@@ -50,6 +51,7 @@ const videoDone = {
 
 describe('BelovedVideoStudio', () => {
   beforeEach(() => {
+    clearAllVideoSessions();
     // The gateway answers with the mime of the format that was asked for.
     createVideoJob.mockReset().mockImplementation(async (payload: { output_format?: string }) => ({
       ...videoDone,
@@ -233,5 +235,48 @@ describe('BelovedVideoStudio', () => {
     fireEvent.click(screen.getByTestId('beloved-video-close'));
     await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps photos, prompt, and an in-flight generation across lock/unlock unmount and remount', async () => {
+    let resolveJob!: (value: unknown) => void;
+    let seenSignal: AbortSignal | undefined;
+    createVideoJob.mockImplementation((_payload, { signal }: { signal: AbortSignal }) => {
+      seenSignal = signal;
+      return new Promise((resolve) => {
+        resolveJob = resolve;
+      });
+    });
+
+    const token = 'chat-keep-spot';
+    openVideoSession(token, [
+      { id: 0, blob: 'b0', mime: 'image/jpeg', name: 'At the lake' },
+      { id: 1, blob: 'b1', mime: 'image/jpeg', name: 'On the hill' },
+    ]);
+    const keyedPhotos: BelovedVideoPhoto[] = [
+      { id: 0, url: LAKE, name: 'At the lake' },
+      { id: 1, url: HILL, name: 'On the hill' },
+    ];
+    const onCancel = vi.fn();
+    const onMake = vi.fn();
+
+    const first = render(<BelovedVideoStudio token={token} photos={keyedPhotos} onCancel={onCancel} onMake={onMake} />);
+    fireEvent.click(screen.getByTestId('beloved-video-mode-keyframes'));
+    fireEvent.click(screen.getByRole('button', { name: 'Move picture 1 later' }));
+    fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Smooth dusk transition' } });
+    fireEvent.click(screen.getByTestId('beloved-video-make'));
+    await waitFor(() => expect(screen.getByTestId('beloved-video-stop')).toBeInTheDocument());
+
+    // Switching tabs locks the vault and unmounts the studio: generation must NOT be aborted.
+    first.unmount();
+    expect(seenSignal?.aborted).toBe(false);
+
+    // The server finishes rendering while the tab is hidden / locked.
+    resolveJob(videoDone);
+
+    // Coming back and unlocking remounts the studio with the exact same prompt, mode, order, and finished preview.
+    render(<BelovedVideoStudio token={token} photos={keyedPhotos} onCancel={onCancel} onMake={onMake} />);
+    await waitFor(() => expect(screen.getByTestId('beloved-video-preview')).toBeInTheDocument());
+    expect(screen.getByTestId('beloved-video-prompt')).toHaveValue('Smooth dusk transition');
+    expect(screen.getByTestId('beloved-video-mode-keyframes')).toHaveAttribute('aria-pressed', 'true');
   });
 });
