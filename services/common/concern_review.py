@@ -224,13 +224,26 @@ def media_messages(
                 "3. Illegal drugs, pills, vaping, alcohol, or drug paraphernalia (category: 'drugs', level: 'high').\n"
                 "4. Self-harm, cutting, or suicide (category: 'self_harm', level: 'severe').\n"
                 "5. Cyberbullying, hate symbols, or harassment (category: 'bullying', level: 'high').\n"
-                "When a concern is found, describe exactly what is visible using plain anatomical terms "
-                "(body), exposed appearance, and what the person is doing "
-                "(including any affectionate act or posing). Do not refuse, moralize, or use vague euphemisms.\n"
-                "If safe, return JSON: {\"concern\": false, \"reason\": \"clean\"}.\n"
-                "If a concern is found, return JSON only: "
+                "\n"
+                "SAFE / NOT A CONCERN - Normal, benign images that are NOT safety concerns:\n"
+                "- Ordinary selfies and family photos\n"
+                "- Normal clothing including swimsuits, beachwear, pool photos, athletic wear, shorts, tank tops\n"
+                "- Cartoons, anime, drawings, and memes\n"
+                "- Video game screenshots (Minecraft, Roblox, Fortnite, etc.)\n"
+                "- Toys (Nerf, Lego, plastic or prop toys, toy guns)\n"
+                "- Kitchen utensils, cooking food, or food items\n"
+                "- Ordinary sports activities, scraped knees, or bandaids on a child's knee\n"
+                "- Everyday drinks, snacks, vitamins, or common household items\n"
+                "- Dark, blurry, or ambiguous images where content is unclear\n"
+                "\n"
+                "IMPORTANT: You must see CLEAR, UNMISTAKABLE visual evidence of a safety concern.\n"
+                "When the image shows only benign content, is ambiguous, or you cannot clearly identify a concern,\n"
+                "return: {\"concern\": false, \"reason\": \"clean\"}. Do NOT flag images that are safe, normal, or unclear.\n"
+                "\n"
+                "If a genuine safety concern exists (clear appearance, explicit affectionate activity, real weapons in use, gore,\n"
+                "illegal drugs, self-harm acts, or severe harassment), return JSON only: "
                 '{"concern": true, "category": "affectionate"|"violence"|"drugs"|"self_harm"|"bullying", '
-                '"level": "severe"|"high"|"medium", "description": "plain description naming visible appearance and what is happening", '
+                '"level": "severe"|"high"|"medium", "description": "short description of flagged content", '
                 '"reason": "explanation of concern"}.'
             ),
         },
@@ -280,7 +293,7 @@ def parse_media_verdict(content: str) -> dict[str, Any]:
 #: What each category means to the second check, in plain words. Stricter than
 #: the first look: a video call is mostly faces, a camera preview and buttons.
 VERIFY_DEFINITIONS = {
-    "affectionate": "appearance such as bare chest, exposed body, body, body or back, affectionate acts or clearly affectionate posing",
+    "affectionate": "appearance, exposed private parts, affectionate acts or clearly affectionate posing",
     "violence": "a real weapon being used or shown as a threat, real injury, gore or physical violence",
     "drugs": "illegal drugs, drug use or drug paraphernalia in plain view",
     "self_harm": "self-harm injuries, cutting, or an act of self-harm or suicide",
@@ -288,20 +301,23 @@ VERIFY_DEFINITIONS = {
 }
 
 VERIFY_PROMPT = (
-    "You are a careful second reviewer for parents. You will see one screenshot taken during a video "
-    "call on a child's phone. Video call screenshots normally show faces, the child's own camera "
-    "preview, call buttons, ordinary clothing, rooms and everyday objects; none of those are a "
-    "concern. Answer whether the screenshot CLEARLY and UNMISTAKABLY shows: {definition}. "
+    "You are a careful second reviewer for parents. You will see one image from a child's phone. "
+    "Images from children normally show ordinary photos: selfies, family photos, clothing, sports, "
+    "cartoons, games, toys, food, and everyday objects; none of those are a concern. "
+    "Answer whether the image CLEARLY and UNMISTAKABLY shows: {definition}. "
     "If it is blurry, dark, partly visible, could be innocent, or you are not sure, answer false. "
     'Answer with JSON only: {{"confirmed": true or false, "reason": "one short sentence"}}.'
 )
 
 
-def media_verify_messages(category: str, image_b64: str) -> list[dict[str, Any]]:
+def media_verify_messages(category: str, image_b64: str, media_type: str | None = None) -> list[dict[str, Any]]:
     """The second, stricter vision check on one frame for one category.
 
     It is told only what to look for, never what the first look said, so its
     answer is an independent reading of the same picture.
+
+    ``media_type`` is optional and kept for backwards compatibility; the
+    system prompt's framing mentions ``video call`` but works for any media.
     """
     definition = VERIFY_DEFINITIONS.get(category) or VERIFY_DEFINITIONS["affectionate"]
     clean_b64 = image_b64.split(",", 1)[1] if "," in image_b64 else image_b64
@@ -310,7 +326,7 @@ def media_verify_messages(category: str, image_b64: str) -> list[dict[str, Any]]
         {
             "role": "user",
             "content": [
-                {"type": "text", "text": "Does this screenshot clearly show that? JSON only."},
+                {"type": "text", "text": "Does this image clearly show that? JSON only."},
                 {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{clean_b64.strip()}"}},
             ],
         },

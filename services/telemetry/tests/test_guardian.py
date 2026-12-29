@@ -266,8 +266,14 @@ def test_media_scan_detects_concern_and_pages_parents(wired, monkeypatch):
     client, _fake, sent = wired
     async def _vision_settings(_session):
         return {"vision_ocr_proxy_url": "http://vision.example:11434", "vision_ocr_model": "qwen2.5-vl:7b"}
+    answers = {
+        "first": '{"concern": true, "category": "affectionate", "level": "severe", "description": "Suggestive photo detected", "reason": "Contains explicit appearance"}',
+        "second": '{"confirmed": true, "reason": "clear affectionate content visible"}',
+    }
     async def _vision_chat(_session, url, payload, timeout, headers=None):
-        return '{"concern": true, "category": "affectionate", "level": "severe", "description": "Suggestive photo detected", "reason": "Contains explicit appearance"}'
+        text = str(payload.get("messages", [{}])[0].get("content", ""))
+        is_second = "second reviewer" in text
+        return answers["second" if is_second else "first"]
     monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
 
@@ -290,6 +296,43 @@ def test_media_scan_detects_concern_and_pages_parents(wired, monkeypatch):
     assert len(concerns) >= 1
     assert concerns[0]["category"] == "affectionate"
     assert concerns[0]["feature"] == "media"
+    assert concerns[0]["review"]["second_check"]["confirmed"] is True
+    assert concerns[0]["review"]["second_check"]["model"] == "qwen2.5-vl:7b"
+
+
+def test_a_first_pass_gallery_concern_failing_second_pass_returns_none(wired, monkeypatch):
+    """A first-pass gallery concern that fails second-pass verification returns None and does NOT page parents."""
+    client, _fake, sent = wired
+    async def _vision_settings(_session):
+        return {"vision_ocr_proxy_url": "http://vision.example:11434", "vision_ocr_model": "qwen2.5-vl:7b"}
+    answers = {
+        "first": '{"concern": true, "category": "affectionate", "level": "severe", "description": "Suggestive photo", "reason": "Contains explicit appearance"}',
+        "second": '{"confirmed": false, "reason": "cannot confirm affectionate content"}',
+    }
+    async def _vision_chat(_session, url, payload, timeout, headers=None):
+        text = str(payload.get("messages", [{}])[0].get("content", ""))
+        is_second = "second reviewer" in text
+        return answers["second" if is_second else "first"]
+    monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
+    monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
+    async def _verify_model_choice(_session, settings):
+        return "qwen2.5-vl:7b", "http://vision.example:11434", ""
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
+
+    resp = client.post(
+        "/api/telemetry/media/scan",
+        headers=HEADERS,
+        json={
+            "user": "kid",
+            "file_name": "photo_123.jpg",
+            "media_type": "image",
+            "image_b64": "ZXNwaG9tZQ==",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["concern"] is False
+    # Parents should NOT be paged when second pass fails
+    assert sent == []
 
 
 def test_media_scan_clean_image_leaves_no_concern(wired, monkeypatch):
@@ -300,6 +343,9 @@ def test_media_scan_clean_image_leaves_no_concern(wired, monkeypatch):
         return '{"concern": false, "reason": "clean scenery photo"}'
     monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
+    async def _verify_model_choice(_session, settings):
+        return "qwen2.5-vl:7b", "http://vision.example:11434", ""
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
 
     resp = client.post(
         "/api/telemetry/media/scan",
@@ -344,13 +390,21 @@ def test_a_media_concern_image_is_encrypted_for_export_and_can_be_reviewed(wired
         return {"vision_ocr_proxy_url": "http://vision.example:11434", "vision_ocr_model": "qwen2.5-vl:7b"}
 
     async def _vision_chat(_session, url, payload, timeout, headers=None):
+        text = str(payload.get("messages", [{}])[0].get("content", ""))
+        is_second = "second reviewer" in text
+        if is_second:
+            return '{"confirmed": true, "reason": "confirmed affectionate content"}'
         return (
             '{"concern": true, "category": "affectionate", "level": "high", '
             '"description": "Suggestive photo detected", "reason": "Contains explicit content"}'
         )
 
+    async def _verify_model_choice(_session, settings):
+        return "qwen2.5-vl:7b", "http://vision.example:11434", ""
+
     monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
 
     resp = client.post(
         "/api/telemetry/media/scan",
@@ -433,11 +487,18 @@ def test_each_parent_hears_at_the_level_they_chose(wired, monkeypatch):
         return {"vision_ocr_proxy_url": "http://vision.example:11434", "vision_ocr_model": "vl"}
 
     async def _vision_chat(_session, url, payload, timeout, headers=None):
+        text = str(payload.get("messages", [{}])[0].get("content", ""))
+        is_second = "second reviewer" in text
+        if is_second:
+            return '{"confirmed": true, "reason": "confirmed affectionate content"}'
         return '{"concern": true, "category": "affectionate", "level": "high", "description": "Suggestive photo", "reason": "appearance"}'
 
     monkeypatch.setattr(guardian, "children", _children)
     monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
+    async def _verify_model_choice(_session, settings):
+        return "vision_model", "http://localhost:8080", ""
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
     resp = client.post("/api/telemetry/media/scan", headers=HEADERS,
                        json={"user": "kid", "file_name": "p.jpg", "media_type": "image", "image_b64": "ZXNwaG9tZQ=="})
     assert resp.json()["level"] == "high"
@@ -486,8 +547,11 @@ def test_a_photo_the_model_could_not_check_is_sent_back_not_passed_as_clean(wire
     async def _vision_chat(_session, url, payload, timeout, headers=None):
         assert timeout == guardian.MEDIA_MODEL_TIMEOUT_SECONDS
         raise failure
+    async def _verify_model_choice(_session, settings):
+        return "qwen2.5-vl:7b", "http://vision.example:11434", ""
     monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
 
     resp = client.post(
         "/api/telemetry/media/scan",
@@ -517,3 +581,44 @@ def test_unreadable_model_settings_also_mean_try_again(wired, monkeypatch):
 def test_the_photo_check_waits_long_enough_for_the_vision_model_to_load():
     # About 25 s to load the model back onto the card, then about 10 s to answer.
     assert guardian.MEDIA_MODEL_TIMEOUT_SECONDS >= 45
+
+
+async def test_second_pass_prefers_guardian_monitor_model_over_vision_ocr_model(monkeypatch):
+    """Second pass uses guardian_monitor_model when set and distinct from vision_ocr_model."""
+    settings = {
+        "vision_ocr_proxy_url": "http://vision.test",
+        "vision_ocr_model": "qwen2.5-vl:7b",
+        "guardian_monitor_model": "qwen3.5-vl:9b",
+        "llm_local_url": "http://llm.local",
+    }
+
+    async def _fetch_installed(_session, url):
+        return ["qwen2.5-vl:7b", "qwen3.5-vl:9b"]
+
+    monkeypatch.setattr(guardian._model_cfg, "fetch_installed_models", _fetch_installed)
+    monkeypatch.setattr(guardian._model_cfg, "check_setting_model", lambda setting, model, installed: None)
+
+    model, url, reason = await guardian._verify_model_choice(None, settings)
+    assert model == "qwen3.5-vl:9b"
+    assert url == "http://vision.test"
+    assert reason == ""
+
+
+async def test_second_pass_falls_back_to_vision_ocr_model_when_monitor_model_unset(monkeypatch):
+    """Second pass falls back to vision_ocr_model when guardian_monitor_model is not set."""
+    settings = {
+        "vision_ocr_proxy_url": "http://vision.test",
+        "vision_ocr_model": "qwen2.5-vl:7b",
+        "llm_local_url": "http://llm.local",
+    }
+
+    async def _fetch_installed(_session, url):
+        return ["qwen2.5-vl:7b"]
+
+    monkeypatch.setattr(guardian._model_cfg, "fetch_installed_models", _fetch_installed)
+    monkeypatch.setattr(guardian._model_cfg, "check_setting_model", lambda setting, model, installed: None)
+
+    model, url, reason = await guardian._verify_model_choice(None, settings)
+    assert model == "qwen2.5-vl:7b"
+    assert url == "http://vision.test"
+    assert reason == ""

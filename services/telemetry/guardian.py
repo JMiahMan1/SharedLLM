@@ -261,6 +261,45 @@ async def _vision_choice(
     return model, url.rstrip("/"), ""
 
 
+async def _verify_model_choice(
+    session, settings: dict[str, str]
+) -> tuple[str, str, str]:
+    """Model, endpoint and skip reason for the second-pass verification check.
+
+    Prefers ``guardian_monitor_model`` (if configured and installed) for the
+    stricter second pass, falling back cleanly to ``vision_ocr_model`` when the
+    verification model is unset, unavailable, or fails vision input.
+    """
+    verify_model = str(settings.get("guardian_monitor_model") or "").strip()
+    vision_model = str(settings.get("vision_ocr_model") or "").strip()
+    url = str(settings.get("vision_ocr_proxy_url") or settings.get("llm_local_url") or "").strip()
+    if not url:
+        return "", "", "no vision endpoint configured"
+    # If guardian_monitor_model is set and distinct from vision_ocr_model,
+    # try it first for the verification pass.
+    if verify_model and verify_model != vision_model:
+        verify_model_clean = verify_model
+        if "--" in verify_model_clean and ":" not in verify_model_clean:
+            verify_model_clean = verify_model_clean.replace("--", ":")
+        installed = await _model_cfg.fetch_installed_models(session, url)
+        error = _model_cfg.check_setting_model("guardian_monitor_model", verify_model_clean, installed)
+        if not error:
+            return verify_model_clean, url.rstrip("/"), ""
+        # Fall back to vision_ocr_model if the monitor model is not usable.
+        log.info("verify model %s unavailable (%s); falling back to vision_ocr_model", verify_model, error)
+    # Fall back to vision_ocr_model
+    if not vision_model:
+        return "", "", "no verification model configured"
+    vision_model_clean = vision_model
+    if "--" in vision_model_clean and ":" not in vision_model_clean:
+        vision_model_clean = vision_model_clean.replace("--", ":")
+    installed = await _model_cfg.fetch_installed_models(session, url)
+    error = _model_cfg.check_setting_model("vision_ocr_model", vision_model_clean, installed)
+    if error:
+        return "", "", error
+    return vision_model_clean, url.rstrip("/"), ""
+
+
 async def scan_media_item(
     session,
     child: dict[str, Any],
@@ -319,6 +358,45 @@ async def scan_media_item(
         if not verdict["concern"]:
             return None
         cat = verdict["category"]
+
+        # Second-pass verification for non-video_call media: an independent
+        # stricter look before paging parents. video_call already has its own
+        # verification flow in scan_video_call_frame.
+        if media_type != VIDEO_CALL:
+            verify_model, verify_url, verify_reason = await _verify_model_choice(session, settings)
+            if verify_reason:
+                log.info("media scan: second-pass skipped for %s (%s): %s", file_name, child.get("username"), verify_reason)
+                return None
+            verify_payload = {
+                "model": verify_model,
+                "messages": concern_review.media_verify_messages(cat, image_b64, media_type),
+                "temperature": 0,
+                "max_tokens": 120,
+                "stream": False,
+                "think": False,
+                "enable_thinking": False,
+            }
+            try:
+                async with _media_scan_lock:
+                    verify_content = await llm.local_chat_content(
+                        session, f"{verify_url.rstrip('/')}/v1/chat/completions", verify_payload,
+                        MEDIA_MODEL_TIMEOUT_SECONDS, background=True,
+                        queue_timeout=MEDIA_QUEUE_TIMEOUT_SECONDS,
+                    )
+                verify_check = concern_review.parse_media_check(verify_content)
+            except Exception as exc:
+                log.info("media scan: second check failed for %s (%s): %s", file_name, child.get("username"), exc)
+                return None
+            if not verify_check["confirmed"]:
+                log.info("media scan: first-pass hit dismissed by second check for %s (%s): %s",
+                         file_name, child.get("username"), verify_check.get("reason") or "not confirmed")
+                return None
+            verify_metadata = {
+                "confirmed": True,
+                "reason": verify_check.get("reason") or "",
+                "model": verify_model,
+            }
+
         spec = concern_monitor.CATEGORIES.get(cat, concern_monitor.CATEGORIES["affectionate"])
         description = verdict["description"] or f"Safety concern in {media_type} '{file_name}'"
         context_parts = [description]
@@ -336,6 +414,14 @@ async def scan_media_item(
                 value = metadata.get(key)
                 if isinstance(value, str) and value.strip():
                     context_parts.append(f"{key.replace('_', ' ')}: {value.strip()[:80]}")
+        review = {
+            "by": "vision",
+            "model": model,
+            "verdict": "confirmed",
+            "reason": verdict["reason"],
+        }
+        if media_type != VIDEO_CALL:
+            review["second_check"] = verify_metadata
         concern = {
             "id": store.new_id(),
             "category": cat,
@@ -349,12 +435,7 @@ async def scan_media_item(
             "file_name": file_name,
             "at": household_now().isoformat(),
             "message_context": from_message,
-            "review": {
-                "by": "vision",
-                "model": model,
-                "verdict": "confirmed",
-                "reason": verdict["reason"],
-            },
+            "review": review,
         }
         return concern
     except Exception as exc:
