@@ -11,6 +11,8 @@
 | ``GET /hub/bluetooth/map`` | ``{method, areas: [{area_id, name, samples, sessions, last_recorded, accuracy}], scanners, confusion, overall_accuracy, stale_reason}`` |
 | ``DELETE /hub/bluetooth/map/{area_id}`` | Clear one room's fingerprints |
 | ``DELETE /hub/bluetooth/map?confirm=1`` | Clear every room's fingerprints |
+| ``POST /hub/bluetooth/family-relay/push`` | ``{"items": [sealed MeshRules items], "key"?}``; keep each unexpired sealed item once (by id) for blind store-and-forward. The optional ``key`` is the household chat key: it only opens ``cache``/``rq``/``rs`` Jarvis data (a sensor snapshot, an offline request), never ``chat``/``own`` |
+| ``GET /hub/bluetooth/family-relay/pending`` | ``{items, count, snapshot?}``: the unexpired sealed items (ciphertext and blind headers only, never plaintext) the house's BLE relays broadcast to nearby family devices; ``?key=`` adds a freshly sealed ``T_CACHE`` Jarvis sensor snapshot when one is known |
 
 Admins only (the internal secret or an HA admin token), as the rest of ``/hub/*``.
 The manager is ``hub.bluetooth`` (set by main.py).
@@ -24,6 +26,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from services.homehub import ble_family_relay
 from services.homehub.auth import Auth, bearer
 from services.homehub.bluetooth import HEARD_WAIT_S, BluetoothError
 
@@ -132,5 +135,26 @@ def build_router(runtime: Any, auth: Auth) -> APIRouter:
             return JSONResponse({"status": "error", "message": "Clearing every room's fingerprints needs ?confirm=1"},
                                 status_code=400)
         return {"status": "cleared", "sessions": manager().clear_map()}
+
+    # -- the family BLE relay bridge (MeshRules sealed items, services/homehub/ble_family_relay.py)
+
+    @router.post("/hub/bluetooth/family-relay/push")
+    async def family_relay_push(request: Request) -> dict[str, Any]:
+        admin(request)
+        body = await body_of(request)
+        items = body.get("items")
+        if not isinstance(items, list):
+            raise HTTPException(422, detail="items must be a list")
+        # The key (admin-supplied, household chat key) is used only to open the Jarvis-data
+        # types for the live snapshot; it is never stored and never logged.
+        results = ble_family_relay.get_relay_store().ingest(items, key_b64=body.get("key"))
+        return {"results": results}
+
+    @router.get("/hub/bluetooth/family-relay/pending")
+    async def family_relay_pending(request: Request, limit: int = 200, include_snapshot: int = 0,
+                                   key: str | None = None) -> dict[str, Any]:
+        admin(request)
+        return ble_family_relay.get_relay_store().pending(
+            limit=limit, key_b64=key if include_snapshot else None)
 
     return router
