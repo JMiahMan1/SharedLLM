@@ -311,6 +311,57 @@ final class MeshRules {
         return null;
     }
 
+    // -- sealed Jarvis data: relayed sensor snapshots --------------------------------
+
+    /**
+     * A sealed T_CACHE item's sensor snapshot - relayed Govee H5075 / ThermoPro
+     * TP359 / open-air temperature readings a house BLE relay (or the gateway)
+     * sealed with the household chat key - or null when this item is not a
+     * cache, does not open with {@code key}, or carries no usable reading.
+     * Sealed-only like everything here: there is no plaintext path, and a
+     * snapshot that does not open reads as null, never as junk.
+     */
+    static JSONObject sensorSnapshot(Item i, byte[] key) {
+        if (i == null || !T_CACHE.equals(i.type) || key == null) return null;
+        JSONObject p = open(key, i.env);
+        return p == null ? null : sensorSnapshotPayload(p.opt("sensor_snapshot"));
+    }
+
+    /** One snapshot payload, cleaned; null when it holds no usable reading. */
+    static JSONObject sensorSnapshotPayload(Object raw) {
+        if (!(raw instanceof JSONObject)) return null;
+        try {
+            JSONObject s = (JSONObject) raw;
+            JSONArray in = s.optJSONArray("readings");
+            JSONArray good = new JSONArray();
+            for (int k = 0; in != null && k < in.length() && k < 200; k++) {
+                JSONObject r = in.optJSONObject(k);
+                if (r == null) continue;
+                String device = r.optString("device", "").trim();
+                double temp = r.optDouble("temp_c", Double.NaN);
+                if (device.isEmpty() || device.length() > 40 || !(temp >= -60 && temp <= 85)) continue;
+                JSONObject c = new JSONObject().put("device", device).put("temp_c", temp);
+                String area = r.optString("area", "").trim();
+                if (!area.isEmpty()) c.put("area", area.length() > 80 ? area.substring(0, 80) : area);
+                double hum = r.optDouble("humidity_pct", Double.NaN);
+                if (hum >= 0 && hum <= 100) c.put("humidity_pct", hum);
+                double batt = r.optDouble("battery_pct", Double.NaN);
+                if (batt >= 0 && batt <= 100) c.put("battery_pct", batt);
+                double rssi = r.optDouble("rssi", Double.NaN);
+                if (rssi >= -100 && rssi <= 25) c.put("rssi", rssi);
+                good.put(c);
+            }
+            if (good.length() == 0) return null;
+            JSONObject out = new JSONObject().put("readings", good);
+            double taken = s.optDouble("taken_at", Double.NaN);
+            if (taken > 0) out.put("taken_at", taken);
+            return out;
+        } catch (Exception e) {
+            // A snapshot that cannot be read cleanly reads as none.
+            return null;
+        }
+    }
+
     // -- the store ------------------------------------------------------------------
 
     /** One message as kept on a phone. {@code wire} is what travels; the rest is this phone's. */

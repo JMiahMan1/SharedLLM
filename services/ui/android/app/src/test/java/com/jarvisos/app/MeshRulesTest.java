@@ -8,6 +8,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
@@ -478,6 +479,94 @@ public class MeshRulesTest {
         // Without the chat key a sealed schedule cannot be verified and is not kept.
         MeshRules.Store noKey = new MeshRules.Store();
         assertFalse(noKey.receive(sealedScheduleItem(id, 4, 4).wire(), NOW_S, NOW_MS));
+    }
+
+    // -- sealed T_CACHE Jarvis data: relayed sensor snapshots ---------------------------
+
+    /** A sealed T_CACHE item whose payload carries a sensor snapshot (Govee H5075 / TP359 / open-air). */
+    private MeshRules.Item snapshotItem(JSONObject snapshot) throws Exception {
+        JSONObject p = new JSONObject().put("sensor_snapshot", snapshot);
+        MeshRules.Item i = new MeshRules.Item(MeshRules.newId(random), NOW_S + MeshRules.CACHE_TTL_S, 0,
+                MeshRules.seal(KEY, p, random));
+        i.type = MeshRules.T_CACHE;
+        i.version = 1;
+        return i;
+    }
+
+    private static JSONObject porchSnapshot() throws Exception {
+        return new JSONObject().put("taken_at", NOW_S)
+                .put("readings", new JSONArray()
+                        .put(new JSONObject().put("device", "govee-h5075").put("area", "porch")
+                                .put("temp_c", 4.2).put("humidity_pct", 81).put("rssi", -71))
+                        .put(new JSONObject().put("device", "thermopro-tp359").put("temp_c", 21.5))
+                        .put(new JSONObject().put("device", "open-air").put("temp_c", 3.8)));
+    }
+
+    @Test
+    public void sealedCacheCarriesSensorSnapshotsAndOpensOnlyWithTheKey() throws Exception {
+        MeshRules.Item i = snapshotItem(porchSnapshot());
+        JSONObject snap = MeshRules.sensorSnapshot(i, KEY);
+        assertNotNull(snap);
+        assertEquals(3, snap.getJSONArray("readings").length());
+        assertEquals("govee-h5075", snap.getJSONArray("readings").getJSONObject(0).getString("device"));
+        assertEquals(4.2, snap.getJSONArray("readings").getJSONObject(0).getDouble("temp_c"), 0.0001);
+        assertEquals("porch", snap.getJSONArray("readings").getJSONObject(0).getString("area"));
+        assertEquals(NOW_S, snap.getDouble("taken_at"), 0.0001);
+        // A phone that does not hold the household key relays the item but reads no snapshot.
+        assertNull(MeshRules.sensorSnapshot(i, OTHER));
+        // Not a cache, and a cache that cannot be opened: never a snapshot.
+        assertNull(MeshRules.sensorSnapshot(message("hi"), KEY));
+        assertNull(MeshRules.sensorSnapshot(null, KEY));
+        assertNull(MeshRules.sensorSnapshot(i, null));
+        // Tampered ciphertext opens nothing at all.
+        JSONObject tampered = new JSONObject(i.wire().toString());
+        byte[] ct = Base64.getDecoder().decode(tampered.getJSONObject("env").getString("ct"));
+        ct[0] ^= 0x01;
+        tampered.getJSONObject("env").put("ct", Base64.getEncoder().encodeToString(ct));
+        assertNull(MeshRules.sensorSnapshot(MeshRules.Item.fromWire(tampered), KEY));
+    }
+
+    @Test
+    public void sensorSnapshotsAreCleanedAndNeverTrustedBeyondTheSensorsRange() throws Exception {
+        JSONObject dirty = new JSONObject().put("taken_at", NOW_S).put("readings", new JSONArray()
+                .put(new JSONObject().put("device", "govee-h5075").put("temp_c", 400))   // not a body temperature
+                .put(new JSONObject().put("device", "open-air").put("temp_c", "hot"))     // not a number
+                .put(new JSONObject().put("temp_c", 20))                                  // no device
+                .put("junk")
+                .put(new JSONObject().put("device", "govee-h5075").put("temp_c", -2.5)
+                        .put("humidity_pct", 180).put("rssi", 99))                        // out-of-range fields dropped
+                .put(new JSONObject().put("device", "thermopro-tp359").put("temp_c", 21.5)
+                        .put("battery_pct", 64)));
+        JSONObject clean = MeshRules.sensorSnapshotPayload(dirty);
+        assertNotNull(clean);
+        assertEquals(2, clean.getJSONArray("readings").length());
+        assertEquals("govee-h5075", clean.getJSONArray("readings").getJSONObject(0).getString("device"));
+        assertFalse(clean.getJSONArray("readings").getJSONObject(0).has("humidity_pct"));
+        assertFalse(clean.getJSONArray("readings").getJSONObject(0).has("rssi"));
+        assertEquals(64, clean.getJSONArray("readings").getJSONObject(1).getDouble("battery_pct"), 0.0001);
+        // A snapshot with nothing usable in it reads as none, not as junk.
+        assertNull(MeshRules.sensorSnapshotPayload(new JSONObject().put("readings", new JSONArray()
+                .put(new JSONObject().put("device", "x").put("temp_c", 999)))));
+        assertNull(MeshRules.sensorSnapshotPayload("not an object"));
+        assertNull(MeshRules.sensorSnapshotPayload(null));
+    }
+
+    @Test
+    public void cacheRelaysAreSealedOnlyWithNoPlaintextFallback() throws Exception {
+        // A plaintext env (an old relay's shortcut) never enters a store: fromWire refuses it.
+        JSONObject plain = new JSONObject().put("id", MeshRules.newId(random))
+                .put("exp", NOW_S + MeshRules.CACHE_TTL_S).put("hops", 0).put("type", MeshRules.T_CACHE)
+                .put("env", new JSONObject().put("kind", "plain").put("text", "porch is 4.2 C"));
+        assertNull(MeshRules.Item.fromWire(plain));
+        MeshRules.Store store = new MeshRules.Store();
+        assertFalse(store.receive(plain, NOW_S, NOW_MS));
+        assertTrue(store.items.isEmpty());
+        // A sealed cache from a house relay is kept for blind relaying and opens only with the key.
+        MeshRules.Item relayed = snapshotItem(porchSnapshot());
+        assertTrue(store.receive(relayed.wire(), NOW_S, NOW_MS));
+        assertEquals(1, store.items.size());
+        assertNotNull(MeshRules.sensorSnapshot(store.items.get(relayed.id), KEY));
+        assertNull(MeshRules.sensorSnapshot(store.items.get(relayed.id), OTHER));
     }
 
     @Test

@@ -815,7 +815,8 @@ from here; nothing else keeps a copy.
 One advertisement bus (`bluetooth.py`) fed by the host's adapter and by ESPHome
 Bluetooth proxies, used for BLE sensors and for room presence. Admin API in
 `bluetooth_api.py` (`/hub/bluetooth`, `/hub/bluetooth/devices`,
-`PATCH /hub/bluetooth/scanners/{id}`, `/hub/bluetooth/map...`).
+`PATCH /hub/bluetooth/scanners/{id}`, `/hub/bluetooth/map...`,
+`/hub/bluetooth/family-relay/*`).
 
 **Host adapter.** `HOMEHUB_BLUETOOTH_ADAPTER` names it by address
 (`AA:BB:CC:DD:EE:FF`, preferred: `hciN` numbers follow USB enumeration and can
@@ -857,6 +858,19 @@ under New devices with what the parser says it is; adding it asks for the
 bindkey when the parser sees encryption, and checks that the key decrypts.
 `drivers/ble.py` publishes every reading as it arrives and registers readings
 that appear later. The bindkey is sealed in the entry's data; no API returns it.
+
+**Family BLE relay** (`ble_family_relay.py`): the hub joins the phones'
+encrypted family mesh as a blind store-and-forward relay (docs/FAMILY_HUB.md,
+"House BLE relays on the family mesh"). `POST /hub/bluetooth/family-relay/push`
+(admin) takes a batch of `MeshRules` sealed items - the same AES-256-GCM
+envelopes as the offline chat - validates them fail-closed (plaintext, a
+tampered envelope, an expired item or too many hops is refused) and keeps each
+once by id, in memory, until it expires; `GET /hub/bluetooth/family-relay/pending`
+hands the unexpired items back still sealed, with `?include_snapshot=1&key=<household
+chat key>` adding a freshly sealed `T_CACHE` sensor snapshot (Govee H5075 /
+ThermoPro TP359 / open-air temperatures) for offline phones. `chat` and `own`
+items are never opened; the optional `key` on push opens only `cache` / `rq` /
+`rs` Jarvis data, is never stored and never logged.
 
 **Room presence** (`bluetooth_presence.py`). Tracked beacons are iBeacons
 (`<uuid>-<major>-<minor>`):

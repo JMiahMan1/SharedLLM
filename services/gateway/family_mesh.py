@@ -35,6 +35,27 @@ to read the offline messages phones held before room keys (old scheme).
 * ``POST /api/family-mesh/synced`` - which ids are already in their chat, so
   every phone can drop its offline copy and the thread shows each message once.
 
+House BLE relays (the offline part of this, services/homehub/ble_family_relay.py)
+--------------------------------------------------------------------------------
+
+Stationary BLE relay nodes hear the same sealed items in the air and hand them
+here, so a message written on one floor reaches a phone on another:
+
+* ``POST /api/family-mesh/relay/push`` - a batch of ``MeshRules`` sealed items
+  ({id, type, exp, hops, optional meta.rt, env}) heard by any relay.
+  Each is validated and kept once, by id, for blind store-and-forward. When a
+  ``cache`` / ``rq`` / ``rs`` Jarvis-data item opens with the household chat
+  key, its sensor snapshot (Govee H5075 / ThermoPro TP359 / open-air
+  temperatures) or offline request is dispatched to the live Jarvis data -
+  never a ``chat`` / ``own`` payload, which stays sealed.
+* ``GET /api/family-mesh/relay/pending`` - the unexpired sealed items queued
+  for the house relays to broadcast to nearby family devices: ciphertext and
+  blind headers only, never plaintext. With ``include_snapshot=1`` a fresh
+  sealed ``T_CACHE`` Jarvis snapshot is added when one is known.
+* ``POST /api/family-mesh/relay/jarvis-snapshot`` - seals the latest Jarvis
+  sensor snapshot (or one sent in the body) as a fresh ``T_CACHE`` item with
+  the household chat key, for the relays to serve to offline family devices.
+
 Talk is not end-to-end encrypted: once synced, a message is in Talk like every
 other message in that room, and this service, which issues the keys, can read
 it. People outside the family in a room get the message when the author syncs.
@@ -53,6 +74,15 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+
+from services.homehub.ble_family_relay import (
+    ITEM_TYPES,
+    JARVIS_DATA_TYPES,
+    normalize_sensor_snapshot,
+    seal_mesh_item,
+    validate_sealed_item,
+)
+from services.homehub.ble_family_relay import open_mesh_item as open_relay_item
 
 log = logging.getLogger(__name__)
 
@@ -410,6 +440,162 @@ async def sync_offline_messages(request: Request):
                 results[msg_id] = "failed"
                 log.warning(f"[family-mesh] could not post an offline message: HTTP {posted.status_code}")
     return {"results": results}
+
+
+def relay_item_key(msg_id: str) -> str:
+    return f"family_mesh:relay:{msg_id}"
+
+
+#: Sorted set of relayed item ids by their expiry (what to hand out first).
+RELAY_ORDER = "family_mesh:relay:order"
+#: The latest opened Jarvis sensor snapshot (sensor data, not a communication).
+RELAY_SNAPSHOT = "family_mesh:relay:snapshot"
+#: Offline Jarvis requests heard through the relays (kind and time, not their payload's words).
+RELAY_REQUESTS = "family_mesh:relay:requests"
+RELAY_MAX = 500
+
+
+async def _store_relay_item(conn, wire: dict, now: float) -> str:
+    """Keep one sealed item once (a newer version of a versioned type replaces the older)."""
+    msg_id = str(wire["id"])
+    raw = json.dumps(wire)
+    version = int(wire.get("ver") or 0)
+    current = await conn.get(relay_item_key(msg_id))
+    if current:
+        try:
+            old = json.loads(current)
+        except (TypeError, ValueError):
+            old = {}
+        if str(old.get("type") or "chat") != str(wire.get("type") or "chat") \
+                or version <= int(old.get("ver") or 0):
+            return "duplicate"
+    ttl = max(60, int(float(wire.get("exp") or 0) - now) + 60)
+    await conn.set(relay_item_key(msg_id), raw, ex=ttl)
+    await conn.zadd(RELAY_ORDER, {msg_id: float(wire.get("exp") or now)})
+    return "stored"
+
+
+@router.post("/api/family-mesh/relay/push")
+async def relay_push(request: Request):
+    """Take sealed MeshRules items heard by a house BLE relay: keep each once, blind."""
+    from services.gateway.notices import _redis
+
+    _creds, me = await _me(request)
+    body = await request.json()
+    items = body.get("items") if isinstance(body, dict) else None
+    if not isinstance(items, list):
+        raise HTTPException(status_code=422, detail="items must be a list")
+    now = time.time()
+    results: dict[str, str] = {}
+    # The household Jarvis key opens only the Jarvis-data types, once per push if it is there.
+    household: str | None = None
+    async with _redis() as conn:
+        for item in items[:MAX_ITEMS]:
+            if not isinstance(item, dict):
+                continue
+            msg_id = str(item.get("id") or "").lower()
+            reason = validate_sealed_item(item, now=now)
+            if reason is not None:
+                results[msg_id or "?"] = reason
+                continue
+            item = {**item, "id": msg_id}
+            results[msg_id] = await _store_relay_item(conn, item, now)
+            item_type = item.get("type", "chat")
+            if item_type in JARVIS_DATA_TYPES:
+                if household is None:
+                    try:
+                        household = await _chat_key(me)
+                    except HTTPException:
+                        household = ""
+                if household:
+                    payload = open_relay_item(item.get("env"), household)
+                    if payload is None:
+                        continue
+                    snapshot = normalize_sensor_snapshot(payload.get("sensor_snapshot"))
+                    if snapshot is not None:
+                        await conn.set(RELAY_SNAPSHOT, json.dumps(snapshot), ex=7 * 86400)
+                    elif payload.get("kind") or payload.get("t"):
+                        await conn.zadd(RELAY_REQUESTS,
+                                        {json.dumps({"kind": str(payload.get("kind") or payload.get("t"))[:40],
+                                                     "at": now}): now})
+                        await conn.zremrangebyrank(RELAY_REQUESTS, 0, -51)
+    return {"results": results, "types": list(ITEM_TYPES)}
+
+
+@router.get("/api/family-mesh/relay/pending")
+async def relay_pending(request: Request, limit: int = 200, include_snapshot: int = 0):
+    """The sealed items the house relays should broadcast: ciphertext and blind headers only."""
+    from services.gateway.notices import _redis
+
+    _creds, me = await _me(request)
+    now = time.time()
+    limit = max(1, min(limit, RELAY_MAX))
+    items: list[dict] = []
+    async with _redis() as conn:
+        ids = await conn.zrange(RELAY_ORDER, 0, -1)
+        raws = await conn.mget([relay_item_key(str(i)) for i in ids]) if ids else []
+        for raw in raws:
+            if not raw:
+                continue
+            try:
+                wire = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(wire, dict) or float(wire.get("exp") or 0) <= now:
+                continue
+            items.append(wire)
+        items.sort(key=lambda w: float(w.get("exp") or 0))
+        items = items[:limit]
+        snapshot_wire = None
+        if include_snapshot:
+            raw = await conn.get(RELAY_SNAPSHOT)
+            try:
+                snapshot = json.loads(raw) if raw else None
+            except (TypeError, ValueError):
+                snapshot = None
+            if isinstance(snapshot, dict):
+                try:
+                    household = await _chat_key(me)
+                except HTTPException:
+                    household = ""
+                if household:
+                    snapshot_wire = seal_mesh_item(household, os.urandom(16).hex(), "cache",
+                                                   {"sensor_snapshot": snapshot}, now,
+                                                   version=int(now * 1000))
+    return {"items": items, "count": len(items), "snapshot": snapshot_wire}
+
+
+@router.post("/api/family-mesh/relay/jarvis-snapshot")
+async def relay_jarvis_snapshot(request: Request):
+    """Seal the household's latest sensor snapshot as a fresh T_CACHE item for the relays.
+
+    The body's ``snapshot`` wins when it is sent; otherwise the latest snapshot
+    the relays have already pushed is re-sealed.
+    """
+    from services.gateway.notices import _redis
+
+    _creds, me = await _me(request)
+    body = await request.json()
+    body = body if isinstance(body, dict) else {}
+    snapshot = normalize_sensor_snapshot(body.get("snapshot"))
+    async with _redis() as conn:
+        if snapshot is None:
+            raw = await conn.get(RELAY_SNAPSHOT)
+            try:
+                stored = json.loads(raw) if raw else None
+            except (TypeError, ValueError):
+                stored = None
+            snapshot = normalize_sensor_snapshot(stored)
+    if snapshot is None:
+        raise HTTPException(status_code=422, detail="No sensor snapshot to seal")
+    household = await _chat_key(me)
+    now = time.time()
+    wire = seal_mesh_item(household, os.urandom(16).hex(), "cache", {"sensor_snapshot": snapshot}, now,
+                          version=int(now * 1000))
+    async with _redis() as conn:
+        await conn.set(RELAY_SNAPSHOT, json.dumps(snapshot), ex=7 * 86400)
+        await _store_relay_item(conn, wire, now)
+    return {"item": wire}
 
 
 @router.post("/api/family-mesh/synced")
