@@ -2049,8 +2049,12 @@ def extract_media_transport_payload(query: str) -> dict:
     return payload
 
 
-_MEDIA_NOUNS = re.compile(
-    r"\b(?:music|songs?|tracks?|tunes?|playlists?|albums?|podcasts?|audiobooks?|episodes?|radio|playing|playback|video|movie|show)\b",
+_MEDIA_CONTROL_OBJECT = re.compile(
+    r"\b(?:pause|hold|resume|unpause|stop|skip|next|previous|go\s+back|mute|unmute|"
+    r"turn\s+(?:it\s+)?up|turn\s+(?:it\s+)?down|volume\s+up|volume\s+down|louder|quieter)\s+"
+    r"(?:(?:the|this|that|my|some|a)\s+)?"
+    r"(?:music|songs?|tracks?|tunes?|playlists?|albums?|podcasts?|audiobooks?|episodes?|"
+    r"radio|playing|playback|videos?|movies?|shows?)\b",
     re.IGNORECASE,
 )
 _BARE_MEDIA_COMMAND = re.compile(
@@ -2058,6 +2062,47 @@ _BARE_MEDIA_COMMAND = re.compile(
     r"(?:skip|next|previous|go\s+back|pause|stop|resume|unpause)(?:\s+(?:it|that|this|please))*[\s.!?]*$",
     re.IGNORECASE,
 )
+_MEDIA_COMMAND_MAX_CHARS = 120
+_MEDIA_COMMAND_MAX_WORDS = 18
+_MEDIA_PROMPT_OR_QUESTION = re.compile(
+    r"^(?:write|create|generate|draft|compose|imagine|describe|explain|summarize|"
+    r"what|which|who|when|where|why|how|is|are|was|were|do|does|did|should|if|"
+    r"you\s+are|act\s+as|pretend|tell\s+me|give\s+me|make\s+up|come\s+up\s+with|"
+    r"help\s+me\s+(?:write|create|generate|draft))\b",
+    re.IGNORECASE,
+)
+_MEDIA_SENTENCE_BREAK = re.compile(r"[.!?]\s+\S")
+_ENHANCED_MEDIA_COMMAND_DIRECT = re.compile(
+    r"^(?:"
+    r"(?:skip|go|jump)\s+(?:back|backward|backwards|ahead|forward|forwards)(?:\s+by)?\s+\d+(?:\.\d+)?\s*(?:seconds?|secs?)?"
+    r"|(?:next|previous|prev|prior)\s+chapter"
+    r"|(?:go|jump)\s+to\s+chapter\s+\d+"
+    r"|(?:set\s+(?:the\s+)?speed\s+(?:to\s+)?|speed\s+)\d+(?:\.\d+)?"
+    r"|play\s+(?:faster|slower)"
+    r"|stop\s+at\s+the\s+end\s+of\s+the\s+chapter"
+    r"|(?:set\s+(?:a\s+)?sleep\s+timer\s+(?:for\s+)?|sleep\s+timer\s+(?:for\s+)?)\d+(?:\.\d+)?\s*(?:minutes?|mins?)"
+    r"|stop\s+(?:playing\s+|reading\s+|the\s+book\s+)?in\s+\d+(?:\.\d+)?\s*(?:minutes?|mins?)"
+    r")\s*$",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_plain_media_utterance(query: str) -> bool:
+    """Whether a query is short and direct enough for a media transport fast path.
+
+    A long screenwriting prompt that happens to mention "video" and "stop" is a
+    chat request, not a remote-control command. Keep this honest so keyword
+    matches inside prose can never hijack the model call.
+    """
+    q = " ".join((query or "").split())
+    if not q or len(q) > _MEDIA_COMMAND_MAX_CHARS or len(q.split()) > _MEDIA_COMMAND_MAX_WORDS:
+        return False
+    direct = fast_media.strip_request_filler(q)
+    if not direct or _MEDIA_PROMPT_OR_QUESTION.match(direct):
+        return False
+    if _MEDIA_SENTENCE_BREAK.search(q):
+        return False
+    return True
 
 
 def is_plain_media_command(query: str) -> bool:
@@ -2065,17 +2110,21 @@ def is_plain_media_command(query: str) -> bool:
 
     It names something that plays ("skip this track", "stop the music on the
     den TV") or is the bare command ("skip", "pause please"). "Stop the
-    timer" and "pause the vacuum" are not.
+    timer" and "pause the vacuum" are not. Long prose prompts are never a
+    plain media command, even when they contain a command word and a media noun.
     """
+    if not _looks_like_plain_media_utterance(query):
+        return False
     command = extract_media_transport_command(query)
     if not command:
         return False
+    stripped = fast_media.strip_request_filler(query or "")
     if command in _ENHANCED_FASTPATH_COMMANDS:
-        return True
-    if _STARTS_WITH_PLAY.match(fast_media.strip_request_filler(query or "")):
+        return bool(_ENHANCED_MEDIA_COMMAND_DIRECT.match(stripped))
+    if _STARTS_WITH_PLAY.match(stripped):
         # "Play the next episode" skips; "Play the song Next to Me" names a song.
-        return bool(_PLAY_NEXT.match(fast_media.strip_request_filler(query or "")))
-    return bool(_MEDIA_NOUNS.search(query or "") or _BARE_MEDIA_COMMAND.match(query or ""))
+        return bool(_PLAY_NEXT.match(stripped))
+    return bool(_MEDIA_CONTROL_OBJECT.search(query or "") or _BARE_MEDIA_COMMAND.match(query or ""))
 
 
 _STARTS_WITH_PLAY = re.compile(rf"^{fast_media.PLAY_VERB}\b", re.IGNORECASE)
