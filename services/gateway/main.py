@@ -15206,6 +15206,36 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
     # Beloved / Private Gallery clips are ephemeral by default so the video
     # backend never writes unencrypted clips to disk or retains them in history.
     payload["ephemeral"] = True if body.get("ephemeral") is None else bool(body.get("ephemeral"))
+    lora_raw = body.get("lora")
+    if lora_raw is not None:
+        if isinstance(lora_raw, str):
+            lora_raw = [part.strip() for part in lora_raw.split(",") if part.strip()]
+        if not isinstance(lora_raw, list):
+            return None, "lora must be a list of names."
+        cleaned_loras = []
+        for item in lora_raw:
+            if isinstance(item, str):
+                name = item.strip()
+                if not name:
+                    continue
+                cleaned_loras.append(name)
+            elif isinstance(item, dict):
+                name = str(item.get("name") or "").strip()
+                if not name:
+                    continue
+                entry = {"name": name}
+                if item.get("strength") not in (None, ""):
+                    try:
+                        entry["strength"] = float(item["strength"])
+                    except (TypeError, ValueError):
+                        return None, "lora strength must be a number."
+                cleaned_loras.append(entry)
+            else:
+                return None, "lora must be a list of names."
+        if len(cleaned_loras) > 4:
+            return None, "lora can name at most four selections."
+        if cleaned_loras:
+            payload["lora"] = cleaned_loras
     if str(body.get("model") or "").strip():
         payload["model"] = str(body.get("model")).strip()
     if str(body.get("request_id") or "").strip():
@@ -15312,12 +15342,14 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
         "with_audio": sent.get("with_audio"),
         "ephemeral": sent.get("ephemeral", True),
         "model": sent.get("model"),
+        "lora": sent.get("lora"),
     }
     wire = {key: value for key, value in wire.items() if value is not None}
     async with shared_http_client() as client:
         resp = await client.post(
             f"{base_url}/v1/videos/generations",
             json=wire,
+            headers={"X-Beloved-Request": "1"},
             timeout=aiohttp.ClientTimeout(total=1200.0),
         )
         content_type = resp.headers.get("Content-Type", "")

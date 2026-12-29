@@ -52,6 +52,7 @@ def _patch_video_backend(monkeypatch, status: int, payload, captured: dict | Non
         async def post(self, url, **kwargs):
             seen["url"] = url
             seen["json"] = kwargs.get("json")
+            seen["headers"] = kwargs.get("headers")
             return _Resp()
 
         async def __aenter__(self):
@@ -169,6 +170,7 @@ def test_a_video_job_answers_at_once_and_finishes(client, monkeypatch):
     assert view["model"] == "alpaca-video-1"
     # The proxy saw the reference photo and the prompt, not the gateway's own keys.
     assert seen["url"] == "http://127.0.0.1:9999/v1/videos/generations"
+    assert seen["headers"]["X-Beloved-Request"] == "1"
     wire = seen["json"]
     assert wire["mode"] == "reference"
     assert wire["prompt"] == "make them dance"
@@ -652,3 +654,19 @@ def test_face_profiles_survive_the_round_trip_intact(client, monkeypatch):
     _run_job(started.json()["job_id"])
     group = seen["json"]["face_profiles"][0]
     assert base64.b64decode(group[0])
+
+
+def test_lora_selections_are_forwarded_for_beloved_video_jobs(client, monkeypatch):
+    _do_not_schedule(monkeypatch)
+    seen = _patch_video_backend(monkeypatch, 200, {"data": [{"b64_json": base64.b64encode(b"clip").decode()}]})
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "dance",
+            "ref_images": [_png_url()],
+            "lora": ["sulphur_kissing", "better_human_motion_ltx"],
+        },
+    )
+    _run_job(started.json()["job_id"])
+    assert seen["json"]["lora"] == ["sulphur_kissing", "better_human_motion_ltx"]
