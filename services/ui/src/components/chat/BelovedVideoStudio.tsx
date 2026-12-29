@@ -417,7 +417,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
                   onClick={() => void suggestPrompt()}
                   disabled={!photosReady || generating || suggesting}
                   data-testid="beloved-video-suggest"
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-semibold text-rose-100 transition hover:bg-white/15 disabled:opacity-40"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-semibold text-rose-100 transition hover:bg-white/15 disabled:opacity-40"
                 >
                   {suggesting ? (
                     <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden />
