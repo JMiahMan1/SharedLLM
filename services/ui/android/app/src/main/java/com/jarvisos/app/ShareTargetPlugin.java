@@ -128,11 +128,10 @@ public class ShareTargetPlugin extends Plugin {
 
         // Handle ACTION_SEND_MULTIPLE for files
         if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
-            java.util.ArrayList<Intent> clipData = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
-            if (clipData != null) {
-                for (Intent sendingIntent : clipData) {
-                    Uri uri = sendingIntent.getParcelableExtra(Intent.EXTRA_STREAM);
-                    Attachment a = copyToCache(getAppContext(), uri, sendingIntent.getType());
+            ArrayList<Uri> uris = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (uris != null) {
+                for (Uri uri : uris) {
+                    Attachment a = copyToCache(getAppContext(), uri, type);
                     if (a != null) {
                         attachments.add(a);
                     }
@@ -165,7 +164,7 @@ public class ShareTargetPlugin extends Plugin {
 
         // Update key for dedupe if we have attachments
         if (!attachments.isEmpty()) {
-            key = "attachments:" + attachments.hashCode();
+            key = "attachments:" + attachments.hashCode() + (text != null ? ":" + text.hashCode() : "");
         }
 
         if (!ShareTargetRules.shouldDeliver(lastKey, key, text)) return false;
@@ -214,8 +213,10 @@ public class ShareTargetPlugin extends Plugin {
                 }
             }
 
-            // Return content:// URI for the cached file
-            return new Attachment(name, mimeType, size, ContentUris.fromFile(cacheFile).toString());
+            // Return content:// URI for the cached file via FileProvider
+            String authority = ctx.getPackageName() + ".fileprovider";
+            Uri fileUri = androidx.core.content.FileProvider.getUriForFile(ctx, authority, cacheFile);
+            return new Attachment(name, mimeType, size, fileUri.toString());
         } catch (Exception e) {
             Log.w("ShareTargetPlugin", "Failed to copy shared file", e);
             return null;
