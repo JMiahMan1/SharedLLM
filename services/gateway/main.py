@@ -15323,6 +15323,78 @@ async def sd_video_job_status(request: Request, job_id: str):
     return _video_job_view(job_id, job)
 
 
+@app.post("/api/videos/suggest-prompt")
+async def sd_video_suggest_prompt(request: Request):
+    """Describe chosen photo(s) with a VL model and stitch a realistic video prompt + timing.
+
+    Stays strictly in memory (never stores images or prompts on disk or logs them).
+    """
+    if not await _sd_request_authorized(request):
+        return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
+
+    mode = str(body.get("mode") or "reference").strip().lower()
+    if mode not in ("reference", "keyframes"):
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "mode must be 'reference' or 'keyframes'."})
+    output_format = str(body.get("output_format") or "video").strip().lower()
+    if output_format not in ("video", "gif"):
+        output_format = "video"
+    raw_images = body.get("images")
+    if not isinstance(raw_images, list) or not raw_images:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "At least one photo is required."})
+    if len(raw_images) > _VIDEO_JOB_MAX_IMAGES:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": f"images is limited to {_VIDEO_JOB_MAX_IMAGES} photos."})
+    if mode == "keyframes" and len(raw_images) < 2:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "keyframes mode needs at least two photos."})
+
+    decoded: list[bytes] = []
+    for item in raw_images:
+        raw, err = _video_image_bytes(item)
+        if err:
+            return JSONResponse(status_code=400, content={"status": "ERROR", "message": err})
+        decoded.append(raw)
+
+    current_prompt = str(body.get("current_prompt") or "").strip()[:500]
+    with_audio = bool(body.get("with_audio", False))
+
+    try:
+        from services.gateway.video_prompt import suggest_video_prompt
+
+        base_url = await sd_proxy_base_url()
+        settings = await get_llm_settings()
+        assistant_model = str(settings.get("assistant_model") or "").strip()
+        if not assistant_model:
+            try:
+                assistant_model = await get_assistant_model()
+            except Exception:
+                assistant_model = ""
+        vision_model = str(settings.get("vision_ocr_model") or "").strip()
+        if "--" in vision_model and ":" not in vision_model:
+            vision_model = vision_model.replace("--", ":")
+
+        async with shared_http_client() as client:
+            result = await suggest_video_prompt(
+                client,
+                base_url=base_url,
+                assistant_model=assistant_model,
+                vision_model=vision_model,
+                mode=mode,
+                images=decoded,
+                current_prompt=current_prompt,
+                output_format=output_format,
+                with_audio=with_audio,
+            )
+        return JSONResponse(status_code=200, content=result)
+    except Exception as exc:
+        log.warning("[video_prompt] suggest failed: %s", exc.__class__.__name__)
+        return JSONResponse(status_code=502, content={"status": "ERROR", "message": "Could not generate a prompt right now."})
+
+
 @app.get("/api/ai/capabilities")
 async def ai_capabilities_proxy(request: Request):
     """Expose the execution service's AI capability probe to the UI.

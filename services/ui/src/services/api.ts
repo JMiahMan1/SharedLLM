@@ -8664,6 +8664,31 @@ export const api = {
     return fetchVideoJob(jobId);
   },
 
+  async suggestVideoPrompt(
+    payload: {
+      mode: 'reference' | 'keyframes';
+      images: string[];
+      current_prompt?: string;
+      output_format?: 'video' | 'gif';
+      with_audio?: boolean;
+    },
+    options: { signal?: AbortSignal } = {},
+  ): Promise<{
+    status: string;
+    prompt?: string;
+    suggested_duration?: number;
+    duration_reason?: string;
+    directions?: Array<{ label: string; prompt: string }>;
+    audio_prompt?: string;
+    message?: string;
+  }> {
+    const resp = await apiClient.post('/api/videos/suggest-prompt', payload, {
+      timeout: 180_000,
+      signal: options.signal,
+    });
+    return resp.data;
+  },
+
   async listVideoModels(): Promise<{ status: string; models?: string[]; message?: string }> {
     const resp = await apiClient.get('/api/videos/models');
     return resp.data;
