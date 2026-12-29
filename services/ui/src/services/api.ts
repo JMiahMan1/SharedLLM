@@ -8651,6 +8651,8 @@ export const api = {
       with_audio?: boolean;
       ephemeral?: boolean;
       model?: string;
+      /** Up to two groups (one per spouse) of 1-4 saved face photos, as data URLs. */
+      face_profiles?: string[][];
     },
     options: { signal?: AbortSignal } = {},
   ): Promise<VideoJobResult> {
@@ -8675,6 +8677,8 @@ export const api = {
       current_prompt?: string;
       output_format?: 'video' | 'gif';
       with_audio?: boolean;
+      /** Up to two groups (one per spouse) of 1-4 saved face photos, as data URLs. */
+      face_profiles?: string[][];
     },
     options: { signal?: AbortSignal } = {},
   ): Promise<{

@@ -333,4 +333,50 @@ describe('BelovedVideoStudio', () => {
       'Slow cinematic camera glide with a warm smile.',
     );
   });
+
+  describe('face profiles', () => {
+    // One group per spouse: each a data URL the gateway forwards as base64.
+    const faces = [[LAKE], [HILL]];
+
+    async function openWithFaces() {
+      const onCancel = vi.fn();
+      const onMake = vi.fn();
+      render(<BelovedVideoStudio photos={photos} faceProfiles={faces} onCancel={onCancel} onMake={onMake} />);
+      fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Move naturally' } });
+      await waitFor(() => expect(screen.getByTestId('beloved-video-make')).toBeEnabled());
+      return { onCancel, onMake };
+    }
+
+    it('shows no face toggle when the couple has not saved profiles', async () => {
+      await open();
+      expect(screen.queryByTestId('beloved-video-faces')).not.toBeInTheDocument();
+    });
+
+    it('uses saved face profiles by default and sends them with the job', async () => {
+      await openWithFaces();
+      const toggle = screen.getByTestId('beloved-video-faces');
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByTestId('beloved-video-make'));
+      await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+      expect(createVideoJob.mock.calls[0][0]).toMatchObject({ face_profiles: faces });
+    });
+
+    it('leaves the face profiles out when they are turned off', async () => {
+      await openWithFaces();
+      const toggle = screen.getByTestId('beloved-video-faces');
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(screen.getByTestId('beloved-video-make'));
+      await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+      expect(createVideoJob.mock.calls[0][0].face_profiles).toBeUndefined();
+    });
+
+    it('offers the saved face profiles to the prompt suggestions too', async () => {
+      suggestVideoPrompt.mockResolvedValue({ status: 'SUCCESS', prompt: 'A warm wave on the porch.' });
+      await openWithFaces();
+      fireEvent.click(screen.getByTestId('beloved-video-suggest'));
+      await waitFor(() => expect(suggestVideoPrompt).toHaveBeenCalled());
+      expect(suggestVideoPrompt.mock.calls[0][0]).toMatchObject({ face_profiles: faces });
+    });
+  });
 });

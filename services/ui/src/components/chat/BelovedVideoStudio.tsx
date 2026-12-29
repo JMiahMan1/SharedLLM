@@ -56,6 +56,10 @@ export interface BelovedVideoStudioProps {
   token?: string;
   /** The chosen photos, as data URLs. */
   photos: BelovedVideoPhoto[];
+  /** The couple's saved face profiles, ready to send: up to two groups (one
+   *  per spouse) of 1-4 face photos as data URLs. Absent or empty means the
+   *  couple has not saved profiles yet, so nothing face-related shows. */
+  faceProfiles?: string[][];
   /** Called when the person closes the studio without saving the clip. */
   onCancel: () => void;
   /** Receives the finished clip and the chosen destination(s). */
@@ -108,9 +112,13 @@ function Choice({ title, options, value, onChange, testId, disabled }: {
   );
 }
 
-export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedVideoStudioProps) {
+export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMake }: BelovedVideoStudioProps) {
   const session = useBelovedVideoSession(token);
   const backed = Boolean(token && session);
+  // Saved face profiles are used by default; the couple can leave them out of
+  // a clip with one tap. The toggle only exists when profiles are ready.
+  const [facesOn, setFacesOn] = useState(true);
+  const hasFaces = Boolean(faceProfiles?.length);
 
   const [localMode, setLocalMode] = useState<BelovedVideoMode>('reference');
   const [localOutputFormat, setLocalOutputFormat] = useState<BelovedVideoOutputFormat>('video');
@@ -294,6 +302,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
           current_prompt: prompt.trim() || undefined,
           output_format: outputFormat,
           with_audio: outputFormat === 'video' && withAudio,
+          ...(facesOn && faceProfiles?.length ? { face_profiles: faceProfiles } : {}),
         },
         { signal: controller.signal },
       );
@@ -333,6 +342,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
     };
     if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
     else payload.ref_images = workingPhotos.map((photo) => photo.url);
+    if (facesOn && faceProfiles?.length) payload.face_profiles = faceProfiles;
     if (outputFormat === 'video' && withAudio) {
       payload.with_audio = true;
       if (audioPrompt.trim()) payload.audio_prompt = audioPrompt.trim();
@@ -411,6 +421,26 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
             <Choice title="Mode" options={modeOptions} value={mode} onChange={(id) => setMode(id as BelovedVideoMode)} testId="beloved-video-mode" />
             <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-mode-hint">{modeHint}</p>
             <Choice title="Output" options={formatOptions} value={outputFormat} onChange={(id) => setOutputFormat(id as BelovedVideoOutputFormat)} testId="beloved-video-format" />
+            {hasFaces && (
+              <section className="mt-5">
+                <h3 className="mb-2 text-sm font-semibold text-rose-100">Our faces</h3>
+                <button
+                  type="button"
+                  aria-pressed={facesOn}
+                  onClick={() => setFacesOn((value) => !value)}
+                  data-testid="beloved-video-faces"
+                  className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-semibold transition ${facesOn ? 'bg-rose-600 text-white' : 'bg-white/10 text-white/80 hover:bg-white/15'}`}
+                >
+                  <span>Use our saved face photos</span>
+                  <span aria-hidden>{facesOn ? 'On' : 'Off'}</span>
+                </button>
+                <p className="mt-1.5 text-xs text-slate-400">
+                  {facesOn
+                    ? 'Your faces stay consistent in this clip. Only the two of you see these photos.'
+                    : 'This clip is made without your saved face photos.'}
+                </p>
+              </section>
+            )}
             <section className="mt-5">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-rose-100">The scene to recreate</h3>
