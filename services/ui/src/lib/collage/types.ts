@@ -79,3 +79,17 @@ export const BORDER_COLOURS: ReadonlyArray<readonly [string, string]> = [
   ['#f59e0b', 'Amber'],
   ['#10b981', 'Green'],
 ] as const;
+
+/** Overlays: text or stickers on the collage */
+export interface CollageOverlay {
+  id: string;
+  type: 'text' | 'sticker';
+  /** X position 0..1 relative to canvas */
+  x: number;
+  /** Y position 0..1 relative to canvas */
+  y: number;
+  scale: number;
+  rotation: number; // degrees
+  content: string; // text content or sticker ID
+  colour?: string; // for text
+}
