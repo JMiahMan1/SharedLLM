@@ -9,7 +9,7 @@ import { useFamilyDirectory } from './familyDirectory';
 import { formatBytes } from './chatModel';
 
 /** An attachment shared from another app. */
-interface SharedAttachment {
+export interface SharedAttachment {
   name: string;
   type: string;
   size: number;

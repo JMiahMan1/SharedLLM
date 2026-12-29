@@ -3,9 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { shareTargetPlugin, takePendingShare } from '../../plugins/shareTarget';
 import { stageShare } from './shareTargetHandoff';
-import ShareTargetSheet from './ShareTargetSheet';
+import ShareTargetSheet, { type SharedAttachment } from './ShareTargetSheet';
 
-import type { File as FileObj } from './chatModel';
 
 /**
  * Global handler for text or attachments shared into the app from another app.
@@ -16,7 +15,7 @@ export default function ShareTargetHandler() {
   const { token } = useAuth();
   const navigate = useNavigate();
   const [pendingText, setPendingText] = useState<string | undefined>(undefined);
-  const [pendingAttachments, setPendingAttachments] = useState<FileObj[]>([]);
+  const [pendingAttachments, setPendingAttachments] = useState<SharedAttachment[]>([]);
 
   useEffect(() => {
     const plugin = shareTargetPlugin();
