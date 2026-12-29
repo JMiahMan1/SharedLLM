@@ -407,13 +407,7 @@ Two shipped features the table above only summarises:
   the current filter, an album, the selected ones, a range of dates), the order,
   the seconds for each, the transition, repeat and a sleep timer. The choices
   are remembered on the device. The back button closes the show, not the gallery.
-- **AI video and GIF studio**: select 1 to 10 photos (or tap Animate with AI in
-  the viewer) to generate a photorealistic short video or animated GIF via the
-  local Alpaca video model. Choose reference-photo animation or multi-photo
-  keyframe motion stitching, prompt the motion (and optional audio for video),
-  preview the finished clip, and explicitly choose whether to add it to the
-  gallery, send it to the private chat, both, download it locally, or discard
-  it. Nothing is saved or sent automatically. Code:
+- **AI video and GIF studio**: choose 1 to 10 photos (of each other or places) to create a short video or animated GIF. Describe the scene or moment you want to recreate, optionally generate prompt ideas, preview the clip, and explicitly opt in to save to the gallery, send to chat, both, download, or discard. Nothing is saved or sent automatically. Code:
   `src/components/chat/BelovedVideoStudio.tsx`, `src/components/chat/PrivateGallery.tsx`.
 
 ## Files
