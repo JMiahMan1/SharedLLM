@@ -1,5 +1,5 @@
 import { coverRect } from './crop';
-import type { CollageCrop, CollageLayout, CollageLook } from './types';
+import type { CollageCrop, CollageLayout, CollageLook, CollageOverlay } from './types';
 import { CENTRED_CROP } from './types';
 
 export interface CollagePicture {
@@ -39,6 +39,7 @@ export function drawCollage(
   pictures: CollagePicture[],
   crops: CollageCrop[],
   look: CollageLook,
+  overlays: CollageOverlay[] = [],
 ): void {
   ctx.save();
   ctx.fillStyle = look.colour;
@@ -54,6 +55,29 @@ export function drawCollage(
     roundedRectPath(ctx, cell.x, cell.y, cell.width, cell.height, look.radius);
     ctx.clip();
     ctx.drawImage(picture.image, sx, sy, sw, sh, cell.x, cell.y, cell.width, cell.height);
+    ctx.restore();
+  }
+
+  // Draw overlays
+  for (const overlay of overlays) {
+    ctx.save();
+    const x = overlay.x * layout.width;
+    const y = overlay.y * layout.height;
+    ctx.translate(x, y);
+    ctx.rotate((overlay.rotation * Math.PI) / 180);
+    ctx.scale(overlay.scale, overlay.scale);
+
+    if (overlay.type === 'text') {
+      ctx.fillStyle = overlay.colour || '#000000';
+      ctx.font = '24px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(overlay.content, 0, 0);
+    } else {
+      // For now, simple placeholder for stickers (e.g., text based emoji)
+      ctx.font = '48px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(overlay.content, 0, 0);
+    }
     ctx.restore();
   }
   ctx.restore();
