@@ -16,6 +16,13 @@ export interface TalkParameter {
   'mention-id'?: string;
 }
 
+export interface File {
+  name: string;
+  type: string;
+  size: number;
+  uri: string;
+}
+
 export interface TalkParent {
   id: number;
   actor_display_name?: string;
