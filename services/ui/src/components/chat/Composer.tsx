@@ -31,7 +31,7 @@ import EffectSendButton from '../conversation/EffectSendButton';
 import { LinkCardDraft } from '../conversation/LinkCard';
 import { FAMILY_LOOK } from '../conversation/looks';
 import { useChatLinkPreview } from '../../hooks/useChatLinkPreview';
-import { subscribeStagedShare, takeStagedShareText } from './shareTargetHandoff';
+import { subscribeStagedShare, takeStagedShare } from './shareTargetHandoff';
 
 interface VoicePayload {
   audio_base64: string;
@@ -162,11 +162,24 @@ export default function Composer({
   useEffect(() => {
     if (!drafts || !token || editingNow) return;
     const take = () => {
-      const shared = takeStagedShareText(token);
-      // shared is now { text?: string, attachments: [] } for the share target handoff
-      // Extract just the text part for the draft
-      const sharedText = typeof shared?.text === 'string' ? shared.text : '';
-      if (sharedText) setDraft((written) => (written ? `${written}\n${sharedText}` : sharedText));
+      const shared = takeStagedShare(token);
+      if (!shared) return;
+      // Extract text and add to draft
+      if (typeof shared.text === 'string' && shared.text.length > 0) {
+        setDraft((written) => (written ? `${written}\n${shared.text}` : shared.text));
+      }
+      // Stage attachments from share target
+      if (shared.attachments && shared.attachments.length > 0) {
+        // Create a simple object that mimics File for display purposes
+        const stagedAttachments = shared.attachments.map((att, index) => ({
+          name: att.name,
+          type: att.mimeType,
+          size: att.size,
+          lastModified: Date.now(),
+          uri: att.uri,
+        }));
+        onStage(stagedAttachments as File[]);
+      }
     };
     queueMicrotask(take);
     return subscribeStagedShare(take);
