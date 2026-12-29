@@ -1,4 +1,16 @@
-SPEECH_HEALTH.set_url(speech_server())
+async def _speak_on_alpaca(text: str, voice: str, **extra) -> bytes | None:
+    """``text`` (already worded for speech) spoken by alpaca's audio server in ``voice``
+    (Kokoro, a blend or ``piper:<name>``), or None (with a warning) when it cannot."""
+    import base64
+
+    import aiohttp
+
+    if len(text) > GPU_MAX_CHARS:
+        return None
+    SPEECH_HEALTH.set_url(speech_server())
+    if SPEECH_HEALTH.is_down():
+        log.error("[tts] alpaca's audio server is down; speaking here once", exc_info=False)
+        return None
     body = {"text": text, "voice": voice, "normalize": False, **extra}
     timeout = aiohttp.ClientTimeout(total=GPU_TIMEOUT_S, sock_connect=SPEECH_HEALTH.settings.connect_timeout)
     try:
