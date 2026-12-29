@@ -797,3 +797,33 @@ async def test_a_store_missing_moved_messages_falls_back_to_talk(talk, monkeypat
     ids = [m["id"] for m in resp["detail"]["messages"]]
     assert 104 in ids and 106 in ids and 151 in ids
 
+
+
+# --- AI generations: either spouse may delete them -------------------------------
+
+
+def test_an_ai_generation_is_deletable_by_the_other_spouse(chat):
+    """A clip saved from Beloved is marked generated; either spouse may clear it away."""
+    resp = _send(chat, "alex", _sealed(byte=5), generated=True)
+    assert resp.status_code == 200
+    shown = _list(chat, "sam")
+    assert shown[0].get("generated") is True
+    assert chat["client"].delete(f"{BASE}/messages/1", headers=_as("sam")).status_code == 200
+    on_disk = json.loads((chat["root"] / "messages" / TOKEN / "m" / "1.json").read_text())
+    assert on_disk["deleted"] is True and on_disk["generated"] is True and on_disk["by"] == "alex"
+
+
+def test_an_ordinary_message_stays_the_authors_alone(chat):
+    """Without the marker the old rule stands: the other spouse still gets 403."""
+    _send(chat, "alex")
+    assert chat["client"].delete(f"{BASE}/messages/1", headers=_as("sam")).status_code == 403
+    shown = _list(chat, "sam")
+    assert "generated" not in shown[0]
+
+
+def test_an_ai_generation_marking_is_not_forged_by_a_false_flag(chat):
+    """generated: false (or any non-true value) leaves the message ordinary."""
+    _send(chat, "alex", generated=False)
+    shown = _list(chat, "sam")
+    assert "generated" not in shown[0]
+    assert chat["client"].delete(f"{BASE}/messages/1", headers=_as("sam")).status_code == 403
