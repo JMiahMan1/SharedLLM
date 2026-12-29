@@ -8645,6 +8645,7 @@ export const api = {
       frames?: number;
       audio_prompt?: string;
       with_audio?: boolean;
+      ephemeral?: boolean;
       model?: string;
     },
     options: { signal?: AbortSignal } = {},
