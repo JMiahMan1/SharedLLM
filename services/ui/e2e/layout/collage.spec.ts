@@ -5,6 +5,7 @@ import { mockBible } from '../fixtures/bibleMocks';
 import { mockFamilyPages } from '../fixtures/familyPagesMocks';
 import { mockBelovedShell } from '../fixtures/belovedMocks';
 import { screenFindings, settle, shot, quietHotReload, type Allowed } from '../fixtures/pageAudit';
+import { enlargeText } from '../fixtures/cutText';
 import { deriveKey, encryptBytes, makeVerifier, openMessage, sealMessage, toBase64, randomBytes, PBKDF2_ITERATIONS } from '../../src/lib/privateChatCrypto';
 
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -193,6 +194,21 @@ test.describe('gallery collage: make one picture from several', () => {
     await expect(editor).toBeVisible();
     await expect(page.getByTestId('collage-preview')).toBeVisible();
     await check(page, info, run, 'collage editor', editor);
+
+    // The editor stays usable with the phone's 130% text enlargement: nothing
+    // clips, overlaps or escapes, and every control keeps its touch target.
+    await enlargeText(page, 1.3);
+    await settle(page);
+    run.found.push(...(await screenFindings(page, editor, 'collage editor enlarged text')));
+    await shot(page, info, 'collage-editor-enlarged-text');
+    await page.evaluate(() => {
+      for (const el of document.querySelectorAll<HTMLElement>('[data-zoomed]')) {
+        el.style.removeProperty('font-size');
+        el.style.removeProperty('line-height');
+        delete el.dataset.zoomed;
+      }
+    });
+    await settle(page);
 
     // Choose a different layout. The preview stays visible and changes.
     const layoutButtons = editor.locator('[data-testid^="collage-layout-"]');
