@@ -11,6 +11,7 @@ const uploadPrivateBlob = vi.hoisted(() => vi.fn());
 const deletePrivateBlob = vi.hoisted(() => vi.fn());
 const pickerOpening = vi.hoisted(() => vi.fn());
 const pickerDone = vi.hoisted(() => vi.fn());
+const cropFaceSquareMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../services/api', () => ({
   api: {
@@ -25,6 +26,11 @@ vi.mock('../../../lib/privateChatSession', () => ({
   pickerOpening,
   pickerDone,
 }));
+
+vi.mock('../../../lib/faceCrop', async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return { ...actual, cropFaceSquare: cropFaceSquareMock };
+});
 
 vi.mock('../usePrivatePicture', () => ({
   noSave: {},
@@ -90,6 +96,8 @@ beforeEach(() => {
   deletePrivateBlob.mockReset();
   pickerOpening.mockReset();
   pickerDone.mockReset();
+  cropFaceSquareMock.mockReset();
+  cropFaceSquareMock.mockResolvedValue(new Uint8Array([9, 8, 7]));
   URL.createObjectURL = vi.fn(() => 'blob:phone-preview');
   URL.revokeObjectURL = vi.fn();
 });
@@ -220,5 +228,57 @@ describe('FaceProfiles picker sources', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(deletePrivateBlob).toHaveBeenCalledWith('room one', PHONE_BLOB));
     expect(screen.getByTestId('face-picker')).toBeInTheDocument();
+  });
+
+  it('crops a chosen phone photo to the face and saves the cropped copy encrypted', async () => {
+    getPrivateGallery.mockResolvedValue({ entries: [] });
+    uploadPrivateBlob.mockResolvedValue({ id: PHONE_BLOB });
+    deletePrivateBlob.mockResolvedValue(undefined);
+    const { data, save } = dataWith();
+    const { vault, encrypt } = makeVault();
+    let encryptedBytes: number[] = [];
+    encrypt.mockImplementation(async (plain: Uint8Array<ArrayBuffer>) => {
+      encryptedBytes = Array.from(plain);
+      return plain.slice();
+    });
+
+    render(<FaceProfiles data={data} token="room one" vault={vault} />);
+    fireEvent.click(screen.getByTestId('beloved-face-profile-alex'));
+    await waitFor(() => expect(screen.queryByText(/Loading gallery/)).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('face-picker-source-phone'));
+    const file = new File(['phone photo bytes'], 'phone.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByTestId('face-picker-phone-input'), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByTestId('face-picker-crop')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('face-picker-crop'));
+    expect(screen.getByTestId('face-crop-dialog')).toBeInTheDocument();
+    const image = screen.getByTestId('face-crop-image');
+    Object.defineProperty(image, 'naturalWidth', { value: 800, configurable: true });
+    Object.defineProperty(image, 'naturalHeight', { value: 600, configurable: true });
+    fireEvent.load(image);
+    await waitFor(() => expect(screen.getByTestId('face-crop-apply')).toBeEnabled());
+    fireEvent.change(screen.getByTestId('face-crop-zoom'), { target: { value: '2' } });
+    fireEvent.change(screen.getByTestId('face-crop-x'), { target: { value: '0.5' } });
+    fireEvent.click(screen.getByTestId('face-crop-apply'));
+    await waitFor(() => expect(screen.queryByTestId('face-crop-dialog')).not.toBeInTheDocument());
+
+    expect(cropFaceSquareMock).toHaveBeenCalledWith(
+      image,
+      800,
+      600,
+      expect.objectContaining({ zoom: 2, panX: 0.5 }),
+    );
+    expect(screen.getByTestId('face-picker-phone-photo')).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(encryptedBytes).toEqual([9, 8, 7]);
+    expect(encrypt).toHaveBeenCalledTimes(1);
+    expect(uploadPrivateBlob).toHaveBeenCalledWith('room one', expect.any(Uint8Array));
+    expect(save.mock.calls[0][1]).toEqual({
+      b: 'face',
+      who: 'alex',
+      photos: [{ blob: PHONE_BLOB, mime: 'image/jpeg', name: 'phone.jpg' }],
+    });
   });
 });

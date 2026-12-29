@@ -6,11 +6,12 @@
  * means Beloved clips can use them as face references.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Check, Image, ImageMinus, ImagePlus, Loader2, Plus, Smartphone, User, X, Users2 } from 'lucide-react';
+import { Check, Crop, Image, ImageMinus, ImagePlus, Loader2, Plus, Smartphone, User, X, Users2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import { isSealedMessage, type PrivateVault } from '../../../lib/privateChatCrypto';
 import { MAX_PICTURE_BYTES, pictureType } from '../../../lib/galleryImport';
+import { cropFaceSquare, faceCropRect } from '../../../lib/faceCrop';
 import { pickerDone, pickerOpening } from '../../../lib/privateChatSession';
 import { noSave, usePrivatePicture } from '../usePrivatePicture';
 import type { TalkMessage } from '../chatModel';
@@ -52,6 +53,23 @@ interface PhoneFacePhoto {
   name: string;
 }
 
+/** A source photo being cropped to the face before saving. */
+interface CropTarget {
+  key: string;
+  name: string;
+  mime: string;
+  blob?: string;
+  url?: string;
+}
+
+/** The cropped square kept in memory until the face profile is saved. */
+interface CroppedFacePhoto {
+  bytes: Uint8Array<ArrayBuffer>;
+  url: string;
+  mime: string;
+  name: string;
+}
+
 /** A single gallery photo tile in the face-profile picker. */
 function FacePhotoTile({
   token,
@@ -60,7 +78,9 @@ function FacePhotoTile({
   mime,
   name,
   selected,
+  croppedUrl,
   onToggle,
+  onCrop,
 }: {
   token: string;
   vault: PrivateVault;
@@ -68,37 +88,51 @@ function FacePhotoTile({
   mime: string;
   name: string;
   selected: boolean;
+  croppedUrl?: string;
   onToggle: (blob: string) => void;
+  onCrop: (target: CropTarget) => void;
 }) {
   const { url, failed } = usePrivatePicture(token, blob, mime, vault, true);
+  const shown = croppedUrl || url;
   return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={() => onToggle(blob)}
-      data-testid="face-picker-photo"
-      className={`relative shrink-0 group ${selected ? 'ring-2 ring-rose-500' : ''}`}
-    >
-      <div className="h-24 w-24 rounded-2xl overflow-hidden bg-white/5 border border-white/10">
-        {url ? (
-          <img src={url} alt={name} {...noSave} className="h-full w-full object-cover" />
-        ) : (
-          <div className="h-full w-full flex items-center justify-center">
-            {failed ? (
-              <ImageMinus size={18} className="text-slate-500" aria-hidden />
-            ) : (
-              <Image size={18} className="text-slate-400 animate-pulse" aria-hidden />
-            )}
-          </div>
-        )}
-      </div>
-      <span className="absolute -top-2 -right-2 flex h-6 w-6 items-center justify-center rounded-full bg-rose-600 text-white text-xs font-bold opacity-0 group-hover:opacity-100">
-        {selected ? <Check size={12} aria-hidden /> : <Plus size={12} aria-hidden />}
-      </span>
-      <span className="mt-1 block text-center text-xs text-slate-300 truncate" title={name}>
-        {name}
-      </span>
-    </button>
+    <div className="w-24 shrink-0" data-testid="face-picker-photo-tile">
+      <button
+        type="button"
+        aria-pressed={selected}
+        onClick={() => onToggle(blob)}
+        data-testid="face-picker-photo"
+        className={`relative block w-full group ${selected ? 'ring-2 ring-rose-500 rounded-2xl' : ''}`}
+      >
+        <div className="h-24 w-24 rounded-2xl overflow-hidden bg-white/5 border border-white/10">
+          {shown ? (
+            <img src={shown} alt={name} {...noSave} className="h-full w-full object-cover" />
+          ) : (
+            <div className="h-full w-full flex items-center justify-center">
+              {failed ? (
+                <ImageMinus size={18} className="text-slate-500" aria-hidden />
+              ) : (
+                <Image size={18} className="text-slate-400 animate-pulse" aria-hidden />
+              )}
+            </div>
+          )}
+        </div>
+        <span className="absolute -top-2 -right-2 flex h-6 w-6 items-center justify-center rounded-full bg-rose-600 text-white text-xs font-bold opacity-0 group-hover:opacity-100">
+          {selected ? <Check size={12} aria-hidden /> : <Plus size={12} aria-hidden />}
+        </span>
+        <span className="mt-1 block text-center text-xs text-slate-300 truncate" title={name}>
+          {name}
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => onCrop({ key: blob, name, mime, blob })}
+        data-testid="face-picker-crop"
+        aria-label={`Crop face from ${name}`}
+        className="mt-1 flex min-h-9 w-full items-center justify-center gap-1 rounded-lg bg-white/[0.06] px-1 text-xs font-semibold text-slate-200 hover:bg-white/10"
+      >
+        <Crop size={12} aria-hidden /> {croppedUrl ? 'Recrop' : 'Crop'}
+      </button>
+    </div>
   );
 }
 
@@ -106,43 +140,268 @@ function FacePhotoTile({
 function PhonePhotoTile({
   photo,
   selected,
+  croppedUrl,
   onToggle,
+  onCrop,
 }: {
   photo: PhoneFacePhoto;
   selected: boolean;
+  croppedUrl?: string;
   onToggle: (key: string) => void;
+  onCrop: (target: CropTarget) => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const shown = croppedUrl || photo.url;
   return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={() => onToggle(photo.key)}
-      data-testid="face-picker-phone-photo"
-      className={`relative shrink-0 group ${selected ? 'ring-2 ring-rose-500' : ''}`}
+    <div className="w-24 shrink-0" data-testid="face-picker-phone-photo-tile">
+      <button
+        type="button"
+        aria-pressed={selected}
+        onClick={() => onToggle(photo.key)}
+        data-testid="face-picker-phone-photo"
+        className={`relative block w-full group ${selected ? 'ring-2 ring-rose-500 rounded-2xl' : ''}`}
+      >
+        <div className="h-24 w-24 rounded-2xl overflow-hidden bg-white/5 border border-white/10">
+          {failed && !croppedUrl ? (
+            <div className="h-full w-full flex items-center justify-center">
+              <ImageMinus size={18} className="text-slate-500" aria-hidden />
+            </div>
+          ) : (
+            <img
+              src={shown}
+              alt={photo.name}
+              {...noSave}
+              onError={() => setFailed(true)}
+              className="h-full w-full object-cover"
+            />
+          )}
+        </div>
+        <span className="absolute -top-2 -right-2 flex h-6 w-6 items-center justify-center rounded-full bg-rose-600 text-white text-xs font-bold opacity-0 group-hover:opacity-100">
+          {selected ? <Check size={12} aria-hidden /> : <Plus size={12} aria-hidden />}
+        </span>
+        <span className="mt-1 block text-center text-xs text-slate-300 truncate" title={photo.name}>
+          {photo.name}
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => onCrop({ key: photo.key, name: photo.name, mime: photo.mime, url: photo.url })}
+        data-testid="face-picker-crop"
+        aria-label={`Crop face from ${photo.name}`}
+        className="mt-1 flex min-h-9 w-full items-center justify-center gap-1 rounded-lg bg-white/[0.06] px-1 text-xs font-semibold text-slate-200 hover:bg-white/10"
+      >
+        <Crop size={12} aria-hidden /> {croppedUrl ? 'Recrop' : 'Crop'}
+      </button>
+    </div>
+  );
+}
+
+/** Crop a photo to just the face before saving it to a face profile. */
+function FaceCropDialog({
+  token,
+  vault,
+  target,
+  onCancel,
+  onApply,
+}: {
+  token: string;
+  vault: PrivateVault;
+  target: CropTarget;
+  onCancel: () => void;
+  onApply: (bytes: Uint8Array<ArrayBuffer>) => void;
+}) {
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+  const [zoom, setZoom] = useState(1);
+  const [panX, setPanX] = useState(0);
+  const [panY, setPanY] = useState(0);
+  const [applying, setApplying] = useState(false);
+  const imageRef = useRef<HTMLImageElement>(null);
+  const previewRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    let owned = '';
+    void (async () => {
+      try {
+        if (target.url) {
+          if (live) setSourceUrl(target.url);
+          return;
+        }
+        if (!target.blob) throw new Error('Photo unavailable.');
+        const url = await vault.pictureUrl(await api.getPrivateBlob(token, target.blob), target.mime);
+        if (!live) {
+          vault.revoke(url);
+          return;
+        }
+        owned = url;
+        setSourceUrl(url);
+      } catch (err) {
+        if (live) {
+          setLoading(false);
+          setError(err instanceof Error ? err.message : 'Could not open the photo.');
+        }
+      }
+    })();
+    return () => {
+      live = false;
+      if (owned) vault.revoke(owned);
+    };
+  }, [target, token, vault]);
+
+  useEffect(() => {
+    const image = imageRef.current;
+    const canvas = previewRef.current;
+    if (!image || !canvas || !ready || !image.naturalWidth || !image.naturalHeight) return;
+    if (typeof canvas.getContext !== 'function') return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const rect = faceCropRect(image.naturalWidth, image.naturalHeight, zoom, panX, panY);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, rect.sx, rect.sy, rect.side, rect.side, 0, 0, canvas.width, canvas.height);
+  }, [ready, sourceUrl, zoom, panX, panY]);
+
+  const apply = async () => {
+    if (!ready || applying) return;
+    setApplying(true);
+    setError('');
+    try {
+      const image = imageRef.current;
+      if (!image || !image.naturalWidth || !image.naturalHeight) throw new Error('The photo is not ready yet.');
+      const bytes = await cropFaceSquare(image, image.naturalWidth, image.naturalHeight, { zoom, panX, panY });
+      onApply(bytes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not crop the photo.');
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[95] flex items-end justify-center bg-black/70 sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Crop face photo"
+      data-testid="face-crop-dialog"
     >
-      <div className="h-24 w-24 rounded-2xl overflow-hidden bg-white/5 border border-white/10">
-        {failed ? (
-          <div className="h-full w-full flex items-center justify-center">
-            <ImageMinus size={18} className="text-slate-500" aria-hidden />
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void apply();
+        }}
+        className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-rose-300/15 bg-[var(--ht-surface)] sm:rounded-3xl"
+      >
+        <div className="flex shrink-0 items-center gap-2 border-b border-white/5 px-3 py-2">
+          <h3 className="min-w-0 flex-1 font-serif text-base font-semibold text-[var(--site-text)]">Crop face</h3>
+          <button type="button" onClick={onCancel} aria-label="Close crop" className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-300 hover:bg-white/10">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          <p className="mb-3 text-xs text-slate-400">
+            Zoom and move until only the face is inside the square. The original photo stays untouched.
+          </p>
+          {sourceUrl && (
+            <img
+              ref={imageRef}
+              src={sourceUrl}
+              alt=""
+              {...noSave}
+              className="hidden"
+              data-testid="face-crop-image"
+              onLoad={() => {
+                setReady(true);
+                setLoading(false);
+              }}
+              onError={() => {
+                setError('Could not open the photo.');
+                setLoading(false);
+              }}
+            />
+          )}
+          {loading && !error && (
+            <p className="flex min-h-40 items-center justify-center text-sm text-slate-400">
+              <Loader2 size={16} className="animate-spin mr-2" /> Opening photo...
+            </p>
+          )}
+          {error && <p role="alert" className="mb-3 text-sm text-rose-200">{error}</p>}
+          <div className={ready ? 'flex flex-col items-center gap-3' : 'hidden'}>
+            <canvas
+              ref={previewRef}
+              width={320}
+              height={320}
+              className="h-64 w-64 rounded-2xl border border-white/10 bg-black"
+              data-testid="face-crop-preview"
+            />
+            <label className="w-full text-xs text-slate-300">
+              Zoom
+              <input
+                type="range"
+                min={1}
+                max={3}
+                step={0.05}
+                value={zoom}
+                onChange={(event) => setZoom(Number(event.target.value))}
+                aria-label="Crop zoom"
+                data-testid="face-crop-zoom"
+                className="mt-1 h-11 w-full accent-rose-500"
+              />
+            </label>
+            <label className="w-full text-xs text-slate-300">
+              Move sideways
+              <input
+                type="range"
+                min={-1}
+                max={1}
+                step={0.05}
+                value={panX}
+                onChange={(event) => setPanX(Number(event.target.value))}
+                aria-label="Crop horizontal position"
+                data-testid="face-crop-x"
+                className="mt-1 h-11 w-full accent-rose-500"
+              />
+            </label>
+            <label className="w-full text-xs text-slate-300">
+              Move up or down
+              <input
+                type="range"
+                min={-1}
+                max={1}
+                step={0.05}
+                value={panY}
+                onChange={(event) => setPanY(Number(event.target.value))}
+                aria-label="Crop vertical position"
+                data-testid="face-crop-y"
+                className="mt-1 h-11 w-full accent-rose-500"
+              />
+            </label>
           </div>
-        ) : (
-          <img
-            src={photo.url}
-            alt={photo.name}
-            {...noSave}
-            onError={() => setFailed(true)}
-            className="h-full w-full object-cover"
-          />
-        )}
-      </div>
-      <span className="absolute -top-2 -right-2 flex h-6 w-6 items-center justify-center rounded-full bg-rose-600 text-white text-xs font-bold opacity-0 group-hover:opacity-100">
-        {selected ? <Check size={12} aria-hidden /> : <Plus size={12} aria-hidden />}
-      </span>
-      <span className="mt-1 block text-center text-xs text-slate-300 truncate" title={photo.name}>
-        {photo.name}
-      </span>
-    </button>
+        </div>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/5 px-3 py-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            data-testid="face-crop-cancel"
+            className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 text-sm font-semibold text-slate-200 hover:bg-white/10"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void apply()}
+            disabled={!ready || applying}
+            data-testid="face-crop-apply"
+            className="flex min-h-11 items-center gap-1.5 rounded-xl bg-rose-600 px-3 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-40"
+          >
+            {applying ? <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden /> : <Crop size={15} aria-hidden />}
+            Use cropped photo
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -171,10 +430,15 @@ function FaceProfilePicker({
   const phoneInputRef = useRef<HTMLInputElement>(null);
   const phoneSeq = useRef(0);
   const phoneUrls = useRef<Set<string>>(new Set());
+  const cropUrls = useRef<Set<string>>(new Set());
+  const [crops, setCrops] = useState<Record<string, CroppedFacePhoto>>({});
+  const [cropTarget, setCropTarget] = useState<CropTarget | null>(null);
 
   useEffect(() => () => {
     for (const url of phoneUrls.current) URL.revokeObjectURL(url);
     phoneUrls.current.clear();
+    for (const url of cropUrls.current) URL.revokeObjectURL(url);
+    cropUrls.current.clear();
   }, []);
 
   useEffect(() => {
@@ -252,6 +516,36 @@ function FaceProfilePicker({
     });
   };
 
+  const openCrop = (target: CropTarget) => {
+    if (!selected.has(target.key) && selected.size >= MAX_FACE_PHOTOS) {
+      toast.error(`Choose up to ${MAX_FACE_PHOTOS} photos.`);
+      return;
+    }
+    setCropTarget(target);
+  };
+
+  const applyCrop = (bytes: Uint8Array<ArrayBuffer>) => {
+    if (!cropTarget) return;
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+    cropUrls.current.add(url);
+    const previous = crops[cropTarget.key];
+    if (previous) {
+      cropUrls.current.delete(previous.url);
+      URL.revokeObjectURL(previous.url);
+    }
+    setCrops((current) => ({
+      ...current,
+      [cropTarget.key]: { bytes, url, mime: 'image/jpeg', name: cropTarget.name },
+    }));
+    setSelected((current) => {
+      if (current.has(cropTarget.key) || current.size >= MAX_FACE_PHOTOS) return current;
+      const next = new Set(current);
+      next.add(cropTarget.key);
+      return next;
+    });
+    setCropTarget(null);
+  };
+
   const choosePhone = () => {
     pickerOpening(token);
     phoneInputRef.current?.click();
@@ -306,6 +600,20 @@ function FaceProfilePicker({
     try {
       const next: FacePhoto[] = [];
       for (const key of selected) {
+        const cropped = crops[key];
+        if (cropped) {
+          const plain = new Uint8Array(cropped.bytes);
+          let sealed: Uint8Array<ArrayBuffer>;
+          try {
+            sealed = await vault.encrypt(plain);
+          } finally {
+            plain.fill(0);
+          }
+          const { id } = await api.uploadPrivateBlob(token, sealed);
+          uploaded.push(id);
+          next.push({ blob: id, mime: cropped.mime, name: cropped.name });
+          continue;
+        }
         if (key.startsWith('phone:')) {
           const phone = phonePhotos.find((p) => p.key === key);
           if (!phone) continue;
@@ -365,7 +673,7 @@ function FaceProfilePicker({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <p className="text-xs text-slate-400 mb-3">
-            Pick up to {MAX_FACE_PHOTOS} photos for {whoName} from the private gallery or this phone. They stay encrypted and are only used to keep faces consistent in clips you make together.
+            Pick up to {MAX_FACE_PHOTOS} photos for {whoName} from the private gallery or this phone. You can crop each photo to the face before saving; the original stays untouched. They stay encrypted and are only used to keep faces consistent in clips you make together.
           </p>
           <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Photo source" data-testid="face-picker-sources">
             <button
@@ -415,7 +723,9 @@ function FaceProfilePicker({
                       mime={photo.mime}
                       name={photo.name}
                       selected={sel}
+                      croppedUrl={crops[photo.blob]?.url}
                       onToggle={toggle}
+                      onCrop={openCrop}
                     />
                   );
                 })}
@@ -428,7 +738,9 @@ function FaceProfilePicker({
                     mime={photo.mime}
                     name={photo.name || 'Photo'}
                     selected={selected.has(photo.blob)}
+                    croppedUrl={crops[photo.blob]?.url}
                     onToggle={toggle}
+                    onCrop={openCrop}
                   />
                 ))}
               </div>
@@ -475,7 +787,9 @@ function FaceProfilePicker({
                       key={photo.key}
                       photo={photo}
                       selected={selected.has(photo.key)}
+                      croppedUrl={crops[photo.key]?.url}
                       onToggle={toggle}
+                      onCrop={openCrop}
                     />
                   ))}
                 </div>
@@ -506,6 +820,16 @@ function FaceProfilePicker({
           </button>
         </div>
       </form>
+      {cropTarget && (
+        <FaceCropDialog
+          key={cropTarget.key}
+          token={token}
+          vault={vault}
+          target={cropTarget}
+          onCancel={() => setCropTarget(null)}
+          onApply={applyCrop}
+        />
+      )}
     </div>
   );
 }
