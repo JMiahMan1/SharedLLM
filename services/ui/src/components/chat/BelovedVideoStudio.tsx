@@ -8,39 +8,41 @@
  * person choose whether to add it to the gallery, send it to the chat, both,
  * download it locally, or close without storing it.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Download, Loader2, X } from 'lucide-react';
 import { useBackCloses } from '../../hooks/useBackCloses';
 import { api, type VideoJobResult } from '../../services/api';
 import { fromBase64 } from '../../lib/privateChatCrypto';
 import { readClip } from '../../lib/privateVideoMedia';
+import {
+  clearVideoSession,
+  moveVideoPhoto,
+  removeVideoPhoto,
+  startVideoGeneration,
+  stopVideoGeneration,
+  updateVideoSession,
+  useBelovedVideoSession,
+  type BelovedVideoMode,
+  type BelovedVideoOutputFormat,
+  type BelovedVideoResult,
+} from '../../lib/belovedVideoSession';
 
 /** A chosen photo: a data URL of a decrypted photo. */
 export interface BelovedVideoPhoto {
+  /** Optional stable ID matching a persisted session's photoRef. */
+  id?: number;
   url: string;
   name: string;
 }
 
-interface WorkingPhoto extends BelovedVideoPhoto {
+interface WorkingPhoto {
   /** Stable identity for the session, so a removed photo cannot be moved. */
   id: number;
+  url: string;
+  name: string;
 }
 
-export type BelovedVideoMode = 'reference' | 'keyframes';
-export type BelovedVideoOutputFormat = 'video' | 'gif';
-
-/** The finished clip, ready for storage by the caller. */
-export interface BelovedVideoResult {
-  kind: 'video' | 'gif';
-  blob: Blob;
-  mime: string;
-  hasAudio?: boolean;
-  duration?: number;
-  width?: number;
-  height?: number;
-  /** A JPEG frame, for video clips. */
-  poster?: Uint8Array<ArrayBuffer>;
-}
+export type { BelovedVideoMode, BelovedVideoOutputFormat, BelovedVideoResult };
 
 /** Where the person chose to store the finished clip (nothing is chosen automatically). */
 export interface BelovedVideoDestination {
@@ -49,6 +51,8 @@ export interface BelovedVideoDestination {
 }
 
 export interface BelovedVideoStudioProps {
+  /** Optional chat token: when set, studio state & in-flight generation survive vault lock/unlock. */
+  token?: string;
   /** The chosen photos, as data URLs. */
   photos: BelovedVideoPhoto[];
   /** Called when the person closes the studio without saving the clip. */
@@ -103,40 +107,91 @@ function Choice({ title, options, value, onChange, testId, disabled }: {
   );
 }
 
-export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStudioProps) {
-  const [mode, setMode] = useState<BelovedVideoMode>('reference');
-  const [outputFormat, setOutputFormat] = useState<BelovedVideoOutputFormat>('video');
-  const [prompt, setPrompt] = useState('');
-  const [withAudio, setWithAudio] = useState(false);
-  const [audioPrompt, setAudioPrompt] = useState('');
-  const [duration, setDuration] = useState(5);
-  const [workingPhotos, setWorkingPhotos] = useState<WorkingPhoto[]>(() => photos.map((photo, id) => ({ ...photo, id })));
-  const [sequence, setSequence] = useState<number[]>(() => photos.map((_, id) => id));
-  const [generating, setGenerating] = useState(false);
+export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedVideoStudioProps) {
+  const session = useBelovedVideoSession(token);
+  const backed = Boolean(token && session);
+
+  const [localMode, setLocalMode] = useState<BelovedVideoMode>('reference');
+  const [localOutputFormat, setLocalOutputFormat] = useState<BelovedVideoOutputFormat>('video');
+  const [localPrompt, setLocalPrompt] = useState('');
+  const [localWithAudio, setLocalWithAudio] = useState(false);
+  const [localAudioPrompt, setLocalAudioPrompt] = useState('');
+  const [localDuration, setLocalDuration] = useState(5);
+  const [localWorkingPhotos, setLocalWorkingPhotos] = useState<WorkingPhoto[]>(() =>
+    photos.map((photo, idx) => ({ url: photo.url, name: photo.name, id: photo.id ?? idx })),
+  );
+  const [localSequence, setLocalSequence] = useState<number[]>(() =>
+    photos.map((photo, idx) => photo.id ?? idx),
+  );
+  const [localGenerating, setLocalGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState('');
-  const [result, setResult] = useState<BelovedVideoResult | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [saveToGallery, setSaveToGallery] = useState(false);
-  const [sendToChat, setSendToChat] = useState(false);
+  const [localProblem, setLocalProblem] = useState('');
+  const [localResult, setLocalResult] = useState<BelovedVideoResult | null>(null);
+  const [localSaveToGallery, setLocalSaveToGallery] = useState(false);
+  const [localSendToChat, setLocalSendToChat] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+
+  const mode = backed ? session!.mode : localMode;
+  const outputFormat = backed ? session!.outputFormat : localOutputFormat;
+  const prompt = backed ? session!.prompt : localPrompt;
+  const withAudio = backed ? session!.withAudio : localWithAudio;
+  const audioPrompt = backed ? session!.audioPrompt : localAudioPrompt;
+  const duration = backed ? session!.duration : localDuration;
+  const generating = backed ? session!.generating : localGenerating;
+  const problem = backed ? session!.problem : localProblem;
+  const result = backed ? session!.result : localResult;
+  const saveToGallery = backed ? session!.saveToGallery : localSaveToGallery;
+  const sendToChat = backed ? session!.sendToChat : localSendToChat;
+
+  const workingPhotos: WorkingPhoto[] = useMemo(() => {
+    if (!backed || !session) return localWorkingPhotos;
+    const byId = new Map<number, BelovedVideoPhoto>();
+    photos.forEach((photo, idx) => {
+      byId.set(photo.id ?? idx, photo);
+    });
+    return session.photoRefs.map((ref) => ({
+      id: ref.id,
+      name: ref.name,
+      url: byId.get(ref.id)?.url ?? '',
+    }));
+  }, [backed, session, photos, localWorkingPhotos]);
+
+  const sequence = backed && session ? session.sequence : localSequence;
+
+  const setMode = (next: BelovedVideoMode) => (backed && token ? updateVideoSession(token, { mode: next }) : setLocalMode(next));
+  const setOutputFormat = (next: BelovedVideoOutputFormat) =>
+    (backed && token ? updateVideoSession(token, { outputFormat: next }) : setLocalOutputFormat(next));
+  const setPrompt = (next: string) => (backed && token ? updateVideoSession(token, { prompt: next }) : setLocalPrompt(next));
+  const setWithAudio = (next: boolean) => (backed && token ? updateVideoSession(token, { withAudio: next }) : setLocalWithAudio(next));
+  const setAudioPrompt = (next: string) => (backed && token ? updateVideoSession(token, { audioPrompt: next }) : setLocalAudioPrompt(next));
+  const setDuration = (next: number) => (backed && token ? updateVideoSession(token, { duration: next }) : setLocalDuration(next));
+  const setSaveToGallery = (next: boolean) =>
+    (backed && token ? updateVideoSession(token, { saveToGallery: next }) : setLocalSaveToGallery(next));
+  const setSendToChat = (next: boolean) =>
+    (backed && token ? updateVideoSession(token, { sendToChat: next }) : setLocalSendToChat(next));
+
+  const previewUrl = useMemo(() => (result ? URL.createObjectURL(result.blob) : null), [result]);
 
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
 
-  // Stop only ends the generation; closing the dialog also ends it.
+  // Stop only ends the generation; explicit close also ends and clears the session.
+  // Unmounting due to a vault lock does NOT abort a token-backed generation.
   const stop = () => {
-    abortRef.current?.abort();
+    if (backed && token) stopVideoGeneration(token);
+    else abortRef.current?.abort();
   };
   const close = () => {
     if (saving) return;
-    abortRef.current?.abort();
+    if (backed && token) clearVideoSession(token);
+    else abortRef.current?.abort();
     onCancel();
   };
   useBackCloses(close);
 
-  const canMake = prompt.trim().length > 0 && (mode === 'reference' || workingPhotos.length >= 2);
+  const photosReady = workingPhotos.length > 0 && workingPhotos.every((photo) => Boolean(photo.url));
+  const canMake = photosReady && prompt.trim().length > 0 && (mode === 'reference' || workingPhotos.length >= 2);
   const modeOptions = [
     { id: 'reference', name: 'From reference photos' },
     { id: 'keyframes', name: 'Stitch motion across photos', disabled: workingPhotos.length < 2 },
@@ -147,18 +202,26 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
   ];
 
   const move = (from: number, to: number) => {
+    if (backed && token) {
+      moveVideoPhoto(token, from, to);
+      return;
+    }
     if (to < 0 || to >= sequence.length || from === to) return;
     const next = [...sequence];
     next.splice(to, 0, ...next.splice(from, 1));
-    setSequence(next);
+    setLocalSequence(next);
   };
 
   const remove = (id: number) => {
-    const next = workingPhotos.filter((photo) => photo.id !== id);
+    if (backed && token) {
+      removeVideoPhoto(token, id);
+      return;
+    }
+    const next = localWorkingPhotos.filter((photo) => photo.id !== id);
     if (!next.length) return;
-    if (mode === 'keyframes' && next.length < 2) setMode('reference');
-    setWorkingPhotos(next);
-    setSequence((current) => current.filter((at) => at !== id));
+    if (localMode === 'keyframes' && next.length < 2) setLocalMode('reference');
+    setLocalWorkingPhotos(next);
+    setLocalSequence((current) => current.filter((at) => at !== id));
   };
 
   const hasDestination = saveToGallery || sendToChat;
@@ -194,29 +257,35 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
 
   const make = async () => {
     if (!canMake || generating) return;
+    const payload: Parameters<typeof api.createVideoJob>[0] = {
+      mode,
+      prompt: prompt.trim(),
+      output_format: outputFormat,
+      duration_seconds: duration,
+    };
+    if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
+    else payload.ref_images = workingPhotos.map((photo) => photo.url);
+    if (outputFormat === 'video' && withAudio) {
+      payload.with_audio = true;
+      if (audioPrompt.trim()) payload.audio_prompt = audioPrompt.trim();
+    }
+
+    if (backed && token) {
+      await startVideoGeneration(token, payload, { outputFormat, withAudio });
+      return;
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
-    setGenerating(true);
-    setProblem('');
-    setSaveToGallery(false);
-    setSendToChat(false);
+    setLocalGenerating(true);
+    setLocalProblem('');
+    setLocalSaveToGallery(false);
+    setLocalSendToChat(false);
     try {
-      const payload: Parameters<typeof api.createVideoJob>[0] = {
-        mode,
-        prompt: prompt.trim(),
-        output_format: outputFormat,
-        duration_seconds: duration,
-      };
-      if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
-      else payload.ref_images = workingPhotos.map((photo) => photo.url);
-      if (outputFormat === 'video' && withAudio) {
-        payload.with_audio = true;
-        if (audioPrompt.trim()) payload.audio_prompt = audioPrompt.trim();
-      }
       const job: VideoJobResult = await api.createVideoJob(payload, { signal: controller.signal });
       if (controller.signal.aborted) return;
       if (job.status !== 'SUCCESS' || !job.data?.[0]?.b64_json) {
-        setProblem(job.message || 'The clip could not be made.');
+        setLocalProblem(job.message || 'The clip could not be made.');
         return;
       }
       const bytes = fromBase64(job.data[0].b64_json);
@@ -224,7 +293,7 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
       const blob = new Blob([bytes], { type: mime });
       if (outputFormat === 'video') {
         const facts = await readClip(blob);
-        setResult({
+        setLocalResult({
           kind: 'video',
           blob,
           mime,
@@ -235,15 +304,14 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
           poster: facts.poster,
         });
       } else {
-        setResult({ kind: 'gif', blob, mime });
+        setLocalResult({ kind: 'gif', blob, mime });
       }
-      setPreviewUrl(URL.createObjectURL(blob));
     } catch (error) {
       if (!controller.signal.aborted) {
-        setProblem(error instanceof Error ? error.message : 'The clip could not be made.');
+        setLocalProblem(error instanceof Error ? error.message : 'The clip could not be made.');
       }
     } finally {
-      setGenerating(false);
+      setLocalGenerating(false);
       abortRef.current = null;
     }
   };
@@ -335,7 +403,11 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
                     return (
                       <li key={id} className="shrink-0">
                         <div className="relative">
-                          <img src={photo.url} alt={photo.name} className="h-20 w-20 rounded-xl object-cover" />
+                          {photo.url ? (
+                            <img src={photo.url} alt={photo.name} className="h-20 w-20 rounded-xl object-cover" />
+                          ) : (
+                            <div className="h-20 w-20 animate-pulse rounded-xl bg-white/10" aria-label={photo.name} />
+                          )}
                           <span className="absolute left-1.5 top-1.5 rounded-full bg-black/70 px-2 text-xs font-semibold">{at + 1}</span>
                         </div>
                         <div className="mt-1 flex justify-between gap-1">
@@ -378,7 +450,11 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
                 <ul className="flex gap-3 overflow-x-auto pb-2" data-testid="beloved-video-reference-photos">
                   {workingPhotos.map((photo) => (
                     <li key={photo.id} className="shrink-0">
-                      <img src={photo.url} alt={photo.name} className="h-20 w-20 rounded-xl object-cover" />
+                      {photo.url ? (
+                        <img src={photo.url} alt={photo.name} className="h-20 w-20 rounded-xl object-cover" />
+                      ) : (
+                        <div className="h-20 w-20 animate-pulse rounded-xl bg-white/10" aria-label={photo.name} />
+                      )}
                       <button
                         type="button"
                         disabled={workingPhotos.length <= 1}
@@ -459,6 +535,11 @@ export function BelovedVideoStudio({ photos, onCancel, onMake }: BelovedVideoStu
                 <p className="flex items-center gap-2 text-sm">
                   <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden /> Making your clip...
                 </p>
+                {backed && (
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    You can switch tabs while this renders; unlocking brings you right back here.
+                  </p>
+                )}
               </div>
               <button
                 type="button"
