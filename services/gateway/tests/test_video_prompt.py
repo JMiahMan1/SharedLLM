@@ -169,3 +169,37 @@ def test_suggest_prompt_route_validates_and_returns_result(monkeypatch):
     assert body["prompt"] == "Smooth continuous walk through the garden."
     assert body["suggested_duration"] == 3
     assert len(body["directions"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_multi_photo_reference_mode_instructs_combining_people_and_places():
+    """2+ photos in reference mode tell the LLM to combine separate people/places/things into one scene."""
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx < 3:
+            labels = ["Woman in red jacket", "Bearded man in green shirt", "Bright modern kitchen"]
+            return 200, {"choices": [{"message": {"content": labels[idx]}}]}
+        return 200, {
+            "choices": [{
+                "message": {
+                    "content": json.dumps({
+                        "prompt": "The couple embraces warmly in the bright modern kitchen.",
+                        "suggested_duration": 4,
+                        "directions": [{"label": "Warm embrace", "prompt": "Warm embrace in the kitchen."}],
+                        "audio_prompt": "",
+                    })
+                }
+            }]
+        }
+
+    client = _FakeClient(handler)
+    res = await video_prompt.suggest_video_prompt(
+        client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="Qwen4-35B-A3B-GSQ-RCO-Q4_K_S",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG, _TINY_PNG, _TINY_PNG],
+    )
+    assert res["status"] == "SUCCESS"
+    synth_user = client.calls[3]["json"]["messages"][1]["content"]
+    assert "combine into ONE living memory scene" in synth_user

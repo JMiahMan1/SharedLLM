@@ -207,9 +207,14 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
   const photosReady = workingPhotos.length > 0 && workingPhotos.every((photo) => Boolean(photo.url));
   const canMake = photosReady && prompt.trim().length > 0 && (mode === 'reference' || workingPhotos.length >= 2);
   const modeOptions = [
-    { id: 'reference', name: 'From reference photos' },
+    { id: 'reference', name: workingPhotos.length >= 2 ? 'Combine into one scene' : 'Animate this photo' },
     { id: 'keyframes', name: 'Stitch motion across photos', disabled: workingPhotos.length < 2 },
   ];
+  const modeHint = mode === 'keyframes'
+    ? 'Transitions smoothly from one photo to the next in order.'
+    : workingPhotos.length >= 2
+      ? 'Combines people, places, or things from your photos into one living memory.'
+      : 'Brings this photo to life with natural movement.';
   const formatOptions = [
     { id: 'video', name: 'Short Video' },
     { id: 'gif', name: 'GIF' },
@@ -402,6 +407,7 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
           <fieldset disabled={generating} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 disabled:opacity-60">
             <Choice title="Mode" options={modeOptions} value={mode} onChange={(id) => setMode(id as BelovedVideoMode)} testId="beloved-video-mode" />
+            <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-mode-hint">{modeHint}</p>
             <Choice title="Output" options={formatOptions} value={outputFormat} onChange={(id) => setOutputFormat(id as BelovedVideoOutputFormat)} testId="beloved-video-format" />
             <section className="mt-5">
               <div className="mb-2 flex items-center justify-between gap-2">
