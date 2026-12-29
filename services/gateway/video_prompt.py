@@ -216,8 +216,14 @@ async def suggest_video_prompt(
     current_prompt: str = "",
     output_format: str = "video",
     with_audio: bool = False,
+    face_profiles: list[list[bytes]] | None = None,
 ) -> dict[str, Any]:
-    """Run the VL photo description pass followed by the LLM scene-stitching pass."""
+    """Run the VL photo description pass followed by the LLM scene-stitching pass.
+
+    ``face_profiles`` is the couple's optional face reference photos (up to two
+    groups, one per spouse). They are described only to inform the prompt; they
+    stay in memory and are never stored or logged.
+    """
     # Prefer the configured GPU multimodal assistant model first (fast), falling
     # back to vision_ocr_model (CPU VL) if the assistant rejects image input.
     vision_candidates: list[str] = []
@@ -240,6 +246,19 @@ async def suggest_video_prompt(
             vision_models=vision_candidates,
         )
         descriptions.append(desc)
+
+    face_notes: list[str] = []
+    for group_idx, group in enumerate(face_profiles or []):
+        for photo_idx, raw in enumerate(group):
+            desc = await describe_photo(
+                client,
+                base_url,
+                raw,
+                photo_idx,
+                len(group),
+                vision_models=vision_candidates,
+            )
+            face_notes.append(f"Face reference (spouse {group_idx + 1}, photo {photo_idx + 1}): {desc}")
 
     fallback_seconds, _fallback_reason = default_duration_for(mode, total)
     llm_model = (assistant_model or vision_model).strip()
@@ -265,6 +284,9 @@ async def suggest_video_prompt(
         )
     else:
         user_lines.append("User left the direction blank: create the best photorealistic scene from the photos alone.")
+    if face_notes:
+        user_lines.append("Couple's face reference photos (use them to keep the couple looking like themselves):")
+        user_lines.extend(face_notes)
 
     stitch_messages = [
         {"role": "system", "content": _STITCH_SYSTEM},

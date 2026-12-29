@@ -64,7 +64,7 @@ log = logging.getLogger("gateway.beloved")
 router = APIRouter(prefix="/api/private-chat/chats/{token}/beloved")
 
 #: The kinds of record a couple keeps. The kind is not secret (the notices name it); what is in it is.
-KINDS = frozenset({"profile", "day", "note", "heart", "prayer", "devotion", "idea", "together", "plan", "goal", "gratitude"})
+KINDS = frozenset({"profile", "face", "day", "note", "heart", "prayer", "devotion", "idea", "together", "plan", "goal", "gratitude"})
 #: Kinds only their author may change or remove (what someone wrote or felt is theirs).
 AUTHOR_ONLY = frozenset({"note", "heart", "devotion", "together", "gratitude"})
 #: One sealed record: room for a long note or prayer, never a picture (those are blobs).
@@ -682,6 +682,7 @@ BELOVED_SECTIONS = {
     "together": "today",
     "plan": "justus",
     "profile": "home",
+    "face": "home",
     "devotion": "today",
     "goal": "goals",
     "gratitude": "notes",

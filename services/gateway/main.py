@@ -15030,6 +15030,12 @@ _VIDEO_JOB_MAX = 50
 _VIDEO_JOB_MIN_SECONDS = 1.0
 _VIDEO_JOB_MAX_SECONDS = 10.0
 _VIDEO_JOB_MAX_IMAGES = 10
+#: Couple face profiles: at most one group per spouse (2), each holding 1-4
+#: photos, so 8 in all. They travel beside ``ref_images`` as identity references
+#: and are never stored beyond the ephemeral job, logged, or proxied anywhere
+#: else than the clip generation call below.
+_VIDEO_JOB_MAX_FACE_GROUPS = 2
+_VIDEO_JOB_MAX_FACE_PHOTOS = 4
 #: A reference frame is a data URL or bare base64 of a JPEG/PNG/WebP photo.
 _VIDEO_IMAGE_PREFIXES = ("data:image/", "data:application/octet-stream;base64,")
 
@@ -15128,6 +15134,33 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
     keyframes, error = _images("keyframes")
     if error:
         return None, error
+    # ``face_profiles`` is optional: up to two groups (one per spouse), each
+    # 1-4 photos, 8 in total. It is forwarded to the clip backend as base64
+    # groups (no filenames, no metadata) and kept in memory only, like every
+    # other photo here. An absent or empty field means the couple chose not to
+    # use theirs; an invalid one is refused with a clear message.
+    face_profiles: list[list[bytes]] = []
+    raw_faces = body.get("face_profiles")
+    if raw_faces is not None:
+        if not isinstance(raw_faces, list):
+            return None, "face_profiles must be a list of photo groups."
+        if raw_faces:
+            if len(raw_faces) > _VIDEO_JOB_MAX_FACE_GROUPS:
+                return None, f"face_profiles is limited to {_VIDEO_JOB_MAX_FACE_GROUPS} groups."
+            for group in raw_faces:
+                if not isinstance(group, list):
+                    return None, "face_profiles must be a list of photo groups."
+                if not group:
+                    return None, "face_profiles groups need at least one photo."
+                if len(group) > _VIDEO_JOB_MAX_FACE_PHOTOS:
+                    return None, f"face_profiles groups are limited to {_VIDEO_JOB_MAX_FACE_PHOTOS} photos."
+                decoded_group: list[bytes] = []
+                for value in group:
+                    raw, error = _video_image_bytes(value)
+                    if error:
+                        return None, error.replace("A reference photo", "A face profile photo")
+                    decoded_group.append(raw)
+                face_profiles.append(decoded_group)
     if mode == "reference" and not ref_images:
         return None, "ref_images needs at least one photo in reference mode."
     if mode == "keyframes" and len(keyframes) < 2:
@@ -15160,6 +15193,8 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["ref_images"] = ref_images
     if keyframes:
         payload["keyframes"] = keyframes
+    if face_profiles:
+        payload["face_profiles"] = face_profiles
     if duration is not None:
         payload["duration_seconds"] = duration
     if frame_count is not None:
@@ -15257,11 +15292,20 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
         sent["keyframes"] = [base64.b64encode(frame).decode("ascii") for frame in sent["keyframes"]]
     if isinstance(sent.get("ref_images"), list):
         sent["ref_images"] = [base64.b64encode(frame).decode("ascii") for frame in sent["ref_images"]]
+    if isinstance(sent.get("face_profiles"), list):
+        # Each group goes over as base64 strings only: no filenames, no MIME,
+        # nothing identifying beyond the pixels themselves. Never logged.
+        sent["face_profiles"] = [
+            [base64.b64encode(photo).decode("ascii") for photo in group]
+            for group in sent["face_profiles"]
+            if isinstance(group, list)
+        ]
     wire = {
         "mode": sent.get("mode"),
         "prompt": sent.get("prompt"),
         "ref_images": sent.get("ref_images"),
         "keyframes": sent.get("keyframes"),
+        "face_profiles": sent.get("face_profiles"),
         "duration_seconds": sent.get("duration_seconds"),
         "frames": sent.get("frames"),
         "audio_prompt": sent.get("audio_prompt"),
@@ -15430,6 +15474,32 @@ async def sd_video_suggest_prompt(request: Request):
             return JSONResponse(status_code=400, content={"status": "ERROR", "message": err})
         decoded.append(raw)
 
+    # Optional couple face profiles: same shape and limits as /api/videos/jobs.
+    # They are passed to the describer alongside the chosen photos so the
+    # suggested prompt can mention the couple; kept in memory only.
+    face_profiles: list[list[bytes]] = []
+    raw_faces = body.get("face_profiles")
+    if raw_faces is not None:
+        if not isinstance(raw_faces, list) or (raw_faces and len(raw_faces) > _VIDEO_JOB_MAX_FACE_GROUPS):
+            return JSONResponse(status_code=400, content={
+                "status": "ERROR",
+                "message": f"face_profiles must be a list of at most {_VIDEO_JOB_MAX_FACE_GROUPS} photo groups.",
+            })
+        for group in raw_faces:
+            if not isinstance(group, list) or not group or len(group) > _VIDEO_JOB_MAX_FACE_PHOTOS:
+                return JSONResponse(status_code=400, content={
+                    "status": "ERROR",
+                    "message": f"face_profiles groups need 1 to {_VIDEO_JOB_MAX_FACE_PHOTOS} photos.",
+                })
+            decoded_group: list[bytes] = []
+            for item in group:
+                raw, err = _video_image_bytes(item)
+                if err:
+                    message = err.replace("A reference photo", "A face profile photo")
+                    return JSONResponse(status_code=400, content={"status": "ERROR", "message": message})
+                decoded_group.append(raw)
+            face_profiles.append(decoded_group)
+
     current_prompt = str(body.get("current_prompt") or "").strip()[:500]
     with_audio = bool(body.get("with_audio", False))
 
@@ -15459,6 +15529,7 @@ async def sd_video_suggest_prompt(request: Request):
                 current_prompt=current_prompt,
                 output_format=output_format,
                 with_audio=with_audio,
+                face_profiles=face_profiles or None,
             )
         return JSONResponse(status_code=200, content=result)
     except Exception as exc:
