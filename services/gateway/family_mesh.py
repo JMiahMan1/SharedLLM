@@ -442,7 +442,6 @@ async def sync_offline_messages(request: Request):
     return {"results": results}
 
 
-@router.post("/api/family-mesh/synced")
 def relay_item_key(msg_id: str) -> str:
     return f"family_mesh:relay:{msg_id}"
 
@@ -599,6 +598,7 @@ async def relay_jarvis_snapshot(request: Request):
     return {"item": wire}
 
 
+@router.post("/api/family-mesh/synced")
 async def offline_messages_synced(request: Request):
     """Which of these offline message ids are already in their chat."""
     from services.gateway.main import _require_authenticated
