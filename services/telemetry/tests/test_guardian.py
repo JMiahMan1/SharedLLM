@@ -315,6 +315,9 @@ def test_a_first_pass_gallery_concern_failing_second_pass_returns_none(wired, mo
         return answers["second" if is_second else "first"]
     monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
+    async def _verify_model_choice(_session, settings):
+        return "qwen2.5-vl:7b", "http://vision.example:11434", ""
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
 
     resp = client.post(
         "/api/telemetry/media/scan",
@@ -340,6 +343,9 @@ def test_media_scan_clean_image_leaves_no_concern(wired, monkeypatch):
         return '{"concern": false, "reason": "clean scenery photo"}'
     monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
+    async def _verify_model_choice(_session, settings):
+        return "qwen2.5-vl:7b", "http://vision.example:11434", ""
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
 
     resp = client.post(
         "/api/telemetry/media/scan",
@@ -393,8 +399,12 @@ def test_a_media_concern_image_is_encrypted_for_export_and_can_be_reviewed(wired
             '"description": "Suggestive photo detected", "reason": "Contains explicit content"}'
         )
 
+    async def _verify_model_choice(_session, settings):
+        return "qwen2.5-vl:7b", "http://vision.example:11434", ""
+
     monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
 
     resp = client.post(
         "/api/telemetry/media/scan",
@@ -486,6 +496,9 @@ def test_each_parent_hears_at_the_level_they_chose(wired, monkeypatch):
     monkeypatch.setattr(guardian, "children", _children)
     monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
+    async def _verify_model_choice(_session, settings):
+        return "vision_model", "http://localhost:8080", ""
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
     resp = client.post("/api/telemetry/media/scan", headers=HEADERS,
                        json={"user": "kid", "file_name": "p.jpg", "media_type": "image", "image_b64": "ZXNwaG9tZQ=="})
     assert resp.json()["level"] == "high"
@@ -534,8 +547,11 @@ def test_a_photo_the_model_could_not_check_is_sent_back_not_passed_as_clean(wire
     async def _vision_chat(_session, url, payload, timeout, headers=None):
         assert timeout == guardian.MEDIA_MODEL_TIMEOUT_SECONDS
         raise failure
+    async def _verify_model_choice(_session, settings):
+        return "qwen2.5-vl:7b", "http://vision.example:11434", ""
     monkeypatch.setattr(guardian, "_model_settings", _vision_settings)
     monkeypatch.setattr("services.telemetry.llm.chat_content", _vision_chat)
+    monkeypatch.setattr(guardian, "_verify_model_choice", _verify_model_choice)
 
     resp = client.post(
         "/api/telemetry/media/scan",
