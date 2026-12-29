@@ -3,12 +3,12 @@
 Each fault had a cause in the code; each cause is repaired, and these tests pin the
 repair so a regression cannot bring the fault back into the log at ERROR level:
 
-* ``execution: ERROR ClientConnectorError`` — the GPU voice box is down. The cause
+* ``execution: ERROR ClientConnectorError`` - the GPU voice box is down. The cause
   was every reply paying the full connect timeout and logging an ERROR. The repair
-  (services/execution/tts.py, the SPEECH_HEALTH breaker) fails fast and says it once —
+  (services/execution/tts.py, the SPEECH_HEALTH breaker) fails fast and says it once -
   the breaker's single diagnostic line, never one per reply. Reproduced by
   ``test_a_down_voice_box_is_not_an_error``.
-* ``homehub: ERROR`` and ``homehub: RuntimeError`` — a phone drops its websocket. The
+* ``homehub: ERROR`` and ``homehub: RuntimeError`` - a phone drops its websocket. The
   cause was the send/receive loop treating the closed socket as a fault and logging
   an ERROR (and re-raising the RuntimeError). The repair (services/homehub/api.py,
   WSConnection.gone) ends the connection quietly. Reproduced by
@@ -29,12 +29,11 @@ from types import SimpleNamespace
 
 import pytest
 
-
 # --------------------------------------------------------------------------- execution
 
 
 async def test_a_down_voice_box_is_not_an_error(monkeypatch, caplog):
-    """execution: ERROR ClientConnectorError — a refused connect opens the breaker once."""
+    """execution: ERROR ClientConnectorError - a refused connect opens the breaker once."""
     import aiohttp
 
     from services.execution import tts
@@ -107,7 +106,7 @@ def _connect(phone: _DroppedPhone):
 
 @pytest.mark.parametrize("fault", [__import__("fastapi").WebSocketDisconnect(code=1006), RuntimeError('Cannot call "send" once closed.')])
 def test_a_dropped_phone_is_not_an_error(fault, caplog):
-    """homehub: ERROR — a phone that leaves mid-conversation ends the connection quietly."""
+    """homehub: ERROR - a phone that leaves mid-conversation ends the connection quietly."""
     phone = _DroppedPhone(fault)
 
     async def run() -> None:
@@ -123,7 +122,7 @@ def test_a_dropped_phone_is_not_an_error(fault, caplog):
 
 
 def test_only_an_unexpected_runtime_error_is_told():
-    """homehub: RuntimeError — a genuine bug still propagates; a closed socket does not."""
+    """homehub: RuntimeError - a genuine bug still propagates; a closed socket does not."""
     phone = _DroppedPhone(RuntimeError("unused"))
     phone.inbox, phone.tries = phone.inbox[:1], 1
 
