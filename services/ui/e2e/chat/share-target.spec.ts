@@ -228,3 +228,97 @@ test.describe('share text from another app into the family chat', () => {
     done(run);
   });
 });
+
+
+
+  test('should handle attachment-only shares from another app', async ({ page }) => {
+    // Mock share target with attachments
+    await page.evaluate(() => {
+      window.__jarvisShareTargetFire = (text, attachments) => {
+        // Mock implementation
+      };
+    });
+
+    // Go to the share target URL
+    await page.goto('/');
+
+    // Simulate receiving a share with attachments via the native plugin
+    await page.evaluate((attachments) => {
+      const shareData = {
+        text: 'Test caption',
+        attachments: attachments
+      };
+      window.__jarvisShareTargetFire(shareData.text, shareData.attachments);
+    }, [
+      {
+        name: 'test_image.jpg',
+        mimeType: 'image/jpeg',
+        size: 1024,
+        uri: 'content://test/uri'
+      }
+    ]);
+
+    // Click the share button to open the sheet
+    await page.click('button[data-testid="share-button"]');
+
+    // Wait for the sheet to appear
+    const sheet = page.locator('.share-sheet');
+
+    // Verify the sheet is visible
+    await expect(sheet).toBeVisible();
+
+    // Verify attachment preview is shown
+    await expect(sheet.locator('[data-testid="attachment-preview"]')).toHaveCount(1);
+
+    // Verify attachment name is displayed
+    await expect(sheet.locator('[data-testid="attachment-name"]')).toContainText('test_image.jpg');
+
+    // Close the sheet
+    await sheet.locator('[data-testid="close-button"]').click();
+  });
+
+  test('should handle text and attachments combined share', async ({ page }) => {
+    // Mock share target with text and attachments
+    await page.evaluate(() => {
+      window.__jarvisShareTargetFire = (text, attachments) => {
+        // Mock implementation
+      };
+    });
+
+    // Go to the share target URL
+    await page.goto('/');
+
+    // Simulate receiving a share with text and attachments via the native plugin
+    await page.evaluate((text, attachments) => {
+      const shareData = {
+        text: 'Test caption with attachments',
+        attachments: attachments
+      };
+      window.__jarvisShareTargetFire(text, attachments);
+    }, 'Test caption', [
+      {
+        name: 'test_image.jpg',
+        mimeType: 'image/jpeg',
+        size: 1024,
+        uri: 'content://test/uri'
+      }
+    ]);
+
+    // Click the share button to open the sheet
+    await page.click('button[data-testid="share-button"]');
+
+    // Wait for the sheet to appear
+    const sheet = page.locator('.share-sheet');
+
+    // Verify the sheet is visible
+    await expect(sheet).toBeVisible();
+
+    // Verify attachment preview is shown
+    await expect(sheet.locator('[data-testid="attachment-preview"]')).toHaveCount(1);
+
+    // Verify attachment name is displayed
+    await expect(sheet.locator('[data-testid="attachment-name"]')).toContainText('test_image.jpg');
+
+    // Close the sheet
+    await sheet.locator('[data-testid="close-button"]').click();
+  });

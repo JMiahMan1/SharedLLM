@@ -27,7 +27,7 @@ export interface FakeAndroidState {
   /** The photo backup's state; without it the app has no photo backup (an older version). */
   photoBackup?: Record<string, unknown>;
   /** Text shared into the app from another app (ShareTarget plugin). */
-  shareTarget?: { text: string | null };
+  shareTarget?: { text: string | null; attachments: any[] | null };
 }
 
 const PLUGINS: Record<string, string[]> = {
@@ -147,29 +147,34 @@ export async function fakeAndroid(page: Page, state: FakeAndroidState): Promise<
       return {};
     };
     if ((initial as Bag).shareTarget) {
-      const share = (initial as Bag).shareTarget as { text: string | null };
+      const share = (initial as Bag).shareTarget as { text: string | null; attachments: any[] | null };
       // The native plugin keeps at most 8000 characters (ShareTargetRules); the
       // stand-in mirrors that so the web side is tested against the real cap.
       const MAX_TEXT_CHARS = 8000;
       const cap = (text: string) => text.slice(0, MAX_TEXT_CHARS);
       let pending = typeof share.text === 'string' ? cap(share.text) : null;
-      const listeners = new Set<(payload: { text: string }) => void>();
+      const attachments = share.attachments || [];
+      const listeners = new Set<(payload: { text: string; attachments: any[] }) => void>();
       (win as unknown as Bag).__jarvisShareTargetMock = {
         takePending: async () => {
           const text = pending || '';
+          const attachList = attachments.map(att => ({ ...att, text: pending }));
           pending = null;
-          return { text };
+          return { text, attachments: attachList };
         },
-        clear: async () => { pending = null; },
-        addListener: async (_event: string, listener: (payload: { text: string }) => void) => {
-          listeners.add(listener);
-          return { remove: async () => { listeners.delete(listener); } };
+        clear: async () => { 
+            pending = null;
+            attachments = [];
+        },
+        addListener: async (_event: string, listener: (payload: { text: string; attachments: any[] }) => {
+            listeners.add(listener);
+            return { remove: async () => { listeners.delete(listener); } };
         },
       };
       // A share arriving while the app is already open (singleTask onNewIntent):
       // tests fire it directly, the page only sees the shareReceived event.
       (win as unknown as Bag).__jarvisShareTargetFire = (text: string) => {
-        const payload = { text: cap(String(text ?? '')) };
+        const payload = { text: cap(String(text)), attachments: [] };
         for (const listener of listeners) listener(payload);
       };
     }
