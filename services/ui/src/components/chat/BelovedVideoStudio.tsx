@@ -183,8 +183,8 @@ export function BelovedVideoStudio({ token, photos, onCancel, onMake }: BelovedV
   const setSendToChat = (next: boolean) =>
     (backed && token ? updateVideoSession(token, { sendToChat: next }) : setLocalSendToChat(next));
 
-  const previewUrl = useMemo(() => (result ? URL.createObjectURL(result.blob) : null), [result]);
-  const posterUrl = useMemo(() => (result && result.kind === 'video' ? URL.createObjectURL(new Blob([result.poster], { type: 'image/jpeg' })) : null), [result]);
+  const previewUrl = useMemo(() => (result ? URL.createObjectURL(result.blob) : undefined), [result]);
+  const posterUrl = useMemo(() => (result && result.kind === 'video' && result.poster ? URL.createObjectURL(new Blob([result.poster], { type: 'image/jpeg' })) : undefined), [result]);
 
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
