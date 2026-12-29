@@ -11,6 +11,7 @@ import { api } from '../../services/api';
 import { IMAGE_TYPES, PrivateVault, VIDEO_CHUNK_BYTES, VIDEO_TYPES, isSealedMessage, type PrivatePayload, type Quote, type VideoPayload } from '../../lib/privateChatCrypto';
 import { isVideoFile, readClip, videoMimeOf, videoProblem } from '../../lib/privateVideoMedia';
 import { chatLeft, chatShown, lockNow, pickerDone, pickerOpening, vaultFor } from '../../lib/privateChatSession';
+import { isGallerySpotOpen, setGallerySpotOpen } from '../../lib/belovedVideoSession';
 import { sha256Hex } from '../../lib/galleryImport';
 import { secureWindowOff, secureWindowOn, type SecureState } from '../../plugins/secureWindow';
 import { deviceUnlockEnabled, deviceUnlockError, deviceUnlockPlugin } from '../../plugins/deviceUnlock';
@@ -450,7 +451,15 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
   // A picked or recorded clip on its way: its encrypted pieces sent so far.
   const [videoSending, setVideoSending] = useState<{ done: number; count: number } | null>(null);
   // The gallery, opened on one picture (a comment's) or on the grid.
-  const [gallery, setGallery] = useState<{ blob?: string } | null>(null);
+  // Restored across lock/unlock cycles so switching tabs does not lose the person's spot.
+  const [gallery, setGalleryState] = useState<{ blob?: string } | null>(() => (isGallerySpotOpen(token) ? {} : null));
+  const setGallery = useCallback(
+    (next: { blob?: string } | null) => {
+      setGallerySpotOpen(token, next !== null);
+      setGalleryState(next);
+    },
+    [token],
+  );
   // A couple's gallery is a reading signal (metadata only), never a page of content.
   useSeenVisit(token, 'gallery', gallery !== null && belovedAllowed);
   // A heart, note or plan notice opens the chat with ?beloved=<section>: straight
@@ -494,7 +503,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
     setCamera(null);
     setAudioOpen(false);
     setViewing(null);
-  }, [belovedAsk.private, addressKey]);
+  }, [belovedAsk.private, addressKey, setGallery]);
   // An old shortcut (`/family?chat=<token>`, made before shortcuts said
   // `&private=1`) asks for the chat itself too. Nothing about the address
   // changes when the chat is already selected, so the panel counts these taps
@@ -509,7 +518,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
     setCamera(null);
     setAudioOpen(false);
     setViewing(null);
-  }, [focusSeq]);
+  }, [focusSeq, setGallery]);
   // A notice names a section: open Beloved there, or move an open one to it.
   // A shortcut that asks for the chat itself (`?private=1`) is not a request
   // for Beloved, so it wins even when it also carries a section.
