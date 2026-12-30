@@ -32,6 +32,8 @@ import { LinkCardDraft } from '../conversation/LinkCard';
 import { FAMILY_LOOK } from '../conversation/looks';
 import { useChatLinkPreview } from '../../hooks/useChatLinkPreview';
 import { subscribeStagedShare, takeStagedShare } from './shareTargetHandoff';
+import { Capacitor } from '@capacitor/core';
+import type { ShareTargetAttachment } from '../../plugins/shareTarget';
 
 interface VoicePayload {
   audio_base64: string;
@@ -89,6 +91,37 @@ const MAX_INPUT_HEIGHT_PX = 140;
 /** An address is looked up once it has stood still this long, not at every letter. */
 const PREVIEW_AFTER_MS = 600;
 const JARVIS_OPTION: MentionOption = { id: 'Jarvis', label: 'Jarvis', jarvis: true };
+/** Shared files whose bytes could not be read here; shown by name and size only, never previewed. */
+const metadataOnlyFiles = new WeakSet<File>();
+
+/**
+ * Read a shared attachment from the app cache into a real File, so the normal
+ * attachment tray and send path work unchanged. On Android the content URI is
+ * turned into a URL the webview can fetch; on the web it already is one.
+ */
+async function sharedAttachmentFile(att: ShareTargetAttachment): Promise<File> {
+  const type = att.mimeType || 'application/octet-stream';
+  try {
+    const src = typeof Capacitor.convertFileSrc === 'function' ? Capacitor.convertFileSrc(att.uri) : att.uri;
+    const response = await fetch(src);
+    if (response.ok) {
+      const blob = await response.blob();
+      if (blob.size > 0) return new File([blob], att.name, { type, lastModified: Date.now() });
+    }
+  } catch {
+    // Fall back to showing the attachment by its name and size.
+  }
+  const file = new File([], att.name, { type, lastModified: Date.now() });
+  if (att.size > 0) {
+    try {
+      Object.defineProperty(file, 'size', { value: att.size });
+    } catch {
+      // Keep the empty file's own size.
+    }
+  }
+  metadataOnlyFiles.add(file);
+  return file;
+}
 
 /** The "@na" being typed just before the caret, if any. */
 function mentionQuery(text: string, caret: number): { start: number; query: string } | null {
@@ -157,32 +190,36 @@ export default function Composer({
   useEffect(() => {
     if (drafts && token && !editingNow) drafts.set(token, draft);
   }, [drafts, token, draft, editingNow]);
-  // Text shared in from another app for this conversation goes below what is already written.
-  // Not while a sent message is being edited: it waits for the person's own next message.
+  // Text and attachments shared in from another app for this conversation go below what is
+  // already written, into the tray until Send. Not while a sent message is being edited: it
+  // waits for the person's own next message.
+  const onStageRef = useRef(onStage);
+  useEffect(() => {
+    onStageRef.current = onStage;
+  });
   useEffect(() => {
     if (!drafts || !token || editingNow) return;
+    let live = true;
     const take = () => {
       const shared = takeStagedShare(token);
       if (!shared) return;
-      // Extract text and add to draft
-      if (typeof shared.text === 'string' && shared.text.length > 0) {
-        setDraft((written) => (written ? `${written}\n${shared.text}` : shared.text));
+      const sharedText = shared.text;
+      if (typeof sharedText === 'string' && sharedText.length > 0) {
+        setDraft((written) => (written ? `${written}\n${sharedText}` : sharedText));
       }
-      // Stage attachments from share target
-      if (shared.attachments && shared.attachments.length > 0) {
-        // Create a simple object that mimics File for display purposes
-        const stagedAttachments = shared.attachments.map((att, index) => ({
-          name: att.name,
-          type: att.mimeType,
-          size: att.size,
-          lastModified: Date.now(),
-          uri: att.uri,
-        }));
-        onStage(stagedAttachments as File[]);
+      const attachments = shared.attachments || [];
+      if (attachments.length > 0) {
+        void Promise.all(attachments.map(sharedAttachmentFile)).then((files) => {
+          if (live) onStageRef.current(files);
+        });
       }
     };
     queueMicrotask(take);
-    return subscribeStagedShare(take);
+    const unsubscribe = subscribeStagedShare(take);
+    return () => {
+      live = false;
+      unsubscribe();
+    };
   }, [drafts, token, editingNow]);
   const recorder = useAudioRecorder({
     // Preview before sending: recording is easy to do by accident, and a
@@ -664,11 +701,11 @@ function MenuItem({ icon, label, onSelect, close }: { icon: ReactNode; label: st
 
 /** Pictures the photo editor can open (not a vector drawing, a HEIC the phone may not read, or anything else). */
 function editable(file: File): boolean {
-  return ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type);
+  return !metadataOnlyFiles.has(file) && ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type);
 }
 
 function StagedFile({ file, onRemove, onEdit }: { file: File; onRemove: () => void; onEdit?: () => void }) {
-  const isImage = file.type.startsWith('image/');
+  const isImage = file.type.startsWith('image/') && !metadataOnlyFiles.has(file);
   const url = useMemo(() => (isImage ? URL.createObjectURL(file) : null), [file, isImage]);
   useEffect(() => () => {
     if (url) URL.revokeObjectURL(url);
