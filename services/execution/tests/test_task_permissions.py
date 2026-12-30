@@ -35,6 +35,9 @@ def _status(client, path, ctx, **body):
     ("todo", {"action": "add"}), ("todo", {"action": "complete"}), ("todo", {}), ("calendar", {"action": "add"}),
     ("note", {"action": "read"}), ("note", {"action": "append"}), ("chores", {"action": "complete"}), ("bible", {"action": "read"}),
     ("web_search", {}), ("recipes", {"action": "recipe_search"}), ("meal_plan", {}), ("location", {}), ("stage/show", {}),
+    ("photos/faces", {}), ("photos/mark", {"action": "face_add", "source": "family", "file_id": 1, "text": "Molly"}),
+    ("photos/mark", {"action": "face_rename", "source": "family", "file_id": 1, "number": 7, "text": "Mollie"}),
+    ("photos/mark", {"action": "face_remove", "source": "family", "file_id": 1, "number": 7}),
 ])
 def test_the_household_can_do_what_anyone_at_home_does(client, path, body):
     assert _status(client, path, HOUSE, **body) == 200
@@ -70,7 +73,7 @@ def test_every_action_a_tool_has_belongs_to_a_task_on_purpose():
     """An action nobody placed counts as "change the system"; only these are meant to."""
     models = {"todo": "TodoListRequest", "calendar": "CalendarRequest", "talk": "TalkRequest", "chores": "ChoreRequest",
               "calibre": "CalibreRequest", "audiobookshelf": "AudiobookshelfRequest", "game_nights": "GameNightRequest",
-              "household_meetings": "HouseholdMeetingRequest", "recipes": "RecipeRequest", "esphome": "EsphomeRequest"}
+              "household_meetings": "HouseholdMeetingRequest", "recipes": "RecipeRequest", "esphome": "EsphomeRequest", "photos/mark": "PhotoMarkRequest"}
     system = {}
     for path, name in models.items():
         actions = typing.get_args(getattr(schemas, name).model_fields["action"].annotation)
@@ -90,7 +93,7 @@ def test_every_route_is_guarded_and_known():
     assert not {p for p in named if p not in paths}, "a tool that is no longer there"
 
 
-@pytest.mark.parametrize("path", ["photos/list", "photos/file"])
+@pytest.mark.parametrize("path", ["photos/list", "photos/file", "photos/faces"])
 def test_a_role_that_may_look_things_up_sees_the_photos(client, path):
     assert _status(client, path, {"user": "sam", "permissions": [tasks.LOOK_UP]}) == 200
     assert _status(client, path, {"user": "sam", "permissions": [tasks.TIMERS]}) == 403
