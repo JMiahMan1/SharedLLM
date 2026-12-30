@@ -17,7 +17,6 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from services.identity.mail_setup import _may_create, _may_import
 from services.mail import checks, discover, mailbox, mailcow, netguard
 from services.mail.checks import Login, Steps
 from services.mail.netguard import CheckFailed
