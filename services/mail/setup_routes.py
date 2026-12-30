@@ -17,6 +17,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from services.identity.mail_setup import _may_create, _may_import
 from services.mail import checks, discover, mailbox, mailcow, netguard
 from services.mail.checks import Login, Steps
 from services.mail.netguard import CheckFailed
@@ -452,17 +453,18 @@ async def mailcow_import(form: AddressForm, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=f"{err.message}. {err.hint}".strip()) from None
     # Test the password with IMAP+SMTP checks
     _count_test(user)
-    incoming, outgoing = await asyncio.to_thread(_server_ports, netguard.clean_host(urlsplit(household["connection"]["url"]).hostname))
+    incoming, outgoing = await asyncio.to_thread(_server_ports, netguard.clean_host(urllib.parse.urlsplit(household["connection"]["url"]).hostname))
     settings = {
         "from_address": address,
-        "imap_host": netguard.clean_host(urlsplit(household["connection"]["url"]).hostname),
+        "imap_host": netguard.clean_host(urllib.parse.urlsplit(household["connection"]["url"]).hostname),
         "imap_port": incoming,
         "imap_tls": incoming == 993,
         "imap_user": address,
         "imap_pass": form.password,
-        "smtp_host": netguard.clean_host(urlsplit(household["connection"]["url"]).hostname),
+        "smtp_host": netguard.clean_host(urllib.parse.urlsplit(household["connection"]["url"]).hostname),
         "smtp_port": outgoing,
         "smtp_tls": outgoing == 465,
+        "smtp_user": address,
     }
     results = await checks.run_all(_checks_for(AccountForm(**settings)))
     if not all(row["ok"] for row in results):
@@ -501,7 +503,6 @@ async def mailcow_create(form: AddressForm, request: Request) -> dict[str, Any]:
     # For now, use a basic create via the MailCow API pattern
     # MailCow API POST /api/v1/add/mailbox with quota/domain from admin policy
     # For this implementation, we'll link a new empty mailbox and show a generated password
-    client = mailcow.MailcowClient(_connection(household["connection"]))
     # Note: actual MailCow create requires POST /api/v1/edit/mailboxes with proper params
     # We'll create a linked account with a generated password shown once
     import secrets
@@ -509,12 +510,12 @@ async def mailcow_create(form: AddressForm, request: Request) -> dict[str, Any]:
     generated_password = "".join(secrets.choice(string.ascii_letters + string.digits + "!@#$%^&*") for _ in range(16))
     settings = {
         "from_address": address,
-        "imap_host": netguard.clean_host(urlsplit(household["connection"]["url"]).hostname),
+        "imap_host": netguard.clean_host(urllib.parse.urlsplit(household["connection"]["url"]).hostname),
         "imap_port": 993,
         "imap_tls": True,
         "imap_user": address,
         "imap_pass": generated_password,
-        "smtp_host": netguard.clean_host(urlsplit(household["connection"]["url"]).hostname),
+        "smtp_host": netguard.clean_host(urllib.parse.urlsplit(household["connection"]["url"]).hostname),
         "smtp_port": 587,
         "smtp_tls": True,
         "smtp_user": address,

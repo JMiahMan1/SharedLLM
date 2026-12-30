@@ -64,20 +64,16 @@ def _read(session: Session) -> dict[str, str]:
     return {row.key: row.value or "" for row in rows}
 
 
-def _may_import(user: User) -> bool:
+def _may_import(user: User, session: Session) -> bool:
     """Check if this user may import a mailbox from MailCow."""
-    household = await _household(user.username)
-    if not household.get("may_link"):
-        return False
-    return bool(household.get("mailcow_allow_import", False))
+    values = _read(session)
+    return bool(values.get(IMPORT_KEY) == "true")
 
 
-def _may_create(user: User) -> bool:
+def _may_create(user: User, session: Session) -> bool:
     """Check if this user may create a new mailbox in MailCow."""
-    household = await _household(user.username)
-    if not household.get("may_link"):
-        return False
-    return bool(household.get("mailcow_allow_create", False))
+    values = _read(session)
+    return bool(values.get(CREATE_KEY) == "true")
 
 
 def _same_server(one: str, other: str) -> bool:
@@ -199,8 +195,8 @@ def build_router(
             "connection": stored_connection(session),
             "may_link": family,
             "may_manage": manager,
-            "may_import": _may_import(user) if family else False,
-            "may_create": _may_create(user) if family else False,
+            "may_import": _may_import(user, session) if family else False,
+            "may_create": _may_create(user, session) if family else False,
             "mailcow_address": user.mailcow_address or "",
             "mail_user": user.mail_user or "",
         }
