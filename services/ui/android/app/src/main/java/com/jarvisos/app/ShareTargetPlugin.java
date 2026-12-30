@@ -109,7 +109,7 @@ public class ShareTargetPlugin extends Plugin {
      * Pull a shared item(s) out of an ACTION_SEND intent and hold it for the web
      * side. Returns true when a new share was accepted.
      */
-    static boolean accept(Intent intent) {
+    static boolean accept(Context ctx, Intent intent) {
         if (intent == null) return false;
         if (!Intent.ACTION_SEND.equals(intent.getAction()) && !Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) return false;
         if (intent.getBooleanExtra(EXTRA_CONSUMED, false)) return false;
@@ -131,7 +131,7 @@ public class ShareTargetPlugin extends Plugin {
             ArrayList<Uri> uris = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
             if (uris != null) {
                 for (Uri uri : uris) {
-                    Attachment a = copyToCache(getAppContext(), uri, type);
+                    Attachment a = copyToCache(ctx, uri, type);
                     if (a != null) {
                         attachments.add(a);
                     }
@@ -141,7 +141,7 @@ public class ShareTargetPlugin extends Plugin {
             // Single item: could be text or a file
             Uri streamUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
             if (streamUri != null) {
-                Attachment a = copyToCache(getAppContext(), streamUri, type);
+                Attachment a = copyToCache(ctx, streamUri, type);
                 if (a != null) {
                     attachments.add(a);
                 }
@@ -253,10 +253,6 @@ public class ShareTargetPlugin extends Plugin {
         return 0;
     }
 
-    static Context getAppContext() {
-        Context ctx = getCurrentActivity().getApplicationContext();
-        return ctx;
-    }
 
     static synchronized boolean hold(SharePayload payload, String key) {
         if (!ShareTargetRules.shouldDeliver(lastKey, key, payload.text)) return false;
