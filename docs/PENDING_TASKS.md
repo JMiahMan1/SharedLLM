@@ -126,16 +126,6 @@ shared/family mailboxes, provider defaults).
   part, and asks. Tests: `services/ui/src/lib/workspaceModes.test.ts`. Owner:
   workspace modes.
 
-  - Workspace modes implemented: everything, music, writing, code, pictures,
-    slides, games (`services/ui/src/lib/workspaceModes.ts`,
-    `services/ui/src/lib/workspaceModes.test.ts`). Owner: workspace modes.
-
-  - Music studio: chords and sheet music, podcasts, steps behind every
-    finished work (`services/ui/src/lib/sheets.ts`, `services/ui/src/lib/
-    sheets.test.ts`, `services/ui/src/lib/musicAssistant.ts`,
-    `services/ui/src/lib/musicAssistant.test.ts`,
-    `services/ui/e2e/workspaces/music.spec.ts`). Owner: music studio.
-
   - Mail actions (mark read/unread, star/unstar, move, archive, delete) shipped
     in `f31affa33` — proven by `services/mail/tests/test_actions.py` passing and
     `MailMessageList.tsx`/`MailReadingPane.tsx` rendering actions correctly.
@@ -151,6 +141,17 @@ shared/family mailboxes, provider defaults).
     proven by `services/identity/mail_setup.py` `internal_connection` endpoint,
     `services/mail/setup_routes.py` `_household` and `_may_link`, and
     `MailcowConnectionCard.tsx`/`MailcowLink.tsx`. Owner: identity + mail + gateway.
+
+- Workspace modes implemented: everything, music, writing, code, pictures,
+  slides, games (`services/ui/src/lib/workspaceModes.ts`,
+  `services/ui/src/lib/workspaceModes.test.ts`). Owner: workspace modes.
+
+- Music studio: chords and sheet music, podcasts, steps behind every
+  finished work (`services/ui/src/lib/sheets.ts`,
+  `services/ui/src/lib/sheets.test.ts`,
+  `services/ui/src/lib/musicAssistant.ts`,
+  `services/ui/src/lib/musicAssistant.test.ts`,
+  `services/ui/e2e/workspaces/music.spec.ts`). Owner: music studio.
 
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 
