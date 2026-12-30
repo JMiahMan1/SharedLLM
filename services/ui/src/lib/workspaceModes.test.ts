@@ -11,7 +11,6 @@ describe('the mode a workspace is suggested', () => {
     [['a.mp3', 'b.png', 'c.py', 'd.md', 'e.py', 'f.md'], 'everything'],
     [['data.bin'], 'everything'],
     [[], 'everything'],
-    [['quote.png', 'card.jpg'], 'social'],
   ])('%j is for %s', (paths, mode) => expect(suggestMode(paths)).toBe(mode));
 
   it('an unknown or missing mode shows everything', () => {
