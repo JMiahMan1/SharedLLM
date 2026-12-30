@@ -88,6 +88,7 @@ class AccountForm(BaseModel):
 
 class AddressForm(BaseModel):
     address: str = Field(max_length=254)
+    password: str = Field(default="", max_length=500, repr=False)
 
 
 class MailcowForm(BaseModel):
