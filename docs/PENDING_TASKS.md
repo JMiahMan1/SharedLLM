@@ -327,13 +327,25 @@ Depends on: MDM build channels. Owner: agent.
 ### Wake-word model: training, evaluation, serving (gateway + training box)
 
 Capture shipped (`services/gateway/wake_voice.py`: clips, opt-in turns,
-export). The training pipeline now ships in `services/wake_word/` (dataset
+export). The training pipeline ships in `services/wake_word/` (dataset
 preparation, synthetic/augmentation, deterministic splits, microWakeWord
-training orchestration with checkpoint/resume + GPU caps, evaluation gating,
-HomeHub export + opt-in publish; hermetic tests in `services/wake_word/tests/`).
-Still pending: a real training run on the quiet-window GPU (RTX 4060, 01:00–06:00
-quiet window), honest evaluation on held-out real child clips, and serving the
-`.tflite` to satellites + phone. Depends on: captured positives/negatives.
+training orchestration with checkpoint/resume + GPU caps, real WAV-based
+evaluation over the held-out test split with per-style/child recall gating and
+no silent mock fallback, HomeHub manifest export + upload/publish/verify path;
+hermetic tests in `services/wake_word/tests/`). The HomeHub publish path uploads
+a validated model for satellite rollout (`services/wake_word/publish.py`,
+`services/homehub/hassmic.py`).
+
+Still pending (needs person/device, not doable here):
+- A real training run on the quiet-window GPU (RTX 4060, 01:00–06:00 quiet
+  window) on captured positives/negatives.
+- An honest evaluation run on held-out real child clips (needs those clips and
+  the trained model).
+- Rolling the exported `.tflite` to physical satellites and to the phone
+  (phone delivery path is outside this repo).
+
+Waits for: a real quiet-window GPU training run, held-out real child clips, and
+physical satellite/phone rollout (phone path outside this repo).
 Owner: gateway + training box. See `docs/WAKE_WORD_TRAINING.md`.
 
 ### Video chat UI overhaul, camera switching, and call reliability (ui + gateway + coturn + Android)
@@ -1001,6 +1013,14 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 - Platform → P2 section above.
 
 ## Recently closed (kept for traceability)
+
+- Wake-word evaluation made runnable over held-out test WAVs (no silent mock):
+  `services/wake_word/evaluate.py` now scores real clips via an injectable
+  frame scorer (or TFLite runtime when available), computes FA/hour with
+  hold-off, per-style/child recall, and gating from actual test-split audio;
+  `--dry-run` remains for wiring-only checks. Hermetic tests:
+  `services/wake_word/tests/test_evaluate.py`. Real quiet-window training and
+  evaluation on held-out real child clips still wait for the device/clips.
 
 - Music Assistant password exchange in the token flow (identity) shipped
   (2026-12-22): `POST /api/users/{username}/service-token` now accepts

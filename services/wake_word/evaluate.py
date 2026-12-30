@@ -9,14 +9,19 @@ from __future__ import annotations
 
 import json
 import logging
+import wave
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
 log = logging.getLogger("wake_word.evaluate")
+
+# Styles that count as "child" for recall gating. Includes real child clips
+# (style "child"/"real_child") and synthetic child-shifted clips.
+CHILD_STYLE_MARKERS = ("child",)
 
 
 @dataclass
@@ -89,8 +94,19 @@ class EvaluationReport:
         return dataclasses.asdict(self)
 
 
-def evaluate_model(cfg: EvaluateConfig) -> EvaluationReport:
-    """Evaluate a trained wake word model."""
+def evaluate_model(
+    cfg: EvaluateConfig,
+    *,
+    scorer: Callable[[Path], list[float]] | None = None,
+    baseline_scorer: Callable[[Path], list[float]] | None = None,
+) -> EvaluationReport:
+    """Evaluate a trained wake word model.
+
+    For real (non-dry-run) evaluation a frame scorer is required. Pass
+    ``scorer`` (callable: wav_path -> list of per-frame probabilities) or
+    install a TFLite runtime so the model can be scored directly. Dry-run mode
+    produces a mock report and never scores audio.
+    """
     output_dir = Path(cfg.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -106,7 +122,16 @@ def evaluate_model(cfg: EvaluateConfig) -> EvaluationReport:
     model_hash = _file_hash(model_path)
     dataset_hash = _dataset_hash(dataset_dir)
 
-    report = _dry_run_evaluation(cfg, model_hash, dataset_hash) if cfg.dry_run else _run_evaluation(cfg, model_hash, dataset_hash)
+    if cfg.dry_run:
+        report = _dry_run_evaluation(cfg, model_hash, dataset_hash)
+    else:
+        report = _run_evaluation(
+            cfg,
+            model_hash,
+            dataset_hash,
+            scorer=scorer,
+            baseline_scorer=baseline_scorer,
+        )
 
     report.model_hash = model_hash
     report.dataset_hash = dataset_hash
@@ -175,12 +200,154 @@ def _dry_run_evaluation(cfg: EvaluateConfig, model_hash: str, dataset_hash: str)
     return report
 
 
-def _run_evaluation(cfg: EvaluateConfig, model_hash: str, dataset_hash: str) -> EvaluationReport:
-    """Run actual evaluation using TFLite interpreter."""
-    # This would use the microWakeWord streaming inference
-    # For now, fall back to dry-run with a warning
-    log.warning("Full evaluation not yet implemented; using mock metrics")
-    return _dry_run_evaluation(cfg, model_hash, dataset_hash)
+def _run_evaluation(
+    cfg: EvaluateConfig,
+    model_hash: str,
+    dataset_hash: str,
+    *,
+    scorer: Callable[[Path], list[float]] | None = None,
+    baseline_scorer: Callable[[Path], list[float]] | None = None,
+) -> EvaluationReport:
+    """Run evaluation over the held-out test split using a frame scorer.
+
+    The scorer returns per-frame wake-word probabilities for a WAV file. The
+    detection rule matches Echo/microWakeWord: sliding window mean >= cutoff,
+    with a 1-second hold-off after each detection (prevents double-counting).
+
+    This function never fabricates metrics. If no scorer is available it raises
+    a clear error; use --dry-run only for pipeline wiring tests.
+    """
+    if scorer is None:
+        scorer = _build_tflite_scorer(cfg.model_path)
+    if scorer is None:
+        raise RuntimeError(
+            "Real evaluation requires a TFLite runtime (tflite_runtime or tensorflow) "
+            "or an injected scorer. Install a TFLite runtime for on-device scoring, "
+            "or pass --dry-run to exercise the pipeline wiring without scoring audio."
+        )
+
+    dataset_dir = Path(cfg.dataset_dir)
+    test_dir = dataset_dir / "test"
+    manifest = _load_test_manifest(test_dir)
+
+    clips = manifest.get("clips", [])
+    if not clips:
+        # Fall back to scanning the split dirs when manifest has no clip list.
+        clips = _scan_split_clips(test_dir)
+
+    report = EvaluationReport(
+        model_path=cfg.model_path,
+        dataset_dir=cfg.dataset_dir,
+        output_dir=cfg.output_dir,
+        cutoff=cfg.cutoff,
+        window=cfg.window,
+    )
+
+    total_negative_seconds = 0.0
+    style_counts: dict[str, dict[str, float]] = {}
+
+    for clip in clips:
+        label = str(clip.get("label", ""))
+        style = str(clip.get("style", "unknown"))
+        wav_path = _clip_path(test_dir, clip)
+        if wav_path is None or not wav_path.exists():
+            log.warning("Skipping missing test clip: %s", clip.get("filename"))
+            continue
+
+        probs = scorer(wav_path)
+        detected, fa_events = _detect_events(probs, cfg.cutoff, cfg.window)
+
+        style_counts.setdefault(style, {"positive_total": 0, "positive_hits": 0, "fa": 0, "neg_seconds": 0.0})
+
+        if label == "positive":
+            report.positive_total += 1
+            style_counts[style]["positive_total"] += 1
+            if detected:
+                style_counts[style]["positive_hits"] += 1
+            else:
+                report.fr_count += 1
+            if _is_child_style(style):
+                report.child_total += 1
+                if not detected:
+                    report.child_fr_count += 1
+        elif label == "negative":
+            duration = _wav_duration_seconds(wav_path)
+            total_negative_seconds += duration
+            style_counts[style]["neg_seconds"] += duration
+            report.fa_count += fa_events
+            style_counts[style]["fa"] += fa_events
+        else:
+            log.warning("Skipping clip with unknown label %r: %s", label, wav_path)
+
+    # Aggregate metrics
+    report.ambient_hours_evaluated = total_negative_seconds / 3600.0
+    if report.ambient_hours_evaluated > 0:
+        report.fa_per_hour = report.fa_count / report.ambient_hours_evaluated
+    else:
+        # No negative duration measured; report count but no rate.
+        report.fa_per_hour = float(report.fa_count)
+        log.warning("No negative audio duration measured; fa_per_hour is raw count")
+
+    if report.positive_total > 0:
+        report.fr_rate = report.fr_count / report.positive_total
+    if report.child_total > 0:
+        report.child_recall = 1.0 - (report.child_fr_count / report.child_total)
+
+    # Per-style metrics
+    for style, counts in style_counts.items():
+        metrics: dict[str, float] = {}
+        pos_total = int(counts["positive_total"])
+        if pos_total > 0:
+            metrics["recall"] = counts["positive_hits"] / pos_total
+        neg_hours = counts["neg_seconds"] / 3600.0
+        if neg_hours > 0:
+            metrics["fa_per_hour"] = counts["fa"] / neg_hours
+        elif counts["fa"] > 0:
+            metrics["fa_count"] = counts["fa"]
+        if metrics:
+            report.style_metrics[style] = metrics
+            if pos_total == 0 and counts["neg_seconds"] > 0:
+                report.fa_by_style[style] = metrics.get("fa_per_hour", counts["fa"])
+            if pos_total > 0:
+                report.fr_by_style[style] = 1.0 - metrics.get("recall", 0.0)
+            if _is_child_style(style) and pos_total > 0:
+                report.child_by_style[style] = metrics.get("recall", 0.0)
+
+    # Baseline comparison (only when a baseline scorer is available)
+    if cfg.baseline_model_path and baseline_scorer is not None:
+        baseline = _run_evaluation(
+            EvaluateConfig(
+                model_path=cfg.baseline_model_path,
+                dataset_dir=cfg.dataset_dir,
+                output_dir=cfg.output_dir,
+                cutoff=cfg.cutoff,
+                window=cfg.window,
+                fa_target_per_hour=cfg.fa_target_per_hour,
+                ambient_hours=cfg.ambient_hours,
+                child_recall_target=cfg.child_recall_target,
+                gate=False,
+                dry_run=False,
+            ),
+            model_hash=_file_hash(Path(cfg.baseline_model_path)),
+            dataset_hash=dataset_hash,
+            scorer=baseline_scorer,
+            baseline_scorer=None,
+        )
+        report.baseline_fa_per_hour = baseline.fa_per_hour
+        report.baseline_child_recall = baseline.child_recall
+        report.baseline_fr_rate = baseline.fr_rate
+        report.beats_baseline = (
+            report.fa_per_hour < baseline.fa_per_hour
+            and report.child_recall > baseline.child_recall
+        )
+    elif cfg.baseline_model_path:
+        log.warning("Baseline model provided but no baseline scorer; skipping baseline comparison")
+
+    report.gate_passed, report.gate_reasons = _check_gate(report, cfg)
+    report.optimal_cutoff = cfg.cutoff
+    report.optimal_window = cfg.window
+    return report
+
 
 
 def _check_gate(report: EvaluationReport, cfg: EvaluateConfig) -> tuple[bool, list[str]]:
@@ -281,6 +448,191 @@ def _dataset_hash(dataset_dir: Path) -> str:
         h.update(manifest_path.read_bytes())
         return h.hexdigest()
     return ""
+
+
+def _is_child_style(style: str) -> bool:
+    s = (style or "").lower()
+    return any(marker in s for marker in CHILD_STYLE_MARKERS)
+
+
+def _load_test_manifest(test_dir: Path) -> dict[str, Any]:
+    manifest_path = test_dir / "manifest.json"
+    if not manifest_path.exists():
+        return {}
+    try:
+        return json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        log.warning("Could not read test manifest %s: %s", manifest_path, exc)
+        return {}
+
+
+def _scan_split_clips(test_dir: Path) -> list[dict[str, Any]]:
+    """Fallback: build clip list by scanning test/positive and test/negative."""
+    clips: list[dict[str, Any]] = []
+    for label in ("positive", "negative"):
+        label_dir = test_dir / label
+        if not label_dir.exists():
+            continue
+        for wav in sorted(label_dir.glob("*.wav")):
+            sidecar = wav.with_suffix(".json")
+            style = "unknown"
+            if sidecar.exists():
+                try:
+                    meta = json.loads(sidecar.read_text(encoding="utf-8"))
+                    style = str(meta.get("style", style))
+                except (json.JSONDecodeError, OSError):
+                    pass
+            clips.append({"filename": wav.name, "label": label, "style": style, "path": str(wav)})
+    return clips
+
+
+def _clip_path(test_dir: Path, clip: dict[str, Any]) -> Path | None:
+    # Prefer explicit path (absolute or relative to test_dir).
+    raw = clip.get("path")
+    if raw:
+        p = Path(str(raw))
+        if not p.is_absolute():
+            p = test_dir / p
+        return p
+    filename = clip.get("filename")
+    if not filename:
+        return None
+    label = str(clip.get("label", ""))
+    if label in ("positive", "negative"):
+        return test_dir / label / str(filename)
+    # Unknown label: try both
+    for sub in ("positive", "negative"):
+        candidate = test_dir / sub / str(filename)
+        if candidate.exists():
+            return candidate
+    return test_dir / str(filename)
+
+
+def _wav_duration_seconds(path: Path) -> float:
+    try:
+        with wave.open(str(path), "rb") as wf:
+            frames = wf.getnframes()
+            rate = wf.getframerate() or 16000
+            return frames / float(rate)
+    except Exception:
+        # Fall back to file-size estimate for 16kHz 16-bit mono PCM.
+        try:
+            size = path.stat().st_size
+            data_bytes = max(0, size - 44)
+            return data_bytes / float(16000 * 2)
+        except OSError:
+            return 0.0
+
+
+def _detect_events(probs: list[float], cutoff: float, window: int) -> tuple[bool, int]:
+    """Return (any_detection, false_accept_event_count) for a frame stream.
+
+    A detection is a sliding-window mean >= cutoff. After a detection we apply
+    a 1-second hold-off (33 frames at 30ms) to avoid double-counting the same
+    event, matching the Echo's runtime behavior.
+    """
+    if not probs or window <= 0:
+        return False, 0
+    holdoff_frames = 33  # ~1s at 30ms step
+    holdoff = 0
+    detected = False
+    events = 0
+    buf: list[float] = []
+    for p in probs:
+        buf.append(float(p))
+        if len(buf) > window:
+            buf.pop(0)
+        if holdoff > 0:
+            holdoff -= 1
+            continue
+        if len(buf) == window:
+            mean_prob = sum(buf) / window
+            if mean_prob >= cutoff:
+                detected = True
+                events += 1
+                holdoff = holdoff_frames
+                buf.clear()
+    return detected, events
+
+
+def _build_tflite_scorer(model_path: str) -> Callable[[Path], list[float]] | None:
+    """Build a TFLite streaming scorer when a runtime is available.
+
+    Returns None when no runtime is installed. The scorer reads 16kHz mono
+    16-bit PCM WAV files and returns one probability per 30ms frame by running
+    the microWakeWord-style streaming model. This is best-effort: if the model
+    input/output shape is not compatible, the scorer raises a clear error.
+    """
+    interpreter = None
+    try:
+        from tflite_runtime.interpreter import Interpreter  # type: ignore
+        interpreter = Interpreter(model_path=model_path)
+    except Exception:
+        try:
+            import tensorflow as tf  # type: ignore
+            interpreter = tf.lite.Interpreter(model_path=model_path)
+        except Exception:
+            return None
+
+    try:
+        interpreter.allocate_tensors()
+        input_details = interpreter.get_input_details()
+        output_details = interpreter.get_output_details()
+    except Exception as exc:
+        raise RuntimeError(f"Could not initialize TFLite interpreter for {model_path}: {exc}") from exc
+
+    def score(wav_path: Path) -> list[float]:
+        audio = _read_wav_int16(wav_path)
+        if audio.size == 0:
+            return []
+        # microWakeWord models typically accept [1, 1] int16 samples or raw features.
+        # We feed 30ms chunks (480 samples @16kHz) when the model takes raw audio;
+        # otherwise we fall back to a single-shot inference and spread the result.
+        inp = input_details[0]
+        in_shape = list(inp.get("shape", []))
+        in_dtype = inp.get("dtype")
+        probs: list[float] = []
+        frame_samples = 480  # 30ms @ 16kHz
+        if len(in_shape) >= 2 and in_shape[-1] in (1, frame_samples):
+            # Streaming frame-by-frame.
+            for start in range(0, len(audio), frame_samples):
+                frame = audio[start:start + frame_samples]
+                if len(frame) < frame_samples:
+                    frame = np.pad(frame, (0, frame_samples - len(frame)))
+                data = frame.astype(in_dtype).reshape(in_shape)
+                interpreter.set_tensor(inp["index"], data)
+                interpreter.invoke()
+                out = interpreter.get_tensor(output_details[0]["index"]).flatten()
+                probs.append(float(out[-1]))
+        else:
+            # Fallback: run once over the whole clip, return a single probability per window.
+            data = audio.astype(in_dtype).reshape(in_shape) if np.prod(in_shape) == audio.size else None
+            if data is None:
+                raise RuntimeError(
+                    f"Unsupported TFLite input shape {in_shape} for audio of {audio.size} samples; "
+                    "provide a custom scorer for this model."
+                )
+            interpreter.set_tensor(inp["index"], data)
+            interpreter.invoke()
+            out = interpreter.get_tensor(output_details[0]["index"]).flatten()
+            probs = [float(v) for v in out]
+        return probs
+
+    return score
+
+
+def _read_wav_int16(path: Path) -> np.ndarray:
+    with wave.open(str(path), "rb") as wf:
+        n = wf.getnframes()
+        data = wf.readframes(n)
+        sampwidth = wf.getsampwidth()
+    if sampwidth == 2:
+        return np.frombuffer(data, dtype=np.int16)
+    if sampwidth == 1:
+        return (np.frombuffer(data, dtype=np.uint8).astype(np.int16) - 128) * 256
+    if sampwidth == 4:
+        return (np.frombuffer(data, dtype=np.int32) / 65536).astype(np.int16)
+    return np.frombuffer(data, dtype=np.int16)
 
 
 # Streaming inference simulation (for future real implementation)
