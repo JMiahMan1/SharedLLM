@@ -2389,7 +2389,16 @@ def create_workspace(ws: Workspace, x_internal_secret: str | None = Header(defau
         return {"status": "SUCCESS", "workspace": _workspace_to_dict(ws)}
 
 
-WORKSPACE_MODES = ("everything", "music", "writing", "code", "pictures", "slides", "games")
+WORKSPACE_MODES = (
+    "everything",
+    "music",
+    "writing",
+    "code",
+    "pictures",
+    "slides",
+    "games",
+    "social",
+)
 
 
 class WorkspaceModeRequest(WorkspaceRef):

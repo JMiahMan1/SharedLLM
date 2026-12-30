@@ -111,10 +111,19 @@ shared/family mailboxes, provider defaults).
 ### Workspaces: modes and audio (ui + gateway + workspace + Alpaca) - in progress
 
 Shipped (see the feature map): modes, chords and sheet music, podcasts, and the
-steps behind every finished work. Planned additions: `social` Workspace mode and
-per-user Instagram/Facebook/Threads publishing integrations, plus Chamilo
-("Chameleon") learning webtool integration for generating lessons/curriculum and
-rewarding kids for passing assignments (see P1 below).
+steps behind every finished work.
+
+### Recently closed (kept for traceability)
+
+- Social Workspace mode added (`services/ui/src/lib/workspaceModes.ts`,
+  `services/workspace_runtime/main.py`, `services/ui/src/lib/workspaceModes.test.ts`)
+  (2026-12-29): `social` added to `WORKSPACE_MODES` with label, hint, icon,
+  part, and asks. Tests: `services/ui/src/lib/workspaceModes.test.ts`. Owner:
+  workspace modes.
+
+Planned additions: per-user Instagram/Facebook/Threads publishing integrations,
+plus Chamilo ("Chameleon") learning webtool integration for generating lessons/curriculum
+and rewarding kids for passing assignments (see P1 below).
 
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 

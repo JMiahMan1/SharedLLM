@@ -181,7 +181,7 @@ export interface UserWorkspaceQuotaRow {
  * Where a workspace's files live. Both git modes are git-only; "git" follows its
  * remote (push webhooks fast-forward it), local_git_authoritative does not.
  */
-export type WorkspaceMode = 'everything' | 'music' | 'writing' | 'code' | 'pictures' | 'slides' | 'games';
+export type WorkspaceMode = 'everything' | 'music' | 'writing' | 'code' | 'pictures' | 'slides' | 'games' | 'social';
 
 export type WorkspaceSyncMode = 'local_git_authoritative' | 'git' | 'nextcloud' | 'git_and_nextcloud';
 export type WorkspaceSyncDirection = 'both' | 'push' | 'pull';
