@@ -27,6 +27,10 @@ SECRET_KEY = "mailcow_secret_enc"
 CERT_KEY = "mailcow_own_certificate"
 IMPORT_KEY = "mailcow_allow_import"
 CREATE_KEY = "mailcow_allow_create"
+IMPORT_USER_PREFIX = "mailcow_import_allow_user_"
+CREATE_USER_PREFIX = "mailcow_create_allow_user_"
+IMPORT_ROLE_PREFIX = "mailcow_import_allow_role_"
+CREATE_ROLE_PREFIX = "mailcow_create_allow_role_"
 KEYS = (URL_KEY, AUTH_KEY, USER_KEY, SECRET_KEY, CERT_KEY, IMPORT_KEY, CREATE_KEY)
 PARENT_ROLES = frozenset({"father", "mother"})
 
@@ -64,16 +68,44 @@ def _read(session: Session) -> dict[str, str]:
     return {row.key: row.value or "" for row in rows}
 
 
+def _read_all(session: Session) -> dict[str, str]:
+    """Read all GlobalSetting rows, including per-user and per-role keys."""
+    rows = session.exec(select(GlobalSetting)).all()  # type: ignore[attr-defined]
+    return {row.key: row.value or "" for row in rows}
+
+
 def _may_import(user: User, session: Session) -> bool:
-    """Check if this user may import a mailbox from MailCow."""
-    values = _read(session)
-    return bool(values.get(IMPORT_KEY) == "true")
+    """Check if this user may import a mailbox from MailCow.
+    
+    Checks in order: per-user setting, per-role setting, then global setting.
+    """
+    all_values = _read_all(session)
+    user_key = IMPORT_USER_PREFIX + user.username
+    role = getattr(user, "family_role", "") or ""
+    role_key = IMPORT_ROLE_PREFIX + role if role else ""
+    
+    if user_key in all_values:
+        return all_values[user_key] == "true"
+    if role_key and role_key in all_values:
+        return all_values[role_key] == "true"
+    return all_values.get(IMPORT_KEY) == "true"
 
 
 def _may_create(user: User, session: Session) -> bool:
-    """Check if this user may create a new mailbox in MailCow."""
-    values = _read(session)
-    return bool(values.get(CREATE_KEY) == "true")
+    """Check if this user may create a new mailbox in MailCow.
+    
+    Checks in order: per-user setting, per-role setting, then global setting.
+    """
+    all_values = _read_all(session)
+    user_key = CREATE_USER_PREFIX + user.username
+    role = getattr(user, "family_role", "") or ""
+    role_key = CREATE_ROLE_PREFIX + role if role else ""
+    
+    if user_key in all_values:
+        return all_values[user_key] == "true"
+    if role_key and role_key in all_values:
+        return all_values[role_key] == "true"
+    return all_values.get(CREATE_KEY) == "true"
 
 
 def _same_server(one: str, other: str) -> bool:
