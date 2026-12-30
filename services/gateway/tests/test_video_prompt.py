@@ -193,13 +193,19 @@ def test_suggest_prompt_route_validates_and_returns_result(monkeypatch):
 
     ok = client.post(
         "/api/videos/suggest-prompt",
-        json={"mode": "keyframes", "images": [png_b64, png_b64], "current_prompt": "keep it warm"},
+        json={
+            "mode": "keyframes",
+            "images": [png_b64, png_b64],
+            "current_prompt": "keep it warm",
+            "romance_level": "passionate",
+        },
     )
     assert ok.status_code == 200
     body = ok.json()
     assert body["prompt"] == "Smooth continuous walk through the garden."
     assert body["suggested_duration"] == 3
     assert len(body["directions"]) == 1
+    assert stub.await_args.kwargs.get("romance_level") == "passionate"
 
 
 @pytest.mark.asyncio
@@ -236,6 +242,40 @@ async def test_user_direction_is_treated_as_the_scene_story_to_recreate():
     # People and places stay grounded in the photos (identity and place details preserved).
     assert "identities" in system_msg
     assert "place" in system_msg
+
+
+@pytest.mark.asyncio
+async def test_romance_level_guides_the_prompt_writer():
+    """A chosen romance level adds clear guidance to the prompt writer's system prompt."""
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx < 1:
+            return 200, {"choices": [{"message": {"content": "Description 1"}}]}
+        return 200, {"choices": [{"message": {"content": json.dumps({
+            "prompt": "A warm evening together on the sofa.",
+            "suggested_duration": 4,
+            "directions": [{"label": "Warm", "prompt": "A warm evening together on the sofa."}],
+            "audio_prompt": "",
+        })}}]}
+
+    client = _FakeClient(handler)
+    res = await video_prompt.suggest_video_prompt(
+        client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG],
+        output_format="video",
+        with_audio=False,
+        romance_level="Passionate",
+    )
+
+    assert res["status"] == "SUCCESS"
+    system_msg = client.calls[1]["json"]["messages"][0]["content"]
+    assert "Romance level guidance (passionate)" in system_msg
+    assert video_prompt.ROMANCE_LEVELS["passionate"] in system_msg
+    assert video_prompt.normalize_romance_level("unknown") == "romantic"
+    assert video_prompt.normalize_romance_level("") == "romantic"
 
 
 @pytest.mark.asyncio

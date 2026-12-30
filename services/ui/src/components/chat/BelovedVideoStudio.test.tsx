@@ -404,4 +404,18 @@ describe('BelovedVideoStudio', () => {
       expect(createVideoJob.mock.calls[0][0].lora).toEqual(['better_human_motion_ltx', 'sulphur_kissing']);
     });
   });
+
+  it('lets the couple choose a romance level for prompt ideas and remembers it', async () => {
+    window.localStorage.removeItem('beloved-video-romance-level');
+    suggestVideoPrompt.mockResolvedValueOnce({ status: 'SUCCESS', prompt: 'A warm evening together.' });
+    await open();
+    expect(screen.getByTestId('beloved-video-romance-romantic')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('beloved-video-romance-passionate'));
+    expect(screen.getByTestId('beloved-video-romance-passionate')).toHaveAttribute('aria-pressed', 'true');
+    expect(window.localStorage.getItem('beloved-video-romance-level')).toBe('passionate');
+    expect(screen.getByTestId('beloved-video-romance-hint')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('beloved-video-suggest'));
+    await waitFor(() => expect(suggestVideoPrompt).toHaveBeenCalled());
+    expect(suggestVideoPrompt.mock.calls[0][0]).toMatchObject({ romance_level: 'passionate' });
+  });
 });

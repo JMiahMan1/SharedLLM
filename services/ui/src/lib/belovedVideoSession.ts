@@ -15,6 +15,7 @@ import { readClip } from './privateVideoMedia';
 export type BelovedVideoMode = 'reference' | 'keyframes';
 export type BelovedVideoOutputFormat = 'video' | 'gif';
 export type BelovedVideoFinish = 'standard' | 'smooth' | 'tender';
+export type BelovedVideoRomanceLevel = 'gentle' | 'romantic' | 'passionate' | 'intense';
 
 /** Reference to an encrypted photo blob in the private chat (never plaintext bytes). */
 export interface BelovedVideoPhotoRef {

@@ -27,6 +27,7 @@ import {
   type BelovedVideoMode,
   type BelovedVideoOutputFormat,
   type BelovedVideoResult,
+  type BelovedVideoRomanceLevel,
 } from '../../lib/belovedVideoSession';
 
 /** A chosen photo: a data URL of a decrypted photo. */
@@ -75,6 +76,24 @@ const FINISH_LORAS: Record<BelovedVideoFinish, string[]> = {
   smooth: ['better_human_motion_ltx'],
   tender: ['better_human_motion_ltx', 'sulphur_kissing'],
 };
+
+const ROMANCE_LEVEL_KEY = 'beloved-video-romance-level';
+const ROMANCE_LEVELS: ReadonlyArray<{ id: BelovedVideoRomanceLevel; name: string; hint: string }> = [
+  { id: 'gentle', name: 'Gentle', hint: 'Warm, everyday closeness and easy affection.' },
+  { id: 'romantic', name: 'Romantic', hint: 'Affectionate, cinematic moments with a romantic mood.' },
+  { id: 'passionate', name: 'Passionate', hint: 'Closer, more expressive romantic scenes.' },
+  { id: 'intense', name: 'Intense', hint: 'The fullest romantic intensity for the couple.' },
+];
+
+function readRomanceLevel(): BelovedVideoRomanceLevel {
+  try {
+    const saved = typeof window === 'undefined' ? null : window.localStorage.getItem(ROMANCE_LEVEL_KEY);
+    if (saved === 'gentle' || saved === 'romantic' || saved === 'passionate' || saved === 'intense') return saved;
+  } catch {
+    // storage unavailable
+  }
+  return 'romantic';
+}
 
 const SCENE_IDEAS: ReadonlyArray<{ id: string; name: string; finish: BelovedVideoFinish; prompt: string }> = [
   {
@@ -169,6 +188,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
   const [localMode, setLocalMode] = useState<BelovedVideoMode>('reference');
   const [localOutputFormat, setLocalOutputFormat] = useState<BelovedVideoOutputFormat>('video');
   const [localFinish, setLocalFinish] = useState<BelovedVideoFinish>('smooth');
+  const [romanceLevel, setRomanceLevelState] = useState<BelovedVideoRomanceLevel>(readRomanceLevel);
   const [localPrompt, setLocalPrompt] = useState('');
   const [localWithAudio, setLocalWithAudio] = useState(false);
   const [localAudioPrompt, setLocalAudioPrompt] = useState('');
@@ -289,6 +309,16 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
     : finish === 'smooth'
       ? 'Smoother movement for hands, hair, and posture.'
       : 'Default motion and the quickest render.';
+  const romanceOptions = ROMANCE_LEVELS.map(({ id, name }) => ({ id, name }));
+  const romanceHint = ROMANCE_LEVELS.find((level) => level.id === romanceLevel)?.hint ?? '';
+  const setRomanceLevel = (next: BelovedVideoRomanceLevel) => {
+    setRomanceLevelState(next);
+    try {
+      window.localStorage.setItem(ROMANCE_LEVEL_KEY, next);
+    } catch {
+      // storage unavailable
+    }
+  };
 
   const move = (from: number, to: number) => {
     if (backed && token) {
@@ -362,6 +392,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
           current_prompt: prompt.trim() || undefined,
           output_format: outputFormat,
           with_audio: outputFormat === 'video' && withAudio,
+          romance_level: romanceLevel,
           ...(facesOn && faceProfiles?.length ? { face_profiles: faceProfiles } : {}),
         },
         { signal: controller.signal },
@@ -485,6 +516,8 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
             <Choice title="Output" options={formatOptions} value={outputFormat} onChange={(id) => setOutputFormat(id as BelovedVideoOutputFormat)} testId="beloved-video-format" />
             <Choice title="Finish" options={finishOptions} value={finish} onChange={(id) => setFinish(id as BelovedVideoFinish)} testId="beloved-video-finish" />
             <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-finish-hint">{finishHint}</p>
+            <Choice title="Romance level" options={romanceOptions} value={romanceLevel} onChange={(id) => setRomanceLevel(id as BelovedVideoRomanceLevel)} testId="beloved-video-romance" />
+            <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-romance-hint">{romanceHint}</p>
             {hasFaces && (
               <section className="mt-5">
                 <h3 className="mb-2 text-sm font-semibold text-rose-100">Our faces</h3>

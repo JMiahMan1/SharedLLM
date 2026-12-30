@@ -43,6 +43,36 @@ _MAX_SECONDS = 10
 _PROMPT_MAX_CHARS = 1400
 _PROMPT_MAX_TOKENS = 1600
 
+# How expressive the suggested scenes should be. These guide the prompt writer;
+# the same married-couple and two-person rules apply at every level.
+ROMANCE_LEVELS: dict[str, str] = {
+    "gentle": (
+        "Keep the scene warm, cozy, and tender. Describe comfortable clothing, relaxed posture, "
+        "soft expressions, hands, and the surrounding setting with natural specificity."
+    ),
+    "romantic": (
+        "Make the scene clearly romantic and cinematic. Describe clothing, posture, close body "
+        "language, hands, expressions, and setting details with natural specificity."
+    ),
+    "passionate": (
+        "Make the scene more expressive and emotionally charged while staying centered on the "
+        "married couple. Describe clothing, posture, physical closeness, hands, expressions, "
+        "natural movement, and surroundings vividly."
+    ),
+    "intense": (
+        "Give the scene the fullest romantic intensity for the married couple. Describe clothing, "
+        "posture, physical closeness, expressive movement, hands, faces, and surroundings in "
+        "vivid, grounded detail; keep the interaction natural, coherent, and between the two "
+        "spouses only."
+    ),
+}
+
+
+def normalize_romance_level(value: str | None) -> str:
+    key = str(value or "").strip().lower()
+    return key if key in ROMANCE_LEVELS else "romantic"
+
+
 _DESCRIBE_SYSTEM = (
     "You describe a single photograph factually and concisely in 1-2 short sentences "
     "for a video director. The photos are of one married couple: one woman (the wife) "
@@ -245,6 +275,7 @@ async def suggest_video_prompt(
     output_format: str = "video",
     with_audio: bool = False,
     face_profiles: list[list[bytes]] | None = None,
+    romance_level: str = "",
 ) -> dict[str, Any]:
     """Run the VL photo description pass followed by the LLM scene-stitching pass.
 
@@ -308,6 +339,7 @@ async def suggest_video_prompt(
         face_notes.append(f"Face reference (spouse {group_idx + 1}, photo 1): {desc}")
 
     fallback_seconds, _fallback_reason = default_duration_for(mode, total)
+    level = normalize_romance_level(romance_level)
     llm_model = (assistant_model or vision_model).strip()
 
     scene_lines = "\n".join(f"Photo {i + 1}: {d}" for i, d in enumerate(descriptions))
@@ -327,6 +359,7 @@ async def suggest_video_prompt(
         "All affection and kissing is only between the wife and husband (one woman and one man); "
         "never write same-sex kissing, two women kissing, two men kissing, or a same-sex couple.",
         f"Output format: {output_format}",
+        f"Romance level: {level}",
         f"Include audio prompt: {'yes' if with_audio else 'no'}",
         f"Baseline target duration: {fallback_seconds} seconds",
         "Ordered photo descriptions:",
@@ -343,8 +376,9 @@ async def suggest_video_prompt(
         user_lines.append("Couple's face reference photos (one group per spouse; use them only to keep the wife's and husband's faces consistent):")
         user_lines.extend(face_notes)
 
+    stitch_system = f"{_STITCH_SYSTEM}\n\nRomance level guidance ({level}): {ROMANCE_LEVELS[level]}"
     stitch_messages = [
-        {"role": "system", "content": _STITCH_SYSTEM},
+        {"role": "system", "content": stitch_system},
         {"role": "user", "content": "\n".join(user_lines)},
     ]
 

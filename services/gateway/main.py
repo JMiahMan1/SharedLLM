@@ -15621,6 +15621,7 @@ async def sd_video_suggest_prompt(request: Request):
 
     current_prompt = str(body.get("current_prompt") or "").strip()[:500]
     with_audio = bool(body.get("with_audio", False))
+    romance_level = str(body.get("romance_level") or "").strip().lower()[:32]
 
     try:
         from services.gateway.video_prompt import suggest_video_prompt
@@ -15649,6 +15650,7 @@ async def sd_video_suggest_prompt(request: Request):
                 output_format=output_format,
                 with_audio=with_audio,
                 face_profiles=face_profiles or None,
+                romance_level=romance_level,
             )
         return JSONResponse(status_code=200, content=result)
     except Exception as exc:
