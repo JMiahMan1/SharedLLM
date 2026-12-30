@@ -82,6 +82,24 @@ class BLESensorDriver(Driver):
         return next((e.device_id for e in self.entities if e.device_id), None) or next(
             (d.id for d in self.hub.devices.values() if self.entry.entry_id in d.config_entries), None)
 
+    def _temperature_target(self, ent: EntityEntry) -> str:
+        chosen = self.user_unit(ent)
+        if chosen:
+            unit = str(chosen).strip()
+            if unit in ("°C", "C"):
+                return "°C"
+            if unit in ("°F", "F"):
+                return "°F"
+        location = getattr(self.hub, "location", None) or {}
+        raw = location.get("unit_system_v2") or location.get("unit_system") or "us_customary"
+        return "°C" if raw == "metric" else "°F"
+
+    @staticmethod
+    def _convert_temperature(value: float, from_unit: str, to_unit: str) -> float:
+        if from_unit == to_unit:
+            return round(value, 2)
+        return round(value * 9 / 5 + 32, 2) if to_unit == "°F" else round((value - 32) * 5 / 9, 2)
+
     def _on_adv(self, adv: Any) -> None:
         update = self._parser.update(parsers.service_info(adv))
         if parsers.is_encrypted(self._parser) and not getattr(self._parser, "bindkey_verified", False):
@@ -107,7 +125,14 @@ class BLESensorDriver(Driver):
                 attrs["unit_of_measurement"] = r.unit
             if r.domain == "sensor" and isinstance(r.value, (int, float)) and not isinstance(r.value, bool):
                 attrs["state_class"] = "measurement"
-            self.publish(ent, parsers.state_of(r), attrs)
+            value = parsers.state_of(r)
+            if (r.domain == "sensor" and r.unit in ("°C", "°F")
+                    and isinstance(r.value, (int, float)) and not isinstance(r.value, bool)):
+                target = self._temperature_target(ent)
+                if target != r.unit:
+                    value = self._convert_temperature(r.value, r.unit, target)
+                    attrs["unit_of_measurement"] = target
+            self.publish(ent, value, attrs)
 
     def _register(self, r: parsers.Reading, dev_id: str | None) -> EntityEntry:
         from services.homehub.flows import free_entity_id, slugify

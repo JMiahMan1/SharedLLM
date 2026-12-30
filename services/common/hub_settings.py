@@ -22,6 +22,7 @@ from typing import Any
 #: ``PATCH /hub/entities/{entity_id}``: the registry fields plus Assist exposure (``hardware.update_entity``).
 ENTITY_FIELDS: frozenset[str] = frozenset({
     "name", "aliases", "area_id", "hidden", "disabled", "rotation", "labels", "voice",
+    "unit_of_measurement",
 })
 
 #: ``PATCH /hub/devices/{device_id}/restarts``: the level of the node's log lines the hub keeps.
@@ -97,6 +98,16 @@ def _same_voice(wanted: Any, readback: Any) -> bool:
     return bool(readback.get("exposed")) == bool(wanted)
 
 
+def _same_unit(wanted: Any, got: Any) -> bool:
+    """A sensor display unit is stored normalized to °C/°F, or absent for the local default."""
+    def clean(value: Any) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return {"C": "°C", "F": "°F"}.get(text, text) or None
+    return clean(wanted) == clean(got)
+
+
 #: Per resource: key -> how the stored value is compared with the one asked for. A key absent here is
 #: carried through without a comparison (the hub's own answer is still what the caller gets back).
 READBACK: dict[str, dict[str, Callable[[Any, Any], bool]]] = {
@@ -109,6 +120,7 @@ READBACK: dict[str, dict[str, Callable[[Any, Any], bool]]] = {
         "labels": _same_list,
         "aliases": _same_list,
         "voice": _same_voice,
+        "unit_of_measurement": _same_unit,
     },
     "device": {
         "name_by_user": _same_text,

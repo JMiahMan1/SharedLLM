@@ -116,7 +116,7 @@ or, without flashing, add "Switch as another device" with the relay, kind
 
 | Integration | Status |
 |---|---|
-| BLE sensors (thermopro and the other parsers) | ok; a sensor out of range shows unavailable |
+| BLE sensors (thermopro and the other parsers) | ok; a sensor out of range shows unavailable; temperature readings follow the hub's local scale and can be overridden per sensor in Devices entity settings (°C/°F) |
 | nws, open_meteo | ok (`weather.get_forecasts`); a failed first fetch is retried |
 | mobile_app | ok (sensors, location, notifications) |
 

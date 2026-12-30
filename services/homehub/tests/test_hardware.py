@@ -523,3 +523,42 @@ def test_a_devices_kind_comes_from_its_entities_and_services_are_not_devices():
     assert hardware.is_service(DeviceEntry(id="a", name="Add-on", entry_type="service"), "hassio")
     assert hardware.is_service(DeviceEntry(id="b", name="Agent"), "openai_conversation")
     assert not hardware.is_service(DeviceEntry(id="c", name="Lamp"), "wiz")
+
+
+@pytest.mark.asyncio
+async def test_a_sensor_can_choose_its_display_unit(env):
+    hub, store, rt, _sent = env
+    ent = hub.entities["sensor.porch_light_power"]
+
+    out = await hardware.update_entity(rt, ent.entity_id, {"unit_of_measurement": "C"})
+    assert out["unit_of_measurement"] == "°C"
+    assert hub.entities[ent.entity_id].options["sensor"]["unit_of_measurement"] == "°C"
+    saved_entities = {saved.entity_id: saved for saved in store.load_entities()}
+    assert saved_entities[ent.entity_id].options["sensor"]["unit_of_measurement"] == "°C"
+
+    out = await hardware.update_entity(rt, ent.entity_id, {"unit_of_measurement": "°F"})
+    assert out["unit_of_measurement"] == "°F"
+
+    out = await hardware.update_entity(rt, ent.entity_id, {"unit_of_measurement": None})
+    assert out["unit_of_measurement"] is None
+    assert "sensor" not in (hub.entities[ent.entity_id].options or {})
+
+    with pytest.raises(EntryError):
+        await hardware.update_entity(rt, ent.entity_id, {"unit_of_measurement": "K"})
+    with pytest.raises(EntryError):
+        await hardware.update_entity(rt, "light.porch_light", {"unit_of_measurement": "°C"})
+
+
+def test_ble_temperature_conversion_uses_the_manual_or_local_unit():
+    from services.homehub.drivers import ble
+    from services.homehub.core import EntityEntry, Hub
+
+    driver = SimpleNamespace(user_unit=lambda _ent: None, hub=Hub())
+    ent = EntityEntry(entity_id="sensor.temp", platform="ble")
+    assert ble.BLESensorDriver._temperature_target(driver, ent) == "°F"
+    driver.hub.location = {"unit_system": "metric"}
+    assert ble.BLESensorDriver._temperature_target(driver, ent) == "°C"
+    driver.user_unit = lambda _ent: "F"
+    assert ble.BLESensorDriver._temperature_target(driver, ent) == "°F"
+    assert ble.BLESensorDriver._convert_temperature(25.06, "°C", "°F") == 77.11
+    assert ble.BLESensorDriver._convert_temperature(77.0, "°F", "°C") == 25.0

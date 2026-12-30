@@ -89,6 +89,8 @@ function EntityAdminRow({ entity, labels, deviceName, onChanged }: {
     onError: (err) => toast.error(failureText(err)),
   });
   const disabled = Boolean(entity.disabled_by);
+  const temperature = entity.domain === 'sensor'
+    && (entity.state?.device_class === 'temperature' || ['°C', '°F'].includes(String(entity.state?.unit ?? '')));
   return (
     <li className="space-y-2 py-3" data-testid="entity-admin">
       <div className="min-w-0">
@@ -97,6 +99,18 @@ function EntityAdminRow({ entity, labels, deviceName, onChanged }: {
         </p>
         <p className="break-all font-mono text-[11px] text-slate-500">{entity.entity_id}</p>
       </div>
+      {temperature && (
+        <label className="flex items-center gap-2 text-xs text-slate-400">
+          <span>Display unit</span>
+          <select className={INPUT} aria-label={`Temperature unit for ${entity.name}`}
+            value={entity.unit_of_measurement ?? ''} disabled={save.isPending}
+            onChange={(e) => save.mutate({ unit_of_measurement: e.target.value === '' ? null : e.target.value as '°C' | '°F' })}>
+            <option value="">Local default ({entity.state?.unit ?? '°C'})</option>
+            <option value="°C">°C</option>
+            <option value="°F">°F</option>
+          </select>
+        </label>
+      )}
       {renaming ? (
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); save.mutate({ name: name.trim() || null }); }}>
           <input className={INPUT} value={name} placeholder={entity.original_name || entity.name} autoFocus

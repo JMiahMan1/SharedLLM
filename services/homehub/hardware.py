@@ -316,6 +316,7 @@ def entity_view(hub: Any, ent: EntityEntry) -> dict[str, Any]:
         "state": st, "capabilities": capabilities.entity_capabilities(hub, ent.entity_id) if not ent.disabled_by
         else None,
         "info_source": ent.info_source(),
+        "unit_of_measurement": (ent.options.get("sensor") or {}).get("unit_of_measurement") if ent.options else None,
         # May voice and chat control it (Home Assistant's Assist exposure; exposure.py).
         "voice": exposure.view(hub, ent.entity_id),
     }
@@ -411,10 +412,13 @@ def _clear_state(hub: Any, entity_id: str) -> None:
 
 async def update_entity(runtime: Any, entity_id: str, body: dict[str, Any]) -> dict[str, Any]:
     """``{"name"?: str|null, "aliases"?: [str], "area_id"?: str|null, "hidden"?: bool, "disabled"?: bool,
-    "rotation"?: int, "labels"?: [label ids]}``.
+    "rotation"?: int, "labels"?: [label ids], "unit_of_measurement"?: '°C'|'°F'|null}``.
 
     ``rotation`` (cameras only) turns the picture clockwise by 0, 90, 180 or 270 degrees wherever Jarvis
     shows it, for a camera mounted on its side or upside down. The video itself is untouched.
+
+    ``unit_of_measurement`` (sensors only) chooses the display unit for a temperature reading, overriding
+    the hub's local scale; null returns to the local default.
 
     ``voice`` (``true``/``false``, or ``null`` for Home Assistant's default) says whether voice and chat
     may control the entity (``exposure.py``); reading its state is never gated.
@@ -450,6 +454,24 @@ async def update_entity(runtime: Any, entity_id: str, body: dict[str, Any]) -> d
             options["camera"] = camera
         else:
             options.pop("camera", None)
+        ent.options = options
+    if "unit_of_measurement" in body:
+        raw_unit = body.get("unit_of_measurement")
+        if raw_unit not in (None, "", "C", "F", "°C", "°F"):
+            raise entries.EntryError("unit_of_measurement must be °C, °F or null")
+        if ent.domain != "sensor":
+            raise entries.EntryError("Only a sensor's display unit can be chosen")
+        unit = {None: None, "": None, "C": "°C", "F": "°F", "°C": "°C", "°F": "°F"}[raw_unit]
+        options = dict(ent.options or {})
+        sensor = dict(options.get("sensor") or {})
+        if unit is None:
+            sensor.pop("unit_of_measurement", None)
+        else:
+            sensor["unit_of_measurement"] = unit
+        if sensor:
+            options["sensor"] = sensor
+        else:
+            options.pop("sensor", None)
         ent.options = options
     reload_needed = False
     if "name" in body:

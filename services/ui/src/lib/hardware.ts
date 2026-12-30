@@ -109,6 +109,8 @@ export interface HardwareEntity {
   capabilities: EntityCapabilities | null;
   /** Label ids the entity wears; absent from older hubs. */
   labels?: string[];
+  /** Chosen display unit for a temperature sensor; null/absent uses the hub's local default. */
+  unit_of_measurement?: string | null;
   /** May voice and chat control it (the hub's Assist exposure): the answer, the default, and whether it was chosen. */
   voice?: VoiceExposure;
   /** Settings a change asked for that the hub did not hold afterwards (the gateway's readback note). */
@@ -193,6 +195,8 @@ export async function setDeviceDisabled(id: string, disabled: boolean): Promise<
 export async function updateEntity(entityId: string,
   body: {
     name?: string | null; area_id?: string | null; hidden?: boolean; disabled?: boolean; rotation?: number; labels?: string[];
+    /** Chosen display unit for a temperature sensor; null returns it to the local default. */
+    unit_of_measurement?: '°C' | '°F' | null;
     /** Voice and chat may control it; null returns it to the default. */
     voice?: boolean | null;
   },
