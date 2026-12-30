@@ -25,7 +25,9 @@ AUTH_KEY = "mailcow_auth"
 USER_KEY = "mailcow_admin_user"
 SECRET_KEY = "mailcow_secret_enc"
 CERT_KEY = "mailcow_own_certificate"
-KEYS = (URL_KEY, AUTH_KEY, USER_KEY, SECRET_KEY, CERT_KEY)
+IMPORT_KEY = "mailcow_allow_import"
+CREATE_KEY = "mailcow_allow_create"
+KEYS = (URL_KEY, AUTH_KEY, USER_KEY, SECRET_KEY, CERT_KEY, IMPORT_KEY, CREATE_KEY)
 PARENT_ROLES = frozenset({"father", "mother"})
 
 
@@ -37,6 +39,8 @@ class MailcowConnectionWrite(BaseModel):
     admin_user: str = Field(default="", max_length=200)
     secret: str = Field(default="", max_length=500)
     own_certificate: bool = False
+    import_allow: bool = False
+    create_allow: bool = False
 
 
 class LinkedMailboxWrite(BaseModel):
@@ -58,6 +62,22 @@ class LinkedMailboxWrite(BaseModel):
 def _read(session: Session) -> dict[str, str]:
     rows = session.exec(select(GlobalSetting).where(GlobalSetting.key.in_(KEYS))).all()  # type: ignore[attr-defined]
     return {row.key: row.value or "" for row in rows}
+
+
+def _may_import(user: User) -> bool:
+    """Check if this user may import a mailbox from MailCow."""
+    household = await _household(user.username)
+    if not household.get("may_link"):
+        return False
+    return bool(household.get("mailcow_allow_import", False))
+
+
+def _may_create(user: User) -> bool:
+    """Check if this user may create a new mailbox in MailCow."""
+    household = await _household(user.username)
+    if not household.get("may_link"):
+        return False
+    return bool(household.get("mailcow_allow_create", False))
 
 
 def _same_server(one: str, other: str) -> bool:
@@ -92,6 +112,8 @@ def _public(session: Session) -> dict[str, Any]:
         "admin_user": values.get(USER_KEY, ""),
         "own_certificate": values.get(CERT_KEY) == "true",
         "has_secret": bool(values.get(SECRET_KEY)),
+        "import_allow": values.get(IMPORT_KEY) == "true",
+        "create_allow": values.get(CREATE_KEY) == "true",
     }
 
 
@@ -144,6 +166,8 @@ def build_router(
             USER_KEY: body.admin_user.strip() if body.auth == "password" else "",
             SECRET_KEY: sealed,
             CERT_KEY: "true" if body.own_certificate else "false",
+            IMPORT_KEY: "true" if body.import_allow else "false",
+            CREATE_KEY: "true" if body.create_allow else "false",
         }
         for key, value in values.items():
             row = session.exec(select(GlobalSetting).where(GlobalSetting.key == key)).first() or GlobalSetting(key=key, value=value)
@@ -175,6 +199,8 @@ def build_router(
             "connection": stored_connection(session),
             "may_link": family,
             "may_manage": manager,
+            "may_import": _may_import(user) if family else False,
+            "may_create": _may_create(user) if family else False,
             "mailcow_address": user.mailcow_address or "",
             "mail_user": user.mail_user or "",
         }
