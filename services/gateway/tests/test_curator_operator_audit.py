@@ -102,7 +102,7 @@ class TestModelResolutionAudit:
         monkeypatch.setattr(op, "_http_json", tags_only)
         session = await op.create_session(user="tester")
         await op.append_message(session["id"], "user", "hello")
-        with pytest.raises(op.AllModelsFailedError) as exc_info:
+        with pytest.raises(op.AllModelsFailedError):
             await op.run_turn(session["id"], user="tester", settings=settings)
         resolution = [f for n, f in audit_log if n == "curator_operator.model_resolution"]
         assert resolution and resolution[0]["outcome"] == "all_models_failed"
