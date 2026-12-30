@@ -83,6 +83,33 @@ class TestModelResolutionAudit:
         resolution = [f for n, f in audit_log if n == "curator_operator.model_resolution"]
         assert resolution and resolution[0]["outcome"] == "no_eligible_models"
 
+    async def test_all_models_failed_during_generation_audited(self, redis_store, audit_log, monkeypatch: pytest.MonkeyPatch):
+        """When candidates exist but all fail during generation, model_resolution with outcome='all_models_failed' must be emitted."""
+        settings = await _chain_settings_monkeypatched(monkeypatch, {"primary-model", "backup-model"})
+
+        async def tags_only(method: str, url: str, *, payload=None, headers=None, timeout=10.0):
+            if url.endswith("/api/tags"):
+                return 200, {"models": [{"name": "primary-model"}, {"name": "backup-model"}]}, 1.0
+            if url.endswith("/api/show"):
+                name = payload["name"]
+                return (
+                    200,
+                    {"model_info": {"general.context_length": 8192}, "capabilities": {"tools": True}},
+                    1.0 + (0.0 if name == "primary-model" else 1.0),
+                )
+            raise AssertionError(url)
+
+        monkeypatch.setattr(op, "_http_json", tags_only)
+        session = await op.create_session(user="tester")
+        await op.append_message(session["id"], "user", "hello")
+        with pytest.raises(op.AllModelsFailedError):
+            await op.run_turn(session["id"], user="tester", settings=settings)
+        resolution = [f for n, f in audit_log if n == "curator_operator.model_resolution"]
+        assert resolution and resolution[0]["outcome"] == "all_models_failed"
+        # Verify chain and fallbacks are carried in the event
+        assert resolution[0]["chain"] == ["primary-model", "backup-model"]
+        assert len(resolution[0]["fallbacks"]) == 2
+
     async def test_evaluation_hooks_receive_events(self, redis_store, monkeypatch: pytest.MonkeyPatch):
         settings = await _chain_settings_monkeypatched(monkeypatch, {"primary-model"})
         seen: list[tuple[str, dict[str, Any]]] = []
