@@ -76,6 +76,45 @@ const FINISH_LORAS: Record<BelovedVideoFinish, string[]> = {
   tender: ['better_human_motion_ltx', 'sulphur_kissing'],
 };
 
+const SCENE_IDEAS: ReadonlyArray<{ id: string; name: string; finish: BelovedVideoFinish; prompt: string }> = [
+  {
+    id: 'warm-arrival',
+    name: 'Warm arrival',
+    finish: 'smooth',
+    prompt: 'A warm cinematic scene of us arriving home together in the evening, smiling at each other, natural relaxed movement, realistic lighting, fully clothed, grounded waist-up framing.',
+  },
+  {
+    id: 'soft-kiss',
+    name: 'Soft kiss',
+    finish: 'tender',
+    prompt: 'A tender romantic moment of us sharing a gentle kiss, close and affectionate, natural hand movement, realistic lighting, fully clothed, grounded waist-up framing.',
+  },
+  {
+    id: 'close-embrace',
+    name: 'Close embrace',
+    finish: 'tender',
+    prompt: 'A cozy embrace with our arms around each other, foreheads close, soft smiles, natural movement, warm evening light, fully clothed, grounded waist-up framing.',
+  },
+  {
+    id: 'walk-together',
+    name: 'Walk together',
+    finish: 'smooth',
+    prompt: 'A relaxed walk together through a warm, inviting room, arm in arm, natural posture and movement, realistic lighting, fully clothed.',
+  },
+  {
+    id: 'couch-cuddle',
+    name: 'Couch cuddle',
+    finish: 'tender',
+    prompt: 'A peaceful cuddle together on a comfortable sofa under a soft throw blanket, gentle smiles, natural movement, cozy warm lighting, fully clothed.',
+  },
+  {
+    id: 'quiet-moment',
+    name: 'Quiet moment',
+    finish: 'tender',
+    prompt: 'A quiet affectionate moment together at home, close and comfortable, gentle smiles, natural movement, soft warm lighting, fully clothed, grounded framing.',
+  },
+];
+
 const chip = (selected: boolean) =>
   `min-h-11 rounded-xl px-3 text-sm font-semibold transition ${selected ? 'bg-rose-600 text-white' : 'bg-white/10 text-white/80 hover:bg-white/15'}`;
 
@@ -493,6 +532,26 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
                 rows={3}
                 className="min-h-14 w-full rounded-xl bg-white/10 px-3 py-2 text-base text-white placeholder:text-slate-400"
               />
+              <div className="mt-2" role="group" aria-label="Scene ideas" data-testid="beloved-video-ideas">
+                <span className="mb-1.5 block text-xs font-medium text-rose-100/80">Scene ideas</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {SCENE_IDEAS.map((idea) => (
+                    <button
+                      key={idea.id}
+                      type="button"
+                      aria-pressed={prompt.trim() === idea.prompt}
+                      onClick={() => {
+                        setPrompt(idea.prompt);
+                        setFinish(idea.finish);
+                      }}
+                      data-testid={`beloved-video-idea-${idea.id}`}
+                      className={chip(prompt.trim() === idea.prompt)}
+                    >
+                      {idea.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
               {directions.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Scene directions" data-testid="beloved-video-directions">
                   {directions.map((dir, idx) => (

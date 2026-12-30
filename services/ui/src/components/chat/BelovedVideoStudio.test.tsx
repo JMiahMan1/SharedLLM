@@ -388,5 +388,17 @@ describe('BelovedVideoStudio', () => {
       await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
       expect(createVideoJob.mock.calls[0][0].lora).toEqual(['better_human_motion_ltx', 'sulphur_kissing']);
     });
+
+    it('offers discreet scene ideas that set the prompt and finish', async () => {
+      await open();
+      const idea = screen.getByTestId('beloved-video-idea-soft-kiss');
+      fireEvent.click(idea);
+      expect(idea).toHaveAttribute('aria-pressed', 'true');
+      expect((screen.getByTestId('beloved-video-prompt') as HTMLTextAreaElement).value).toContain('tender romantic moment');
+      expect(screen.getByTestId('beloved-video-finish-tender')).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByTestId('beloved-video-make'));
+      await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+      expect(createVideoJob.mock.calls[0][0].lora).toEqual(['better_human_motion_ltx', 'sulphur_kissing']);
+    });
   });
 });
