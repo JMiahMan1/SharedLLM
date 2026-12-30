@@ -956,8 +956,6 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 
 - Wake-word pipeline ships end-to-end (gateway + training box): `services/wake_word/` implements the full pipeline: dataset preparation (`dataset.py`) with deterministic speaker/take/style splits, training orchestration (`train.py`) with checkpoint/resume and GPU caps, evaluation gating (`evaluate.py`) with FA/hour and child recall thresholds, HomeHub export (`export.py`) with hassmic validation, and publish (`publish.py`) path. Capture is shipped in `services/gateway/wake_voice.py` (clips, opt-in turns, export). All 121 hermetic tests in `services/wake_word/tests/` pass, covering dataset loading, training, evaluation, export, and publish paths. Owner: gateway + training box. See `docs/WAKE_WORD_TRAINING.md`.
 
-- Readable labels (Weather, Cameras):
-
 - Music Assistant password exchange in the token flow (identity) shipped
   (2026-12-22): `POST /api/users/{username}/service-token` now accepts
   `service: "music_assistant"` alongside home_assistant, nextcloud and
