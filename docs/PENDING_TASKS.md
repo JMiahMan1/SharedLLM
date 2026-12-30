@@ -1058,11 +1058,11 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   endpoints are now surfaced as errors instead of silently empty lists; an
   MAudiobook's cover and duration now survive both the last-played and the
   library-list paths; the store remembers the Sendspin id and drops player events
-  for it so a later update cannot re-add it. Tests: `features/media/__tests__/mediaStore.test.ts`.
+  for it so a later update cannot re-add it. Tests: `services/ui/src/features/media/__tests__/mediaStore.test.ts`.
 
-- Media overhaul phase 8: background-task manager listener cleanup (2026-10-25):
+- Media overhaul phase 8: background-task manager listener cleanup (2026-10-25, `fe46f739f`, `21e7f6595`):
   The background-task manager now removes only its own listener handles, fixing
-  BUG-67. Owner: ui.
+  BUG-67. Files: `services/ui/src/main.tsx`, `services/ui/src/test/mainAppListeners.test.ts`. Owner: ui.
 
 - Shared goals + conflict-repair prompts (Beloved, gateway): added sealed
   `goal` record kind (E2EE envelope, couple-only, admin excluded, shared by
