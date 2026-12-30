@@ -75,7 +75,7 @@ function HourStrip({
           key={hour.ts}
           className="flex min-w-[56px] shrink-0 flex-col items-center gap-1 rounded-xl px-2 py-2 text-center border border-white/10 bg-white/5"
         >
-          <span className="text-[10px] text-slate-400">{formatClock(hour.ts, offset, use24h)}</span>
+          <span className="text-xs text-slate-400">{formatClock(hour.ts, offset, use24h)}</span>
           <WeatherGlyph
             icon={hour.icon}
             isDay={hour.is_day == null ? true : Boolean(hour.is_day)}
@@ -83,7 +83,7 @@ function HourStrip({
             moonPhase={moonPhase}
           />
           <span className="text-xs font-semibold text-white">{round(hour.temp)}°</span>
-          <span className="text-[10px] text-sky-300">{Math.round(hour.precip_prob ?? 0)}%</span>
+          <span className="text-xs text-sky-300">{Math.round(hour.precip_prob ?? 0)}%</span>
         </div>
       ))}
     </div>
@@ -95,7 +95,7 @@ function MoonRow({ moon }: { moon: MoonPhase | undefined }) {
     <div className="flex items-center gap-3 rounded-xl p-3 border border-white/10 bg-white/5">
       <WeatherGlyph icon="clear" isDay={false} size={44} moonPhase={moon} label={moon?.phase ?? 'Moon phase'} />
       <div className="min-w-0">
-        <p className="truncate text-sm font-semibold text-white">{moon?.phase ?? 'Moon'}</p>
+        <p className="text-sm font-semibold text-white">{moon?.phase ?? 'Moon'}</p>
         <p className="text-xs text-slate-300">
           {moon ? `${Math.round(moon.illumination)}% lit, age ${moon.age_days.toFixed(1)} days` : 'Phase not reported'}
         </p>
@@ -236,7 +236,7 @@ function MetricSheet({
         </div>
       )}
       <Rows rows={rows} />
-      <p className="text-[11px] text-slate-400">
+      <p className="text-xs text-slate-400">
         Hourly and weekly trend charts for this reading are coming in a later update.
       </p>
     </div>
@@ -277,7 +277,7 @@ function DaySheet({ day, index, data, use24h }: { day: WeatherDataDay; index: nu
       {hints.length > 0 && (
         <ul className="flex flex-wrap gap-1.5">
           {hints.map((hint) => (
-            <li key={hint} className="rounded-lg px-2.5 py-1 text-[11px] border border-white/10 bg-white/5">
+            <li key={hint} className="rounded-lg px-2.5 py-1 text-xs border border-white/10 bg-white/5">
               {hint}
             </li>
           ))}
@@ -285,11 +285,11 @@ function DaySheet({ day, index, data, use24h }: { day: WeatherDataDay; index: nu
       )}
       <Rows rows={rows} />
       <div className="space-y-2">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">Hour by hour</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-slate-300">Hour by hour</p>
         <HourStrip hours={hours} offset={offset} use24h={use24h} moonPhase={moon} label="Hour by hour" />
       </div>
       <div className="space-y-2">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">Sun and moon</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-slate-300">Sun and moon</p>
         <div className="rounded-xl p-2 border border-white/10 bg-white/5">
           <SunArc
             sunriseIso={day.sunrise}
@@ -347,7 +347,7 @@ function HourSheet({ hour, data, use24h }: { hour: WeatherHour; data: WeatherRes
         </div>
       </div>
       <Rows rows={rows} />
-      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-slate-400">
+      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-400">
         <Umbrella size={11} aria-hidden="true" /> {Math.round(hour.precip_prob ?? 0)}% chance of precipitation
         <Droplets size={11} className="ml-2" aria-hidden="true" />{' '}
         {hour.humidity != null ? `${round(hour.humidity)}% humidity` : 'Humidity not reported'}
@@ -424,7 +424,7 @@ export default function WeatherDetailSheet({
           data-testid="weather-detail-sheet"
         >
           <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-3">
-            <h2 className="truncate text-sm font-semibold text-white">{sheetTitle(target, data, use24h)}</h2>
+            <h2 className="text-sm font-semibold text-white">{sheetTitle(target, data, use24h)}</h2>
             <button
               type="button"
               onClick={onClose}

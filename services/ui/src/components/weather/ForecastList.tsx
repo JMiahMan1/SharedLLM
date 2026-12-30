@@ -32,7 +32,7 @@ export default function ForecastList({
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="flex items-center gap-2">
           <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">{heading}</h2>
-          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+          <span className="inline-flex items-center gap-1 text-xs text-slate-400">
             <Umbrella size={11} className="text-sky-300" aria-hidden="true" /> Precip chance
           </span>
         </div>
