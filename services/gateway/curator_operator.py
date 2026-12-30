@@ -1061,6 +1061,15 @@ async def run_turn(session_id: str, *, user: str, settings: dict[str, Any], prom
             "fallbacks": fallbacks,
         }
 
+    _audit(
+        "curator_operator.model_resolution",
+        user=user,
+        session_id=session_id,
+        outcome="all_models_failed",
+        chain=[c.name for c in chain],
+        chain_detail=[_candidate_log(c) for c in chain],
+        fallbacks=[f["model"] for f in fallbacks],
+    )
     raise AllModelsFailedError("All eligible models failed: " + ("; ".join(errors) if errors else "no attempts were made"))
 
 
