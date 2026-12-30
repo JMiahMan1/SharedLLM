@@ -5608,10 +5608,14 @@ def delete_plant_experiment(
 
 
 @app.post("/plant-journal-entries", status_code=201)
-def create_plant_journal_entry(
+async def create_plant_journal_entry(
     body: PlantJournalEntryIn, request: Request, session: Session = Depends(get_session)
 ):
-    """Create a new plant journal entry. Open to any authenticated user."""
+    """Create a new plant journal entry. Open to any authenticated user.
+
+    A best-effort Open-Meteo forecast is stamped on the entry
+    (weather_snapshot_json). Entry creation never fails because of weather.
+    """
     actor = _user(request)
     title = (body.title or "").strip()
     if not title:
@@ -5627,6 +5631,13 @@ def create_plant_journal_entry(
     data["entry_type"] = entry_type
     data.setdefault("entry_date", datetime.now(UTC).date().isoformat())
     data["logged_by"] = data.get("logged_by") or actor
+    # Best-effort weather stamp; never block entry creation on weather.
+    try:
+        forecast = await weather_care._fetch_forecast()
+    except Exception:
+        forecast = None
+    if forecast is not None:
+        data["weather_snapshot_json"] = json.dumps(forecast)
     entry = PlantJournalEntry(**data)
     session.add(entry)
     session.commit()
