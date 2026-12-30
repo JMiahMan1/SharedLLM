@@ -239,14 +239,6 @@ when a real decision is needed, and gets better from what it missed.
   briefs. Next: look back over merged work when idle and repair what was missed,
   each repair proven by a test that failed before; share the lessons with Raven.
 
-### Garden: preserving that fits what the household has (garden + ui)
-
-Being built, requested 2026-12-23. A household ticks the equipment it already
-owns (vacuum sealer, canners, jars, tools, dehydrator and so on). The shopping
-list leaves those out and adds the parts that go with them, and the advice puts
-ways first that work with what is there. Every way stays available, and a vacuum
-sealer is never required.
-
 ### MDM gaps (control_plane + gateway)
 
 Progress (2026-12-21, `fba3d33b6`/`9ce792d4c`): server-side pending-notice
@@ -943,6 +935,14 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 
 ## Recently closed (kept for traceability)
 
+- Garden preserving that fits what the household has (garden + ui) shipped
+  (2026-12-29): the household ticks equipment it already owns on the garden
+  profile (`equipment_owned` on `/profile`, data-driven equipment catalog in
+  `services/garden/preservation_combos.json`); the prep checklist leaves out
+  supplies already owned and adds consumable parts that go with owned equipment;
+  preservation advice lists ways that fit what the household has first while
+  every way stays available; a vacuum sealer is never required. Tests:
+  `services/garden/tests/test_preservation_equipment.py`. Owner: garden + ui.
 - Readable labels (Weather, Cameras): raised sub-12px labels to 12px in `services/ui/src/pages/Weather.tsx`, `services/ui/src/pages/Cameras.tsx` and `services/ui/src/components/weather/` (hero, tiles, planner, forecast, sun arc, detail sheet, energy line), removed truncation that hid camera and place names, and added 100%/130% readable-label browser tests in `services/ui/e2e/layout/weather-labels.spec.ts` and `services/ui/e2e/layout/cameras-labels.spec.ts` (hermetic-mobile/desktop/tablet projects). Curator page, Jarvis Lab and Automations were already covered by `services/ui/e2e/layout/curator-lab-automations-labels.spec.ts`; the Family calls tab is covered by `services/ui/e2e/layout/family-labels.spec.ts`.
 
 - Music Assistant password exchange in the token flow (identity) shipped

@@ -40,6 +40,8 @@ class GardenProfile(SQLModel, table=True):
     daily_digest_time: str | None = Field(default=None)
     yard_canvas_json: str | None = Field(default=None)
     altitude_ft: int | None = Field(default=None)  # Household elevation for altitude-adjusted canning
+    #: JSON list of preservation equipment keys the household owns (see preservation catalog).
+    equipment_owned: str = Field(default="[]")
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)
 
@@ -306,6 +308,7 @@ class GardenProfileIn(SQLModel):
     preservation_prefs: str | None = None
     daily_digest_time: str | None = None
     yard_canvas_json: str | None = None
+    equipment_owned: list[str] | None = None
 
 
 class PlantOut(SQLModel):
@@ -386,6 +389,7 @@ class GardenProfileOut(SQLModel):
     preservation_prefs: str | None
     daily_digest_time: str | None
     yard_canvas_json: str | None
+    equipment_owned: list[str] = []
     created_at: str
     updated_at: str
 
