@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  applyServerBelovedUiState,
   clearAllVideoSessions,
   clearVideoSession,
   getBelovedTabSpot,
@@ -9,6 +10,7 @@ import {
   moveVideoPhoto,
   openVideoSession,
   removeVideoPhoto,
+  resumeVideoSession,
   setBelovedTabSpot,
   setGallerySpotOpen,
   startVideoGeneration,
@@ -19,14 +21,18 @@ import { lockAll } from './privateChatSession';
 
 const createVideoJob = vi.hoisted(() => vi.fn());
 const readClip = vi.hoisted(() => vi.fn());
+const waitForVideoJob = vi.hoisted(() => vi.fn());
+const setBelovedUiState = vi.hoisted(() => vi.fn());
 
 vi.mock('../services/api', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return {
     ...actual,
+    waitForVideoJob,
     api: {
       ...(actual.api as Record<string, unknown>),
       createVideoJob,
+      setBelovedUiState,
     },
   };
 });
@@ -44,6 +50,8 @@ describe('belovedVideoSession', () => {
     clearAllVideoSessions();
     createVideoJob.mockReset();
     readClip.mockReset().mockResolvedValue({ duration: 4, width: 768, height: 512, poster: new Uint8Array([1, 2]) });
+    waitForVideoJob.mockReset();
+    setBelovedUiState.mockReset().mockResolvedValue({});
   });
 
   afterEach(() => {
@@ -117,7 +125,7 @@ describe('belovedVideoSession', () => {
     clearVideoSession('chatStop');
     expect(hasOpenVideoSession('chatStop')).toBe(false);
 
-    // lockAll (sign-out) wipes sessions and remembered gallery/tab spots.
+    // Signing back in returns to the remembered place and open studio.
     openVideoSession('chatSignOut', [{ id: 0, blob: 'b0', mime: 'image/png', name: 'One' }]);
     setGallerySpotOpen('chatSignOut', true);
     setBelovedTabSpot('chatSignOut', 'chat');
@@ -125,8 +133,45 @@ describe('belovedVideoSession', () => {
     expect(getBelovedTabSpot('chatSignOut')).toBe('chat');
 
     lockAll();
-    expect(hasOpenVideoSession('chatSignOut')).toBe(false);
-    expect(isGallerySpotOpen('chatSignOut')).toBe(false);
-    expect(getBelovedTabSpot('chatSignOut')).toBeNull();
+    expect(hasOpenVideoSession('chatSignOut')).toBe(true);
+    expect(isGallerySpotOpen('chatSignOut')).toBe(true);
+    expect(getBelovedTabSpot('chatSignOut')).toBe('chat');
+  });
+
+  it('syncs the active job id and reattaches on another device', async () => {
+    let started: ((jobId: string) => void) | undefined;
+    createVideoJob.mockImplementation((_payload: unknown, opts?: { onJobStarted?: (jobId: string) => void }) => {
+      started = opts?.onJobStarted;
+      return new Promise(() => {});
+    });
+    openVideoSession('chatDeviceA', [{ id: 0, blob: 'b0', mime: 'image/png', name: 'One' }]);
+    void startVideoGeneration(
+      'chatDeviceA',
+      { mode: 'reference', prompt: 'Wave', output_format: 'video', duration_seconds: 3 },
+      { outputFormat: 'video', withAudio: false },
+    );
+    started?.('a'.repeat(32));
+    expect(setBelovedUiState).toHaveBeenCalledWith(
+      'chatDeviceA',
+      expect.objectContaining({ studio_open: true, active_job: expect.objectContaining({ job_id: 'a'.repeat(32) }) }),
+    );
+
+    // Simulate a fresh device: no local place or cached snapshot, only the server state.
+    clearAllVideoSessions();
+    applyServerBelovedUiState('chatDeviceB', {
+      tab: 'chat',
+      gallery_open: true,
+      studio_open: true,
+      active_job: { job_id: 'a'.repeat(32), output_format: 'video', with_audio: false, started_at: Math.floor(Date.now() / 1000) },
+    });
+    expect(getBelovedTabSpot('chatDeviceB')).toBe('chat');
+    expect(isGallerySpotOpen('chatDeviceB')).toBe(true);
+    expect(hasOpenVideoSession('chatDeviceB')).toBe(true);
+    expect(getVideoSession('chatDeviceB')?.generating).toBe(true);
+
+    waitForVideoJob.mockResolvedValue({ status: 'SUCCESS', data: [{ b64_json: 'QUJD' }], mime: 'video/mp4' });
+    resumeVideoSession('chatDeviceB');
+    await vi.waitFor(() => expect(getVideoSession('chatDeviceB')?.generating).toBe(false));
+    expect(getVideoSession('chatDeviceB')?.result).toMatchObject({ kind: 'video', mime: 'video/mp4' });
   });
 });

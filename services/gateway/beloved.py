@@ -210,6 +210,113 @@ def _prefs_path(token: str) -> Path:
     return get_store().root / "beloved" / token / "prefs.json"
 
 
+def _ui_state_path(token: str) -> Path:
+    private_chat.get_store()._chat_path(token)  # validates the token
+    return get_store().root / "beloved" / token / "ui_state.json"
+
+
+UI_TABS = frozenset({"home", "chat", "days", "today", "notes", "dates", "justus", "support"})
+UI_STATE_JOB_TTL_S = 60 * 60
+
+
+def _default_ui_state() -> dict[str, Any]:
+    return {"tab": None, "gallery_open": False, "studio_open": False, "active_job": None}
+
+
+def _clean_active_job(value: Any, now: float | None = None) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=422, detail="active_job must be an object or null.")
+    job_id = str(value.get("job_id") or "").strip()
+    if not _ID.match(job_id):
+        raise HTTPException(status_code=422, detail="active_job.job_id must be a 32-character hex id.")
+    output_format = value.get("output_format", "video")
+    if output_format not in ("video", "gif"):
+        raise HTTPException(status_code=422, detail="active_job.output_format must be video or gif.")
+    with_audio = value.get("with_audio", False)
+    if not isinstance(with_audio, bool):
+        raise HTTPException(status_code=422, detail="active_job.with_audio must be true or false.")
+    started_at = value.get("started_at")
+    if not isinstance(started_at, (int, float)) or isinstance(started_at, bool) or started_at <= 0:
+        raise HTTPException(status_code=422, detail="active_job.started_at must be a positive timestamp.")
+    current = now if now is not None else time.time()
+    if current - float(started_at) > UI_STATE_JOB_TTL_S:
+        return None
+    return {
+        "job_id": job_id,
+        "output_format": output_format,
+        "with_audio": with_audio,
+        "started_at": int(started_at),
+    }
+
+
+def _clean_ui_state_patch(body: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail="The body must be a JSON object.")
+    patch: dict[str, Any] = {}
+    if "tab" in body:
+        tab = body["tab"]
+        if tab is not None and tab not in UI_TABS:
+            raise HTTPException(status_code=422, detail="tab is not a Beloved section.")
+        patch["tab"] = tab
+    for field in ("gallery_open", "studio_open"):
+        if field in body:
+            if not isinstance(body[field], bool):
+                raise HTTPException(status_code=422, detail=f"{field} must be true or false.")
+            patch[field] = body[field]
+    if "active_job" in body:
+        patch["active_job"] = _clean_active_job(body["active_job"])
+    return patch
+
+
+def load_ui_state(token: str) -> dict[str, Any]:
+    path = _ui_state_path(token)
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        log.warning("[beloved] %s: UI state unreadable; using defaults", token)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def ui_state_for(state: dict[str, Any], user: str) -> dict[str, Any]:
+    stored = state.get(user) if isinstance(state.get(user), dict) else {}
+    default = _default_ui_state()
+    active_raw = stored.get("active_job")
+    try:
+        active = _clean_active_job(active_raw) if active_raw is not None else None
+    except HTTPException:
+        active = None
+    tab = stored.get("tab")
+    return {
+        "tab": tab if tab in UI_TABS else default["tab"],
+        "gallery_open": bool(stored.get("gallery_open", default["gallery_open"])),
+        "studio_open": bool(stored.get("studio_open", default["studio_open"])),
+        "active_job": active,
+    }
+
+
+def set_ui_state(token: str, user: str, patch: dict[str, Any]) -> dict[str, Any]:
+    def change() -> dict[str, Any]:
+        state = load_ui_state(token)
+        current = ui_state_for(state, user)
+        next_state = {**current, **patch}
+        state[user] = next_state
+        return state
+
+    with _lock:
+        state = change()
+        path = _ui_state_path(token)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, sort_keys=True))
+        os.replace(tmp, path)
+    return ui_state_for(state, user)
+
+
 def _default_prefs() -> dict[str, Any]:
     return dict(DEFAULT_PREFS)
 
@@ -921,6 +1028,21 @@ async def put_prefs(token: str, request: Request):
             prefs[field] = hour
     current = prefs_for(await asyncio.to_thread(load_prefs, token), user)
     return await asyncio.to_thread(set_prefs, token, user, {**current, **prefs})
+
+
+@router.get("/ui-state")
+async def get_ui_state(token: str, request: Request):
+    """The caller's own Beloved place and active clip id, for all their devices."""
+    user, _chat, _people = await _couple(request, token)
+    return ui_state_for(await asyncio.to_thread(load_ui_state, token), user)
+
+
+@router.put("/ui-state")
+async def put_ui_state(token: str, request: Request):
+    """Save the caller's Beloved place and active clip id without storing private content."""
+    user, _chat, _people = await _couple(request, token)
+    patch = _clean_ui_state_patch(await _body(request))
+    return await asyncio.to_thread(set_ui_state, token, user, patch)
 
 
 @router.get("/media-events")

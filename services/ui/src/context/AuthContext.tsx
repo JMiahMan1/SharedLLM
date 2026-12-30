@@ -226,6 +226,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       // The browser's notice buttons acted with this key (public/push-sw.js); the next person must not.
       sharePushKey(null).catch((e: unknown) => { console.warn('[push] could not clear the push worker key', e); return false; }),
     ]);
+    try {
+      const here = window.location.pathname + window.location.search + window.location.hash;
+      if (here.startsWith('/beloved')) window.sessionStorage.setItem('jarvis_beloved_return_path', here);
+    } catch {
+      // Private window: the router state still carries the return path.
+    }
     window.location.href = '/login';
   }, [queryClient]);
 

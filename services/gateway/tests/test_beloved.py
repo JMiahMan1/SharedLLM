@@ -575,6 +575,61 @@ def test_bad_preferences_are_refused(couple, body):
     assert resp.status_code == 422
 
 
+def test_ui_state_syncs_place_and_active_job_per_spouse_only(couple):
+    c = couple["client"]
+    assert c.get(f"{BASE}/ui-state", headers=_as("alex")).json() == {
+        "tab": None, "gallery_open": False, "studio_open": False, "active_job": None,
+    }
+    job_id = "a" * 32
+    started = int(datetime.now(UTC).timestamp())
+    saved = c.put(
+        f"{BASE}/ui-state",
+        json={
+            "tab": "chat",
+            "gallery_open": True,
+            "studio_open": True,
+            "active_job": {"job_id": job_id, "output_format": "video", "with_audio": False, "started_at": started},
+        },
+        headers=_as("alex"),
+    ).json()
+    assert saved == {
+        "tab": "chat", "gallery_open": True, "studio_open": True,
+        "active_job": {"job_id": job_id, "output_format": "video", "with_audio": False, "started_at": started},
+    }
+    # The other spouse's place is their own, and the state file holds no private content.
+    assert c.get(f"{BASE}/ui-state", headers=_as("sam")).json()["tab"] is None
+    on_disk = json.loads((couple["root"] / "beloved" / TOKEN / "ui_state.json").read_text())
+    assert set(on_disk["alex"]) == {"tab", "gallery_open", "studio_open", "active_job"}
+    # A partial update keeps the other fields, and an expired job is dropped.
+    patched = c.put(f"{BASE}/ui-state", json={"tab": "notes"}, headers=_as("alex")).json()
+    assert patched["tab"] == "notes" and patched["gallery_open"] is True and patched["active_job"]["job_id"] == job_id
+    expired = c.put(
+        f"{BASE}/ui-state",
+        json={"active_job": {"job_id": job_id, "output_format": "video", "with_audio": False, "started_at": started - 7200}},
+        headers=_as("alex"),
+    ).json()
+    assert expired["active_job"] is None
+
+
+@pytest.mark.parametrize("body", [
+    {"tab": "secrets"}, {"gallery_open": "yes"}, {"studio_open": 1},
+    {"active_job": {"job_id": "short", "output_format": "video", "with_audio": False, "started_at": 1}},
+    {"active_job": {"job_id": "a" * 32, "output_format": "audio", "with_audio": False, "started_at": 1}},
+    {"active_job": {"job_id": "a" * 32, "output_format": "video", "with_audio": "no", "started_at": 1}},
+    {"active_job": {"job_id": "a" * 32, "output_format": "video", "with_audio": False, "started_at": 0}},
+])
+def test_bad_ui_state_is_refused(couple, body):
+    resp = couple["client"].put(f"{BASE}/ui-state", json=body, headers=_as("alex"))
+    assert resp.status_code == 422
+
+
+@pytest.mark.parametrize("caller", NOT_THE_COUPLE)
+def test_ui_state_is_a_404_for_everyone_else(couple, caller):
+    c = couple["client"]
+    assert c.get(f"{BASE}/ui-state", headers=_as(caller)).status_code == 404
+    assert c.put(f"{BASE}/ui-state", json={"tab": "chat"}, headers=_as(caller)).status_code == 404
+
+
 def test_test_notice_sends_to_the_calling_spouse(couple):
     resp = couple["client"].post(f"{BASE}/test-notice", headers=_as("alex"))
     assert resp.status_code == 200

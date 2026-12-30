@@ -72,7 +72,17 @@ const Login = () => {
       // bookmark, an OAuth2 client's /oauth/authorize carrying its whole
       // request in `next`), never a login loop.
       const queryNext = inAppPath(new URLSearchParams(location.search).get('next') || '');
-      const from = queryNext || inAppPath((location.state as { from?: unknown } | null)?.from);
+      const stateFrom = inAppPath((location.state as { from?: unknown } | null)?.from);
+      let savedBeloved = '';
+      try {
+        if (!queryNext && !stateFrom) {
+          savedBeloved = inAppPath(window.sessionStorage.getItem('jarvis_beloved_return_path') || '') || '';
+        }
+        window.sessionStorage.removeItem('jarvis_beloved_return_path');
+      } catch {
+        // Private window: no saved return path.
+      }
+      const from = queryNext || stateFrom || (savedBeloved.startsWith('/beloved') ? savedBeloved : '');
       navigate(from && !from.startsWith('/login') ? from : '/', { replace: true });
     } catch (err: unknown) {
       if (err instanceof Error) {

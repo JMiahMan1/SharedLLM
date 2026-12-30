@@ -5,7 +5,13 @@ import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import { IMAGE_TYPES, type PrivateVault } from '../../../lib/privateChatCrypto';
 import { pickerDone, pickerOpening } from '../../../lib/privateChatSession';
-import { getBelovedTabSpot, hasOpenVideoSession, setBelovedTabSpot } from '../../../lib/belovedVideoSession';
+import {
+  applyServerBelovedUiState,
+  getBelovedTabSpot,
+  hasOpenVideoSession,
+  resumeVideoSession,
+  setBelovedTabSpot,
+} from '../../../lib/belovedVideoSession';
 import { countdownLabel, dayLabel, dayNumber, durationLabel, elapsed, grouped, localToday, parseDay, upcomingMilestones } from '../../../lib/beloved/dates';
 import { dailyContent } from '../../../lib/beloved/content';
 import { specialDays } from '../../../lib/beloved/days';
@@ -88,9 +94,31 @@ export default function BelovedPage({
     if (hasOpenVideoSession(token)) return 'chat';
     return (getBelovedTabSpot(token) as Tab | null) ?? 'home';
   });
+  const uiStateQuery = useQuery({
+    queryKey: ['beloved-ui-state', token],
+    queryFn: async () => {
+      const fetchState = (api as unknown as { getBelovedUiState?: typeof api.getBelovedUiState }).getBelovedUiState;
+      return typeof fetchState === 'function' ? fetchState.call(api, token) : null;
+    },
+    staleTime: 0,
+    retry: false,
+  });
+  const serverPlaceReady = uiStateQuery.isFetched;
   useEffect(() => {
+    if (!serverPlaceReady) return;
     setBelovedTabSpot(token, tab);
-  }, [token, tab]);
+  }, [token, tab, serverPlaceReady]);
+  useEffect(() => {
+    const state = uiStateQuery.data;
+    if (!state) return;
+    applyServerBelovedUiState(token, state);
+    resumeVideoSession(token);
+    if (!initialTab) {
+      const spot = getBelovedTabSpot(token) as Tab | null;
+      const nextTab = spot ?? (hasOpenVideoSession(token) || state.gallery_open || state.active_job ? 'chat' : null);
+      if (nextTab) queueMicrotask(() => setTab(nextTab));
+    }
+  }, [uiStateQuery.data, token, initialTab]);
   const [daysSubView, setDaysSubView] = useState<'days' | 'milestones'>('days');
   const supportQuery = useQuery({
     queryKey: ['beloved-cycle-support', token],

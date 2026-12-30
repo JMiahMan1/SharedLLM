@@ -1091,7 +1091,7 @@ export async function waitForVideoJob(
     now?: () => number;
   } = {},
 ): Promise<VideoJobResult> {
-  const timeoutMs = options.timeoutMs ?? 1_500_000;
+  const timeoutMs = options.timeoutMs ?? 3_300_000;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const now = options.now ?? (() => Date.now());
   const maxDelayMs = options.maxDelayMs ?? 10_000;
@@ -6172,6 +6172,34 @@ export const api = {
     return resp.data;
   },
 
+  async getBelovedUiState(token: string): Promise<{
+    tab: string | null;
+    gallery_open: boolean;
+    studio_open: boolean;
+    active_job: { job_id: string; output_format: 'video' | 'gif'; with_audio: boolean; started_at: number } | null;
+  }> {
+    const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/ui-state`);
+    return resp.data;
+  },
+
+  async setBelovedUiState(
+    token: string,
+    patch: {
+      tab?: string | null;
+      gallery_open?: boolean;
+      studio_open?: boolean;
+      active_job?: { job_id: string; output_format: 'video' | 'gif'; with_audio: boolean; started_at: number } | null;
+    },
+  ): Promise<{
+    tab: string | null;
+    gallery_open: boolean;
+    studio_open: boolean;
+    active_job: { job_id: string; output_format: 'video' | 'gif'; with_audio: boolean; started_at: number } | null;
+  }> {
+    const resp = await apiClient.put(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/ui-state`, patch);
+    return resp.data;
+  },
+
   /** Search the household's Calibre library for books to study together. */
   async getBelovedCalibreBooks(token: string, q?: string): Promise<CalibreBooksResponse> {
     const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/calibre-books`, {
@@ -8656,7 +8684,7 @@ export const api = {
       /** Optional curated video enhancements, applied only in the private gallery. */
       lora?: string[];
     },
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; onJobStarted?: (jobId: string) => void } = {},
   ): Promise<VideoJobResult> {
     const resp = await apiClient.post(
       '/api/videos/jobs',
@@ -8664,6 +8692,7 @@ export const api = {
       { timeout: 30_000, signal: options.signal },
     );
     const started: VideoJobResult = resp.data;
+    if (started.job_id) options.onJobStarted?.(started.job_id);
     if (!['PENDING', 'RUNNING'].includes(started.status) || !started.job_id) return started;
     return waitForVideoJob(fetchVideoJob, started.job_id, options);
   },

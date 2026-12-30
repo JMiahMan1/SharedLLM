@@ -10,6 +10,7 @@ import {
   getVideoSession,
   hasOpenVideoSession,
   openVideoSession,
+  resumeVideoSession,
   type BelovedVideoPhotoRef,
 } from '../../lib/belovedVideoSession';
 import { MAX_ATTACHMENT_BYTES, timeLabel, type TalkMessage } from './chatModel';
@@ -380,6 +381,10 @@ export default function PrivateGallery({
   const [videoPictures, setVideoPictures] = useState<Array<{ id: number; url: string; name: string }>>([]);
   const [videoLoading, setVideoLoading] = useState(false);
   const [videoSaving, setVideoSaving] = useState(false);
+
+  useEffect(() => {
+    if (token) resumeVideoSession(token);
+  }, [token, showVideoStudio]);
 
   // Restore decrypted thumbnails when remounting after a vault lock/unlock while a video session is open.
   useEffect(() => {

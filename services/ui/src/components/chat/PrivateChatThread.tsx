@@ -26,6 +26,7 @@ import PrivateAudioRecorder from './PrivateAudioRecorder';
 import { PrivateAudioBubble } from './PrivateAudio';
 import { PrivateVideoBubble, PrivateVideoPlayer } from './PrivateVideo';
 import PrivateGallery from './PrivateGallery';
+import { subscribeBelovedVideoSession } from '../../lib/belovedVideoSession';
 import { commandOf, galleryCommand } from './privateGalleryModel';
 import { recordMembership, useGalleryEntries, useMembership } from './useGalleryMembership';
 import BelovedPage, { type Tab as BelovedTab } from './beloved/BelovedPage';
@@ -460,6 +461,13 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
     },
     [token],
   );
+  useEffect(() => {
+    const syncGallery = () => {
+      if (gallery === null && isGallerySpotOpen(token)) setGalleryState({});
+    };
+    syncGallery();
+    return subscribeBelovedVideoSession(syncGallery);
+  }, [token, gallery]);
   // A couple's gallery is a reading signal (metadata only), never a page of content.
   useSeenVisit(token, 'gallery', gallery !== null && belovedAllowed);
   // A heart, note or plan notice opens the chat with ?beloved=<section>: straight

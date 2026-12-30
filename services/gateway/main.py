@@ -15435,7 +15435,9 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
             f"{base_url}/v1/videos/generations",
             json=wire,
             headers={"X-Beloved-Request": "1"},
-            timeout=aiohttp.ClientTimeout(total=1200.0),
+            # Composition plus multi-segment LTX rendering can legitimately exceed
+            # twenty minutes on the local GPUs; keep the job alive through it.
+            timeout=aiohttp.ClientTimeout(total=3600.0),
         )
         content_type = resp.headers.get("Content-Type", "")
         if (resp.content_type or "").startswith(("video/", "image/gif")):
