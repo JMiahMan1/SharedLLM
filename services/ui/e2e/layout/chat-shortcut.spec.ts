@@ -173,6 +173,7 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
       if (p.endsWith('/seen')) return route.fulfill({ json: { shared: false, notified: false } });
       if (p.endsWith('/activity')) return route.fulfill({ json: { me: 'parent', activity: [] } });
       if (p.endsWith('/prefs')) return route.fulfill({ json: { share_activity: true, encouragements: true, encourage_hour: 19, devotion_reminders: true, devotion_hour: 8, feature_reminders: true, cycle_support: false } });
+      if (p.endsWith('/ui-state')) return route.fulfill({ json: { tab: null, gallery_open: false, studio_open: false, active_job: null } });
       if (p.endsWith('/cycle-support')) return route.fulfill({ json: { available: false } });
       if (p.endsWith('/study-sources')) return route.fulfill({ json: { enabled: false, books: [], chapter_index: 0, updated_at: SEC } });
       if (p.endsWith('/calibre-books')) return route.fulfill({ json: { available: false, books: [], reason: 'Calibre is not available right now.' } });
@@ -217,6 +218,7 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
       if (p.endsWith('/seen')) return route.fulfill({ json: { shared: false, notified: false } });
       if (p.endsWith('/activity')) return route.fulfill({ json: { me: 'parent', activity: [] } });
       if (p.endsWith('/prefs')) return route.fulfill({ json: { share_activity: true, encouragements: true, encourage_hour: 19, devotion_reminders: true, devotion_hour: 8, feature_reminders: true, cycle_support: false } });
+      if (p.endsWith('/ui-state')) return route.fulfill({ json: { tab: null, gallery_open: false, studio_open: false, active_job: null } });
       if (p.endsWith('/cycle-support')) return route.fulfill({ json: { available: false } });
       if (p.endsWith('/study-sources')) return route.fulfill({ json: { enabled: false, books: [], chapter_index: 0, updated_at: SEC } });
       if (p.endsWith('/calibre-books')) return route.fulfill({ json: { available: false, books: [], reason: 'Calibre is not available right now.' } });

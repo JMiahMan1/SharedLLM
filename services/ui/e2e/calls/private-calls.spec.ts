@@ -46,6 +46,7 @@ async function setUp(page: Page): Promise<Signals> {
     if (p === `/api/private-chat/chats/${TOKEN}/beloved/media-events`) return route.fulfill({ json: { me: 'parent', events: {} } });
     if (p === `/api/private-chat/chats/${TOKEN}/beloved/activity`) return route.fulfill({ json: { me: 'parent', activity: [] } });
     if (p === `/api/private-chat/chats/${TOKEN}/beloved/prefs`) return route.fulfill({ json: { share_activity: false, encouragements: false, encourage_hour: 9 } });
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/ui-state`) return route.fulfill({ json: { tab: null, gallery_open: false, studio_open: false, active_job: null } });
     if (p === `/api/private-chat/chats/${TOKEN}/beloved/study-sources`) return route.fulfill({ json: { enabled: false, books: [], chapter_index: 0, updated_at: SEC } });
     if (p === `/api/private-chat/chats/${TOKEN}/beloved/calibre-books`) return route.fulfill({ json: { available: false, books: [], reason: 'Unavailable' } });
     if (p === `/api/private-chat/chats/${TOKEN}/messages`) return route.fulfill({ json: { messages: [] } });

@@ -17,6 +17,7 @@ export async function mockBelovedShell(page: Page, token: string): Promise<void>
       seen: { shared: false, notified: false },
       activity: { me: 'parent', activity: [] },
       prefs: { share_activity: false, encouragements: false, encourage_hour: 19 },
+      'ui-state': { tab: null, gallery_open: false, studio_open: false, active_job: null },
       'cycle-support': { available: false },
       'media-events': { me: 'parent', events: {} },
       'study-sources': { enabled: false, books: [], chapter_index: 0, updated_at: 0 },

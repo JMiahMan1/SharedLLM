@@ -50,6 +50,9 @@ interface Server {
 }
 
 async function serve(page: Page, server: Server): Promise<void> {
+  let uiState: { tab: string | null; gallery_open: boolean; studio_open: boolean; active_job: unknown } = {
+    tab: null, gallery_open: false, studio_open: false, active_job: null,
+  };
   await page.route(/\/api\/(private-chat\/|communication\/talk\/(conversations|messages)(\?|$))/, async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -78,6 +81,13 @@ async function serve(page: Page, server: Server): Promise<void> {
         server.prefs = { ...server.prefs, ...(req.postDataJSON() as Partial<typeof server.prefs>) };
       }
       return route.fulfill({ json: server.prefs });
+    }
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/ui-state`) {
+      if (req.method() === 'PUT') {
+        const patch = req.postDataJSON() as Partial<typeof uiState>;
+        uiState = { ...uiState, ...patch };
+      }
+      return route.fulfill({ json: uiState });
     }
     // The couple's cycle support is off unless both opt in; keep the Support tab out of these tests.
     if (p === `/api/private-chat/chats/${TOKEN}/beloved/cycle-support`) {
