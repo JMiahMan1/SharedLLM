@@ -437,9 +437,11 @@ async def mailcow_link(form: LinkForm, request: Request) -> dict[str, Any]:
 async def mailcow_import(form: AddressForm, request: Request) -> dict[str, Any]:
     """Import an existing mailbox with its password. Address must exist in MailCow household."""
     user = _user(request)
-    household = await _may_import(user)
+    household = await _household(user)
     if not household.get("connection"):
         raise HTTPException(status_code=409, detail="MailCow is not set up yet")
+    if not household.get("may_import"):
+        raise HTTPException(status_code=403, detail="This person may not import a mailbox")
     address = form.address.strip().lower()
     if not form.address:
         raise HTTPException(status_code=422, detail="Enter the mailbox address to import")
