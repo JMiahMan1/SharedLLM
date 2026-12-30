@@ -207,25 +207,16 @@ enlarged text; the editor stays fluent in a long document.
 
 ### Curator page chat + Workspaces progress artifacts + model-agnostic orchestrator (alpaca-curator + gateway + workspace + ui)
 
-Approved design (`docs/CURATOR_UI_WORKSPACES_PLAN.md`, 2026-12-20):
-add a per-job chat and persistent Curator Operator chat on the Curator page
-backed by Curator reminders/job subscriptions and OpenCode synthetic message
-injection; write synchronized Workspaces artifacts
-(`curator/run-<job_id>/run.json`, `TODO.md`, `progress.md`) while Curator DB
-remains canonical; and pilot a model-agnostic orchestrator that dynamically
-selects a healthy model from SharedLLM's configured catalog/settings (no
-hardcoded model/version, local-first policy, logged model/provider) with
-human confirmation gates for review/merge/push/deploy/cancel/capacity/model
-policy. Deliver in four slices: chat backend, Curator UI, Workspaces
-artifacts/sync/panel, orchestrator pilot. Owner: alpaca-curator + gateway +
-workspace + ui; depends on existing Curator reminders/job subscriptions and
-Workspaces service APIs.
+Approved design (`docs/CURATOR_UI_WORKSPACES_PLAN.md`, 2026-12-20).
+Owner: alpaca-curator + gateway + workspace + ui.
 
-Progress: Slices 1–3 (gateway `/api/curator-workspace/*` routes,
-`curator/run-<job_id>/` artifacts, admin-gated `/curator` operator chat, and
-Workspaces Curator runs panel) shipped and deployed (2026-12-21, `ef4524e78`).
-Remaining in this task: end-to-end validation against the live `alpaca-curator`
-deployment and orchestrator pilot evaluation/expansion (slice 4 follow-up).
+Remaining (needs live deployment, not in-repo code): end-to-end validation
+against a live `alpaca-curator` deployment, and operator-pilot evaluation from
+real audit events plus expansion only after evaluation passes on those live
+runs (slice 4 follow-up). No in-repo code gap identified; gateway/operator
+backend and UI panel evidence are listed under "Recently closed".
+Waits for: a live `alpaca-curator` deployment and an admin operator session to
+run end-to-end validation and produce pilot audit events.
 
 ### Curator: runs on its own, shows its work, learns (alpaca-curator)
 
@@ -1041,6 +1032,17 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   `06db9c8a0`, deployed in `ef4524e78`): admin-gated operator chat, confirmation
   cards, linked Workspace runs/artifacts/TODO sync, and full accessibility
   label/theme compliance.
+- Curator gateway backend for the same item (slices 1/3/4 server side) is in
+  this repo: `/api/curator-workspace/*` artifact routes/sync worker and the
+  model-agnostic operator chat/tools/confirmation/eval backend. Evidence:
+  `services/gateway/curator_workspace_routes.py`,
+  `services/gateway/curator_workspace_artifacts.py`,
+  `services/gateway/curator_workspace_sync.py`,
+  `services/gateway/curator_operator.py`,
+  `services/gateway/curator_operator_routes.py`,
+  `services/gateway/curator_operator_eval.py`; tests
+  `services/gateway/tests/test_curator_workspace_*.py`,
+  `services/gateway/tests/test_curator_operator_*.py`.
 - Dynamic subnet prefix support in HomeHub discovery and Caddy `@lan`
   shipped and deployed (2026-12-21, `cd3bfa946`..`795ec684b`, deployed in
   `ef4524e78`): `services/homehub/discovery.py` reads the active interface's
