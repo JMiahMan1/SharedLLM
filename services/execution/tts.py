@@ -9,6 +9,7 @@ import numpy as np
 
 from services import config as _config
 from services.common.backend_health import BackendHealth, Settings
+from services.common.spoken_text import plain_speech
 from services.config import MODELS_DIR
 from services.execution import piper_tts
 
@@ -120,6 +121,38 @@ _NUM_ONES = [
     "seventeen", "eighteen", "nineteen",
 ]
 _NUM_TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+
+
+_NUM = r"(\d+(?:\.\d+)?)"
+#: A minus sign that starts a number, not a range ("10-15") or a word ("x-5").
+_MINUS = r"(?:(?<![\w.)])(-|\u2212))?"
+_TEMP_UNITS = {"F": "Fahrenheit", "C": "Celsius"}
+
+
+def speak_units(text: str) -> str:
+    """Spell units and symbols that follow a number the way a person says them.
+
+    "72°F" was read as "72 F". Temperatures need a number before them: "grade F",
+    "F sharp" and "Fahrenheit 451" are left alone. A minus sign counts only where a
+    number starts ("-5°F"), never inside a range ("10-15°F").
+    """
+
+    def temp(m: re.Match[str]) -> str:
+        sign = "minus " if m.group(1) else ""
+        return f"{sign}{m.group(2)} degrees {_TEMP_UNITS[m.group(3).upper()]}"
+
+    # 72°F, 72 °F, 72 degrees F, 72 deg F, 72F, 72 F (a lone F or C right after a number)
+    text = re.sub(
+        _MINUS + _NUM + r"\s?(?:°\s?|deg(?:rees?)?\.?\s|degrees\s)?([FC])(?![A-Za-z])",
+        temp, text)
+    # A bare degree sign after a number: 90° -> 90 degrees
+    text = re.sub(_MINUS + _NUM + r"\s?°", lambda m: f"{'minus ' if m.group(1) else ''}{m.group(2)} degrees", text)
+    text = re.sub(_NUM + r"\s?mph\b", r"\1 miles per hour", text, flags=re.IGNORECASE)
+    text = re.sub(_NUM + r"\s?(?:km/h|kph)\b", r"\1 kilometers per hour", text, flags=re.IGNORECASE)
+    text = re.sub(_NUM + r"\s?%", r"\1 percent", text)
+    # 5'10" -> 5 feet 10 inches
+    text = re.sub(r"(\d+)'\s?(\d+)(?:\"|'')", r"\1 feet \2 inches", text)
+    return text
 
 
 def _num_to_words(n: int) -> str:
@@ -386,6 +419,9 @@ class KokoroTTSEngine:
             pattern = pattern.rstrip(r"\b")
             text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
 
+        # Units and symbols after numbers, before numbers become words ("72°F").
+        text = speak_units(text)
+
         # Scripture references, years, then remaining small numbers.
         text = self._expand_scripture_refs(text)
         text = self._expand_years(text)
@@ -432,7 +468,7 @@ class KokoroTTSEngine:
                     )
                 )
             )
-            is_list_item = bool(re.match(r"^\s*(?:\d{1,3}[.)]\s|[-•*]\s)", stripped))
+            is_list_item = bool(re.match(r"^\s*(?:\d{1,3}[.)]\s|[-\u2022*]\s)", stripped))
             is_poem_line = bool(
                 not is_title
                 and not is_list_item
@@ -577,6 +613,10 @@ async def text_to_speech(text: str, voice: str | None = None, storybook: bool = 
     not documented as safe to drive from several threads at once. The lock
     makes the queue explicit rather than leaving it to chance.
     """
+    if not storybook:
+        # Every caller that speaks here gets plain spoken sentences: the engine never hears
+        # Markdown, links or symbols outside what it can voice. (A storybook narrates its own way.)
+        text = plain_speech(text)
     engine = get_tts_engine()
     chosen = voice or _config.DEFAULT_TTS_VOICE
     if piper_tts.is_piper_voice(chosen):
