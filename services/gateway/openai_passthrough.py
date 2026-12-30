@@ -192,7 +192,12 @@ async def forward_chat_completion(
         "X-Request-Source": source or request_source(request),
         "X-Jarvis-Passthrough": "1",
     }
-    timeout = aiohttp.ClientTimeout(total=None, sock_connect=10.0, sock_read=600.0)
+    # A chat request may legitimately wait while the local GPU finishes a
+    # long video/image job and reloads the chat model.  Keep a bounded connect
+    # timeout so an unreachable backend still fails fast, but do not put a
+    # header/read cap on a live connection: OpenCode's local providers wait
+    # for the completion instead of retrying after a fixed timeout.
+    timeout = aiohttp.ClientTimeout(total=None, sock_connect=10.0, sock_read=None)
     session = aiohttp.ClientSession(timeout=timeout)
     try:
         upstream = await session.post(url, json=payload, headers=headers)

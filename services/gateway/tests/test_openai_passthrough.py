@@ -206,6 +206,7 @@ class _Session:
     def __init__(self, *args, **kwargs):
         self.closed = False
         self.sent: dict = {}
+        self.timeout = kwargs.get("timeout")
         self.response = self.planned
         _Session.last = self
 
@@ -238,6 +239,21 @@ async def test_streaming_passthrough_preserves_sse_chunks_and_forwards_source(mo
     assert sent["headers"]["X-Request-Source"] == "opencode"
     assert "api_key" not in sent["json"]
     assert _Session.last.closed is True
+
+
+async def test_passthrough_waits_without_a_ten_minute_read_timeout(monkeypatch):
+    _Session.planned = _Response(
+        content_type="application/json",
+        data={"choices": [{"message": {"role": "assistant", "content": "ok"}}]},
+    )
+    monkeypatch.setattr(pt.aiohttp, "ClientSession", _Session)
+    await pt.forward_chat_completion(
+        _Request(), _body(), base_url="http://llm:11434", selected_model="qwen3-6-35b"
+    )
+    timeout = _Session.last.timeout
+    assert timeout.total is None
+    assert timeout.sock_connect == 10.0
+    assert timeout.sock_read is None
 
 
 async def test_non_streaming_passthrough_returns_the_backend_json(monkeypatch):
