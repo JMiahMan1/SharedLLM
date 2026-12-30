@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Check, CheckSquare, Clapperboard, Flame, FolderPlus, Heart, ImageMinus, ImagePlus, Images, Loader2, MessageSquare, Mic, Pencil, Play, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckSquare, Clapperboard, Eye, Flame, FolderPlus, Heart, ImageMinus, ImagePlus, Images, Loader2, Lock, MessageSquare, Mic, Pencil, Play, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { GalleryItemStats } from '../../lib/beloved/activity';
@@ -18,6 +18,7 @@ import {
   AI_ALBUM_ID,
   buildAiAlbum,
   buildAlbums,
+  buildEyesOnly,
   buildGallery,
   countLabel,
   filterGallery,
@@ -31,13 +32,14 @@ import {
   sortGallery,
   stampLabel,
   startCandidates,
+  withEyesOnly,
   type GalleryAlbumView,
   type GalleryFilter,
   type GalleryItem,
   type GallerySort,
   type Opened,
 } from './privateGalleryModel';
-import { newAlbumId, recordAlbum, recordMembership, removeAlbum, useGalleryEntries, useMembership, writeGalleryStart } from './useGalleryMembership';
+import { newAlbumId, recordAlbum, recordGalleryTag, recordMembership, removeAlbum, useGalleryEntries, useMembership, writeGalleryStart } from './useGalleryMembership';
 import { currentEdits, withEdits } from './privateGalleryEdits';
 import { deleteGalleryEdits, originalPicture, readEditRecipe, revertGalleryEdit, saveGalleryEdit } from './useGalleryEdits';
 import { usePhotoEditGate } from '../photoEditor/usePhotoEditGate';
@@ -79,6 +81,16 @@ function readStored(key: string): string | null {
     return window.localStorage.getItem(key);
   } catch {
     return null;
+  }
+}
+
+/** Device-local "Preview ALL photos", scoped to one chat token (never sent anywhere). */
+const previewAllKey = (token: string) => `private-gallery-preview-all:${token}`;
+function readPreviewAll(token: string): boolean {
+  try {
+    return window.localStorage.getItem(previewAllKey(token)) === '1';
+  } catch {
+    return false;
   }
 }
 
@@ -226,11 +238,53 @@ export default function PrivateGallery({
   const membership = useMembership(all, opened, added);
   // Edited pictures show their newest edit; the original stays as it is, under the same blob.
   const edits = useMemo(() => currentEdits(added), [added]);
-  const allItems = useMemo(() => withEdits(inGallery(everything, membership.members), edits), [everything, membership.members, edits]);
+  // Privacy tags live only inside sealed gallery entries; the newest record for each blob wins.
+  const eyesOnly = useMemo(() => buildEyesOnly(added), [added]);
+  const allItems = useMemo(
+    () => withEyesOnly(withEdits(inGallery(everything, membership.members), edits), eyesOnly),
+    [everything, membership.members, edits, eyesOnly],
+  );
   const generatedItems = useMemo(() => allItems.filter((item) => item.generated), [allItems]);
   const items = useMemo(() => allItems.filter((item) => !item.generated), [allItems]);
   const [filter, setFilter] = useState<GalleryFilter>('all');
   const [sort, setSort] = useState<GallerySort>('recent');
+  // Device-local reveal state, kept with the token so a different chat starts fresh.
+  const [previewState, setPreviewState] = useState<{ token: string; previewAll: boolean; revealed: Set<string> }>(() => ({
+    token,
+    previewAll: readPreviewAll(token),
+    revealed: new Set(),
+  }));
+  const activePreview =
+    previewState.token === token
+      ? previewState
+      : { token, previewAll: readPreviewAll(token), revealed: new Set<string>() };
+  const previewAll = activePreview.previewAll;
+  const revealed = activePreview.revealed;
+  const revealItem = useCallback(
+    (blob: string) => {
+      setPreviewState((current) => {
+        const base = current.token === token ? current : { token, previewAll: readPreviewAll(token), revealed: new Set<string>() };
+        if (base.revealed.has(blob)) return base;
+        const next = new Set(base.revealed);
+        next.add(blob);
+        return { ...base, revealed: next };
+      });
+    },
+    [token],
+  );
+  const changePreviewAll = (next: boolean) => {
+    setPreviewState((current) => ({
+      token,
+      previewAll: next,
+      revealed: current.token === token ? current.revealed : new Set<string>(),
+    }));
+    try {
+      if (next) window.localStorage.setItem(previewAllKey(token), '1');
+      else window.localStorage.removeItem(previewAllKey(token));
+    } catch {
+      // A private window: the choice lasts for this visit.
+    }
+  };
   const videoCount = useMemo(() => items.filter((item) => item.video).length, [items]);
   const audioCount = useMemo(() => items.filter((item) => item.audio).length, [items]);
   const photoCount = items.length - videoCount - audioCount;
@@ -677,6 +731,16 @@ export default function PrivateGallery({
       toast.error(errorText(error, 'Could not add it to the gallery'));
     }
   };
+  /** Tag a photo/clip "our eyes only" (or clear it): a sealed, padded gallery entry. */
+  const setItemEyesOnly = async (item: GalleryItem, next: boolean) => {
+    try {
+      await recordGalleryTag(token, vault, item.blob, next);
+      await refetchEntries();
+      toast.success(next ? 'Tagged "our eyes only".' : '"Our eyes only" tag removed.');
+    } catch (error) {
+      toast.error(errorText(error, next ? 'Could not tag this as our eyes only' : 'Could not remove the tag'));
+    }
+  };
   const [takingOut, setTakingOut] = useState(false);
 
   const chosenItems = shown.filter((item) => selectedSet.has(item.blob));
@@ -1052,13 +1116,25 @@ export default function PrivateGallery({
               <span className={`text-xs tabular-nums ${!activeAlbum && effectiveFilter === f.value ? 'text-rose-100' : 'text-slate-500'}`}>{f.count}</span>
             </button>
           ))}
+          <label className="ml-auto flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-full bg-white/5 px-3.5 text-sm font-semibold text-slate-300 hover:bg-white/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-rose-300 sm:min-h-9">
+            <input
+              type="checkbox"
+              checked={previewAll}
+              onChange={(event) => changePreviewAll(event.target.checked)}
+              data-testid="private-gallery-preview-all"
+              aria-label="Preview ALL photos"
+              className="h-4 w-4 shrink-0 accent-rose-500"
+            />
+            <Eye size={14} aria-hidden />
+            <span>Preview ALL photos</span>
+          </label>
           <button
             type="button"
             aria-pressed={sort === 'most_viewed'}
             onClick={() => setSort((cur) => (cur === 'most_viewed' ? 'recent' : 'most_viewed'))}
             data-testid="private-gallery-sort-most-viewed"
             disabled={Boolean(activeAlbum)}
-            className={`ml-auto flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition sm:min-h-9 ${
+            className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition sm:min-h-9 ${
               sort === 'most_viewed' ? 'bg-amber-500/25 text-amber-100 ring-1 ring-amber-400/40' : 'bg-white/5 text-slate-300 hover:bg-white/10'
             } disabled:opacity-40`}
           >
@@ -1178,7 +1254,16 @@ export default function PrivateGallery({
             <div className="mb-5">
               <OnThisDayCard
                 entries={onThisDayEntries}
-                thumb={(item) => <OnThisDayThumb token={token} vault={vault} item={item} />}
+                thumb={(item) => (
+                  <OnThisDayThumb
+                    token={token}
+                    vault={vault}
+                    item={item}
+                    previewAll={previewAll}
+                    revealed={revealed.has(item.blob)}
+                    onReveal={() => revealItem(item.blob)}
+                  />
+                )}
                 onOpen={(item) => setChosen(item.blob)}
                 onDismiss={dismissOnThisDay}
               />
@@ -1229,6 +1314,9 @@ export default function PrivateGallery({
                           selecting={selecting}
                           selected={selectedSet.has(item.blob)}
                           favourited={Boolean(galleryStats[item.blob]?.favourited)}
+                          previewAll={previewAll}
+                          revealed={revealed.has(item.blob)}
+                          onReveal={() => revealItem(item.blob)}
                           onAspect={learnAspect}
                           onOpen={() => (selecting ? toggleSelected(item.blob) : setChosen(item.blob))}
                           onHold={() => {
@@ -1283,6 +1371,9 @@ export default function PrivateGallery({
                               selecting={selecting}
                               selected={selectedSet.has(item.blob)}
                               favourited={Boolean(galleryStats[item.blob]?.favourited)}
+                              previewAll={previewAll}
+                              revealed={revealed.has(item.blob)}
+                              onReveal={() => revealItem(item.blob)}
                               onAspect={learnAspect}
                               onOpen={() => (selecting ? toggleSelected(item.blob) : setChosen(item.blob))}
                               onHold={() => {
@@ -1476,6 +1567,10 @@ export default function PrivateGallery({
           editorOpen={editGate.open}
           stats={viewing ? galleryStats[viewing.blob] : undefined}
           myUser={myGalleryUser}
+          previewAll={previewAll}
+          revealed={revealed.has(viewing.blob)}
+          onReveal={(item) => revealItem(item.blob)}
+          onToggleEyesOnly={(item, next) => setItemEyesOnly(item, next)}
           onViewed={belovedAllowed ? (id) => void recordView(id) : undefined}
           onToggleFavourite={belovedAllowed ? (id, next) => void toggleFavourite(id, next) : undefined}
           onEdit={(item) => void editPicture(item)}
@@ -1522,6 +1617,7 @@ export default function PrivateGallery({
           order={slideshow.order}
           anchorBlob={slideshow.anchorBlob}
           settings={slideshow.settings}
+          previewAll={previewAll}
           onSettingsChange={(settings) => setSlideshow((current) => (current ? { ...current, settings } : current))}
           onOrderChange={(order) => setSlideshow((current) => (current ? { ...current, order } : current))}
           stats={galleryStats}
@@ -1593,11 +1689,43 @@ const HOLD_MS = 450;
 
 /** The width of an element, kept up to date as the window or the phone turns. */
 /** One decrypted memory for the On this day card (a poster frame for a clip). */
-function OnThisDayThumb({ token, vault, item }: { token: string; vault: PrivateVault; item: GalleryItem }) {
+function OnThisDayThumb({
+  token,
+  vault,
+  item,
+  previewAll,
+  revealed,
+  onReveal,
+}: {
+  token: string;
+  vault: PrivateVault;
+  item: GalleryItem;
+  previewAll: boolean;
+  revealed: boolean;
+  onReveal: () => void;
+}) {
   const shown = shownPicture(item);
   const { url } = usePrivatePicture(token, shown.blob, shown.mime, vault);
   if (!url) return null;
-  return <img src={url} alt="" aria-hidden {...noSave} className="h-full w-full object-cover" />;
+  const hidden = Boolean(item.eyesOnly && !previewAll && !revealed);
+  if (!hidden) return <img src={url} alt="" aria-hidden {...noSave} className="h-full w-full object-cover" />;
+  return (
+    <span
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onReveal();
+      }}
+      title="Our eyes only — tap to reveal"
+      data-testid="private-gallery-on-this-day-hidden"
+      className="relative block h-full w-full cursor-pointer overflow-hidden"
+    >
+      <img src={url} alt="" aria-hidden {...noSave} className="h-full w-full scale-110 object-cover blur-xl brightness-75" />
+      <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30 text-white" aria-hidden>
+        <Lock size={14} />
+      </span>
+    </span>
+  );
 }
 
 /** A decrypted photo as a small JPEG data URL, the form the clip request carries. */
@@ -1667,6 +1795,9 @@ function Tile({
   selecting,
   selected,
   favourited = false,
+  previewAll,
+  revealed,
+  onReveal,
   onAspect,
   onOpen,
   onHold,
@@ -1679,6 +1810,9 @@ function Tile({
   selecting: boolean;
   selected: boolean;
   favourited?: boolean;
+  previewAll: boolean;
+  revealed: boolean;
+  onReveal: () => void;
   onAspect: (blob: string, aspect: number) => void;
   onOpen: () => void;
   onHold: () => void;
@@ -1690,6 +1824,7 @@ function Tile({
   const { url, failed } = usePrivatePicture(token, shown.blob, shown.mime, vault, near && !item.audio);
   const [loadedUrl, setLoadedUrl] = useState('');
   const loaded = Boolean(url) && loadedUrl === url;
+  const hidden = Boolean(item.eyesOnly && !previewAll && !revealed && !item.audio);
   const when = item.entryId ? `taken ${stampLabel(item.when)}` : stampLabel(item.at);
   const holdTimer = useRef<number | undefined>(undefined);
   const held = useRef(false);
@@ -1702,6 +1837,10 @@ function Tile({
       onClick={() => {
         if (held.current) {
           held.current = false;
+          return;
+        }
+        if (hidden && !selecting) {
+          onReveal();
           return;
         }
         onOpen();
@@ -1718,7 +1857,7 @@ function Tile({
       onPointerLeave={() => window.clearTimeout(holdTimer.current)}
       onPointerCancel={() => window.clearTimeout(holdTimer.current)}
       onContextMenu={(event) => event.preventDefault()}
-      aria-label={`${item.video ? 'Video' : item.audio ? 'Voice note' : 'Photo'} from ${item.actorName || 'the chat'}, ${when}${item.edit ? ', edited' : ''}${item.video?.duration ? `, ${formatDuration(item.video.duration)}` : ''}${item.audio?.duration ? `, ${formatDuration(item.audio.duration)}` : ''}${item.comments.length ? `, ${item.comments.length} comments` : ''}`}
+      aria-label={`${item.video ? 'Video' : item.audio ? 'Voice note' : 'Photo'} from ${item.actorName || 'the chat'}, ${when}${hidden ? ', our eyes only, tap to reveal' : ''}${item.edit ? ', edited' : ''}${item.video?.duration ? `, ${formatDuration(item.video.duration)}` : ''}${item.audio?.duration ? `, ${formatDuration(item.audio.duration)}` : ''}${item.comments.length ? `, ${item.comments.length} comments` : ''}`}
       aria-pressed={selecting ? selected : undefined}
       style={{ flex: `${fill ? 1 : 0} 1 ${width}px`, backgroundColor: placeholderTint(item.blob) }}
       className={`group relative block h-full min-w-0 overflow-hidden rounded-md transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 ${
@@ -1727,6 +1866,8 @@ function Tile({
       data-testid="private-gallery-tile"
       data-blob={item.blob}
       data-edited={item.edit ? 'true' : undefined}
+      data-eyes-only={item.eyesOnly ? 'true' : undefined}
+      data-hidden={hidden ? 'true' : undefined}
     >
       {!loaded && !failed && !item.audio && (
         <span
@@ -1762,16 +1903,31 @@ function Tile({
             if (img.naturalWidth > 0 && img.naturalHeight > 0) onAspect(item.blob, img.naturalWidth / img.naturalHeight);
             setLoadedUrl(url);
           }}
-          className={`pointer-events-none h-full w-full select-none object-cover transition duration-500 ease-out [-webkit-touch-callout:none] group-hover:scale-[1.03] ${
-            loaded ? 'scale-100 opacity-100 blur-0' : 'scale-105 opacity-0 blur-md'
+          className={`pointer-events-none h-full w-full select-none object-cover transition duration-500 ease-out [-webkit-touch-callout:none] ${
+            hidden
+              ? 'scale-110 blur-2xl brightness-75'
+              : `group-hover:scale-[1.03] ${loaded ? 'scale-100 opacity-100 blur-0' : 'scale-105 opacity-0 blur-md'}`
           }`}
         />
       ) : failed ? (
         <span className="flex h-full items-center justify-center p-1 text-center text-xs text-slate-400">Could not open</span>
       ) : null}
+      {hidden && (
+        <span
+          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 bg-slate-950/35 p-1 text-center text-white backdrop-blur-sm"
+          aria-hidden
+          data-testid="private-gallery-tile-hidden"
+        >
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 ring-1 ring-white/25">
+            <Lock size={14} />
+          </span>
+          <span className="text-[10px] font-semibold leading-tight drop-shadow">Our eyes only</span>
+          <span className="text-[10px] leading-tight text-slate-200 drop-shadow">Tap to reveal</span>
+        </span>
+      )}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black/50 to-transparent opacity-80" aria-hidden />
       <span className="absolute bottom-1 left-1.5 text-xs font-medium text-white drop-shadow">{timeLabel(item.when)}</span>
-      {item.video && (
+      {item.video && !hidden && (
         <>
           <span className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/30 backdrop-blur-sm">

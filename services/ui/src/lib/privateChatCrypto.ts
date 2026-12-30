@@ -129,7 +129,9 @@ export type PrivatePayload =
   /** An edit of a gallery picture, or going back to its original (a sealed gallery entry): see GalleryEdit. */
   | GalleryEdit
   /** An album in the gallery (a sealed gallery entry, never a chat message): see GalleryAlbum. */
-  | GalleryAlbum;
+  | GalleryAlbum
+  /** A privacy tag on a gallery picture or clip ("our eyes only"): see GalleryTag. */
+  | GalleryTag;
 
 /**
  * A message that answers a picture or clip in the chat, inside the encryption:
@@ -216,6 +218,23 @@ export interface GalleryAlbum {
   pictures: string[];
   /** When this state was written (seconds). */
   updated_at?: number;
+}
+
+/**
+ * A privacy tag on a gallery picture or clip, kept as a sealed gallery entry
+ * (never a chat message). Either spouse may write one; for each blob the newest
+ * record (server time, then id) is the one that counts. `eyes_only` marks the
+ * "our eyes only" tag; a newer record with false clears it. Padded to the same
+ * size as every other gallery record, so the server learns nothing it names.
+ */
+export interface GalleryTag {
+  t: 'gallery_tag';
+  /** The picture's blob, or a clip's poster (what the gallery calls it). */
+  blob: string;
+  /** True for "our eyes only"; false clears the tag. */
+  eyes_only: boolean;
+  /** When the tag was written (seconds). */
+  tagged_at?: number;
 }
 
 /**
@@ -600,6 +619,7 @@ export async function openMessage(key: CryptoKey, raw: string | null | undefined
       return blobList(kept) ? { t: 'gallery_start', kept: [...kept] } : null;
     }
     if (payload?.t === 'gallery_album') return readGalleryAlbum(payload as unknown as Record<string, unknown>, stamp);
+    if (payload?.t === 'gallery_tag') return readGalleryTag(payload as unknown as Record<string, unknown>, stamp);
     return null;
   } catch {
     return null;
@@ -649,6 +669,14 @@ function readGalleryAlbum(raw: Record<string, unknown>, stamp: (value: unknown) 
   const updatedAt = stamp(raw.updated_at);
   if (updatedAt) out.updated_at = updatedAt;
   return out;
+}
+
+/** A privacy tag record, or null when it is not the right shape. */
+function readGalleryTag(raw: Record<string, unknown>, stamp: (value: unknown) => number | undefined): GalleryTag | null {
+  if (typeof raw.blob !== 'string' || !BLOB_ID.test(raw.blob)) return null;
+  if (typeof raw.eyes_only !== 'boolean') return null;
+  const taggedAt = stamp(raw.tagged_at);
+  return { t: 'gallery_tag', blob: raw.blob, eyes_only: raw.eyes_only, ...(taggedAt ? { tagged_at: taggedAt } : {}) };
 }
 
 function readQuote(value: unknown): Quote | null {

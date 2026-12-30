@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
-import { ChevronLeft, ChevronRight, Clapperboard, Heart, ImageMinus, Loader2, MapPin, MessageSquare, Mic, Pencil, Play, SendHorizontal, Trash2, Undo2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clapperboard, Download, Eye, Heart, ImageMinus, Loader2, Lock, MapPin, MessageSquare, Mic, Pencil, Play, SendHorizontal, Trash2, Undo2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { GalleryItemStats } from '../../lib/beloved/activity';
 import type { PrivateVault } from '../../lib/privateChatCrypto';
+import { downloadBlobUrl } from '../../lib/artifactKinds';
 import { formatDuration, playVideoWithSoundFallback } from '../../lib/privateVideoMedia';
 import { prepareMediaPlayback } from '../../plugins/mediaSession';
 import { timeLabel } from './chatModel';
-import { itemBlobs, shownPicture, stampLabel, type GalleryItem } from './privateGalleryModel';
+import { galleryDownloadFilename, itemBlobs, shownPicture, stampLabel, type GalleryItem } from './privateGalleryModel';
 import { errorText } from './privateChatModel';
 import { NoSoundBadge, TapForSoundButton } from './PrivateVideo';
 import { usePrivateVideo } from './usePrivateVideo';
@@ -15,6 +16,8 @@ import { noSave, usePrivatePicture } from './usePrivatePicture';
 
 const MAX_ZOOM = 4;
 const SWIPE_PX = 60;
+/** How long a download's own object URL is kept before it is revoked (long enough for the Android saver). */
+const DOWNLOAD_REVOKE_MS = 30_000;
 
 /** Decrypt a neighbour ahead of time (shared with its tile), so swiping to it is instant. */
 function Preload({ token, vault, item }: { token: string; vault: PrivateVault; item?: GalleryItem }) {
@@ -176,6 +179,10 @@ export default function PrivateGalleryViewer({
   myUser = '',
   onViewed,
   onToggleFavourite,
+  previewAll = false,
+  revealed = false,
+  onReveal,
+  onToggleEyesOnly,
 }: {
   token: string;
   vault: PrivateVault;
@@ -204,6 +211,14 @@ export default function PrivateGalleryViewer({
   myUser?: string;
   onViewed?: (itemId: string) => void;
   onToggleFavourite?: (itemId: string, nextFavourite: boolean) => void;
+  /** Device-local "Preview ALL photos": show "our eyes only" items without blur. */
+  previewAll?: boolean;
+  /** Whether this item was already revealed in the gallery. */
+  revealed?: boolean;
+  /** Reveal this item after a tap/click on its blurred stage. */
+  onReveal?: (item: GalleryItem) => void;
+  /** Tag or untag this photo/clip "our eyes only" (a sealed gallery record). */
+  onToggleEyesOnly?: (item: GalleryItem, next: boolean) => Promise<void> | void;
 }) {
   const item = items[index];
   const lastViewedBlob = useRef('');
@@ -229,7 +244,13 @@ export default function PrivateGalleryViewer({
   const { url, failed } = usePrivatePicture(token, shown.blob, shown.mime, vault, Boolean(item));
   // A clip is decrypted only once its play button is pressed, and dropped when the viewer leaves it.
   const [playingBlob, setPlayingBlob] = useState('');
-  const playing = Boolean(item?.video) && playingBlob === item?.blob;
+  const [localReveal, setLocalReveal] = useState('');
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [confirmDownloadBlob, setConfirmDownloadBlob] = useState('');
+  const [tagBusy, setTagBusy] = useState(false);
+  const hidden = Boolean(item && item.eyesOnly && !previewAll && !revealed && localReveal !== item.blob && !item.audio);
+  const confirmDownload = Boolean(item && confirmDownloadBlob === item.blob);
+  const playing = Boolean(item?.video) && playingBlob === item?.blob && !hidden;
   const clip = usePrivateVideo(token, playing && item?.video ? item.video : null, vault);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [needsSoundTap, setNeedsSoundTap] = useState(false);
@@ -255,6 +276,10 @@ export default function PrivateGalleryViewer({
       const inField = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
       if (event.key === 'Escape') {
         event.preventDefault();
+        if (confirmDownload) {
+          setConfirmDownloadBlob('');
+          return;
+        }
         onClose();
       }
       else if (inField) return;
@@ -263,9 +288,45 @@ export default function PrivateGalleryViewer({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose, go, editorOpen]);
+  }, [onClose, go, editorOpen, confirmDownload]);
 
   if (!item) return null;
+
+  const downloadCurrent = async () => {
+    if (downloadBusy) return;
+    setDownloadBusy(true);
+    let objectUrl = '';
+    const picture = shownPicture(item);
+    const filename = galleryDownloadFilename(item, item.video ? item.video.mime : picture.mime);
+    try {
+      if (item.video) {
+        objectUrl = await vault.videoUrl(item.video, (id) => api.getPrivateBlob(token, id));
+      } else {
+        const bytes = await api.getPrivateBlob(token, picture.blob);
+        objectUrl = await vault.pictureUrl(bytes, picture.mime);
+      }
+      const url = objectUrl;
+      objectUrl = '';
+      downloadBlobUrl(url, filename);
+      window.setTimeout(() => vault.revoke(url), DOWNLOAD_REVOKE_MS);
+    } catch (error) {
+      if (objectUrl) vault.revoke(objectUrl);
+      toast.error(errorText(error, `Could not download this ${kind}.`));
+    } finally {
+      setDownloadBusy(false);
+    }
+  };
+
+  const revealCurrent = () => {
+    setLocalReveal(item.blob);
+    onReveal?.(item);
+  };
+
+  const toggleEyesOnly = () => {
+    if (!onToggleEyesOnly || tagBusy) return;
+    setTagBusy(true);
+    void Promise.resolve(onToggleEyesOnly(item, !item.eyesOnly)).finally(() => setTagBusy(false));
+  };
 
   const comment = async (event: FormEvent) => {
     event.preventDefault();
@@ -367,6 +428,39 @@ export default function PrivateGalleryViewer({
               <Heart size={18} className={anyFavourited ? 'fill-rose-400 text-rose-300' : ''} />
             </button>
           )}
+          {!item.audio && onToggleEyesOnly && (
+            <button
+              type="button"
+              onClick={toggleEyesOnly}
+              disabled={tagBusy}
+              aria-pressed={Boolean(item.eyesOnly)}
+              aria-label={item.eyesOnly ? "Remove 'our eyes only' tag" : "Tag as 'our eyes only'"}
+              title={item.eyesOnly ? "Our eyes only (tap to remove)" : 'Tag as our eyes only'}
+              data-testid="private-gallery-eyes-only"
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition disabled:opacity-50 ${
+                item.eyesOnly ? 'bg-amber-500/25 text-amber-100 ring-1 ring-amber-400/40 hover:bg-amber-500/35' : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
+            >
+              {tagBusy ? <Loader2 size={17} className="animate-spin" /> : item.eyesOnly ? <Lock size={17} /> : <Eye size={17} />}
+            </button>
+          )}
+          {!item.audio && (
+            <button
+              type="button"
+              onClick={() => {
+                if (downloadBusy) return;
+                if (item.eyesOnly) setConfirmDownloadBlob(item.blob);
+                else void downloadCurrent();
+              }}
+              disabled={downloadBusy}
+              aria-label={`Download this ${kind}`}
+              title={item.eyesOnly ? 'Download (our eyes only)' : 'Download'}
+              data-testid="private-gallery-download"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:opacity-50"
+            >
+              {downloadBusy ? <Loader2 size={17} className="animate-spin" /> : <Download size={17} />}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onSlideshow(item)}
@@ -431,6 +525,8 @@ export default function PrivateGalleryViewer({
       <div
         className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden px-2 select-none"
         data-testid="private-gallery-stage"
+        data-eyes-only={item.eyesOnly ? 'true' : undefined}
+        data-hidden={hidden ? 'true' : undefined}
         {...(item.video && playing ? {} : zoom.handlers)}
       >
         <div
@@ -445,9 +541,10 @@ export default function PrivateGalleryViewer({
                 ref={videoRef}
                 src={clip.url}
                 poster={url || undefined}
-                controls
-                autoPlay
+                controls={!hidden}
+                autoPlay={!hidden}
                 playsInline
+                aria-hidden={hidden || undefined}
                 onVolumeChange={(event) => {
                   const el = event.currentTarget;
                   if (!el.muted && el.volume > 0) setNeedsSoundTap(false);
@@ -456,7 +553,7 @@ export default function PrivateGalleryViewer({
                 disablePictureInPicture
                 disableRemotePlayback
                 {...noSave}
-                className="h-full w-full select-none object-contain"
+                className={`h-full w-full select-none object-contain ${hidden ? 'pointer-events-none blur-2xl brightness-75' : ''}`}
                 data-testid="private-gallery-video-playing"
               />
               {item.video.hasAudio === false && (
@@ -488,13 +585,21 @@ export default function PrivateGalleryViewer({
               className="relative flex max-h-full max-w-full items-center justify-center"
               data-testid="private-gallery-video-play"
             >
-              <img src={url} alt="" {...noSave} className="pointer-events-none max-h-full max-w-full select-none object-contain [-webkit-touch-callout:none]" />
-              <span className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
-                <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 text-white ring-1 ring-white/30 backdrop-blur">
-                  {playing ? <Loader2 size={24} className="animate-spin" /> : <Play size={28} className="ml-1 fill-white" />}
+              <img
+                src={url}
+                alt=""
+                {...noSave}
+                aria-hidden={hidden || undefined}
+                className={`pointer-events-none max-h-full max-w-full select-none object-contain [-webkit-touch-callout:none] ${hidden ? 'blur-2xl brightness-75' : ''}`}
+              />
+              {!hidden && (
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
+                  <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 text-white ring-1 ring-white/30 backdrop-blur">
+                    {playing ? <Loader2 size={24} className="animate-spin" /> : <Play size={28} className="ml-1 fill-white" />}
+                  </span>
                 </span>
-              </span>
-              {playing && (
+              )}
+              {playing && !hidden && (
                 <span className="absolute inset-x-0 bottom-2 text-center text-xs text-white" role={clip.failed ? 'alert' : 'status'}>
                   {clip.failed || (clip.progress.count > 1 ? `Decrypting ${clip.progress.done} of ${clip.progress.count}` : 'Decrypting')}
                 </span>
@@ -526,11 +631,14 @@ export default function PrivateGalleryViewer({
           ) : url ? (
             <img
               src={url}
-              alt={item.caption || 'Photo'}
+              alt={hidden ? '' : item.caption || 'Photo'}
               {...noSave}
+              aria-hidden={hidden || undefined}
               data-testid="private-gallery-photo"
               style={{ transform, transition: moving ? 'none' : 'transform 180ms ease-out' }}
-              className="pointer-events-none max-h-full max-w-full select-none object-contain will-change-transform [-webkit-touch-callout:none]"
+              className={`pointer-events-none max-h-full max-w-full select-none object-contain will-change-transform [-webkit-touch-callout:none] ${
+                hidden ? 'blur-2xl brightness-75' : ''
+              }`}
             />
           ) : failed ? (
             <p className="text-sm text-slate-400">This picture could not be opened.</p>
@@ -538,12 +646,27 @@ export default function PrivateGalleryViewer({
             <Loader2 size={24} className="animate-spin text-white/70" />
           )}
         </div>
+        {hidden && (
+          <button
+            type="button"
+            onClick={revealCurrent}
+            aria-label="Our eyes only. Tap to reveal"
+            data-testid="private-gallery-reveal"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950/45 p-4 text-center text-white backdrop-blur-md"
+          >
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/55 ring-1 ring-white/20" aria-hidden>
+              <Lock size={24} />
+            </span>
+            <span className="text-sm font-semibold">Our eyes only</span>
+            <span className="text-xs text-slate-300">Tap to reveal</span>
+          </button>
+        )}
         {prev && !zoom.zoomed && (
           <button
             type="button"
             onClick={() => go(-1)}
             aria-label="Previous"
-            className="absolute left-2 top-1/2 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white ring-1 ring-white/15 backdrop-blur transition hover:bg-black/60 sm:flex"
+            className="absolute left-2 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white ring-1 ring-white/15 backdrop-blur transition hover:bg-black/60 sm:flex"
           >
             <ChevronLeft size={22} />
           </button>
@@ -553,7 +676,7 @@ export default function PrivateGalleryViewer({
             type="button"
             onClick={() => go(1)}
             aria-label="Next"
-            className="absolute right-2 top-1/2 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white ring-1 ring-white/15 backdrop-blur transition hover:bg-black/60 sm:flex"
+            className="absolute right-2 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white ring-1 ring-white/15 backdrop-blur transition hover:bg-black/60 sm:flex"
           >
             <ChevronRight size={22} />
           </button>
@@ -562,7 +685,7 @@ export default function PrivateGalleryViewer({
           <button
             type="button"
             onClick={zoom.reset}
-            className="absolute bottom-3 left-1/2 flex min-h-11 -translate-x-1/2 items-center rounded-full bg-black/60 px-4 text-xs font-semibold text-white ring-1 ring-white/20 backdrop-blur"
+            className="absolute bottom-3 left-1/2 z-20 flex min-h-11 -translate-x-1/2 items-center rounded-full bg-black/60 px-4 text-xs font-semibold text-white ring-1 ring-white/20 backdrop-blur"
             data-testid="private-gallery-zoom-reset"
           >
             {Math.round(zoom.view.scale * 100)}% | Fit
@@ -653,6 +776,50 @@ export default function PrivateGalleryViewer({
           </button>
         </form>
       </div>
+      {confirmDownload && (
+        <div
+          className="fixed inset-0 z-[110] flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="private-gallery-download-warning-title"
+          aria-describedby="private-gallery-download-warning-body"
+          data-testid="private-gallery-download-warning"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-amber-400/20 bg-slate-900 p-5 shadow-2xl">
+            <p id="private-gallery-download-warning-title" className="flex items-center gap-2 text-base font-bold text-white">
+              <Lock size={18} className="text-amber-300" aria-hidden />
+              Download &ldquo;our eyes only&rdquo; {kind}?
+            </p>
+            <p id="private-gallery-download-warning-body" className="mt-2 text-sm text-slate-300">
+              This {kind} is tagged &ldquo;our eyes only.&rdquo; Downloading saves an unprotected copy{' '}
+              <strong className="font-semibold text-amber-100">outside Beloved</strong>, where other apps and anyone with access to this device may be able to see it.
+            </p>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDownloadBlob('')}
+                disabled={downloadBusy}
+                data-testid="private-gallery-download-cancel"
+                className="min-h-11 flex-1 rounded-2xl bg-white/10 font-semibold text-slate-100 hover:bg-white/15 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDownloadBlob('');
+                  void downloadCurrent();
+                }}
+                disabled={downloadBusy}
+                data-testid="private-gallery-download-confirm"
+                className="min-h-11 flex-1 rounded-2xl bg-amber-600 font-semibold text-white hover:bg-amber-500 disabled:opacity-60"
+              >
+                Download anyway
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

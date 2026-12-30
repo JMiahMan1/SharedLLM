@@ -360,6 +360,37 @@ describe('gallery album payloads', () => {
   }, 30_000);
 });
 
+describe('gallery tag payloads', () => {
+  const A = 'a1'.repeat(16);
+
+  it('a privacy tag opens checked, stays inside the encryption, and drops padding and extra fields', async () => {
+    const { key } = await v1Chat('payload payload');
+    const wire = await sealMessage(key, { t: 'gallery_tag', blob: A, eyes_only: true, tagged_at: 1700 });
+    expect(wire).not.toContain(A);
+    expect(await openMessage(key, wire)).toEqual({ t: 'gallery_tag', blob: A, eyes_only: true, tagged_at: 1700 });
+    const cleared = await sealMessage(key, { t: 'gallery_tag', blob: A, eyes_only: false, tagged_at: 1800, p: '    ', extra: 'x' } as unknown as PrivatePayload);
+    expect(await openMessage(key, cleared)).toEqual({ t: 'gallery_tag', blob: A, eyes_only: false, tagged_at: 1800 });
+    // A nonsense stamp is dropped, not refused.
+    const odd = await sealMessage(key, { t: 'gallery_tag', blob: A, eyes_only: true, tagged_at: -5 } as unknown as PrivatePayload);
+    expect(await openMessage(key, odd)).toEqual({ t: 'gallery_tag', blob: A, eyes_only: true });
+  }, 30_000);
+
+  it('a malformed or foreign tag record is refused', async () => {
+    const { key } = await v1Chat('payload payload');
+    const other = await v1Chat('another password');
+    for (const bad of [
+      { t: 'gallery_tag', blob: 'nope', eyes_only: true },
+      { t: 'gallery_tag', blob: A },
+      { t: 'gallery_tag', blob: A, eyes_only: 'yes' },
+      { t: 'gallery_tag', blob: 12, eyes_only: true },
+    ]) {
+      expect(await openMessage(key, await sealMessage(key, bad as unknown as PrivatePayload))).toBeNull();
+    }
+    const foreign = await sealMessage(other.key, { t: 'gallery_tag', blob: A, eyes_only: true });
+    expect(await openMessage(key, foreign)).toBeNull();
+  }, 30_000);
+});
+
 describe('a text message with a link preview', () => {
   // A real JPEG's first bytes, so the thumbnail check sees a JPEG.
   const JPEG = `data:image/jpeg;base64,${btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70))}`;

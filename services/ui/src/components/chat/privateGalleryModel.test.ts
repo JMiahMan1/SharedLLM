@@ -4,18 +4,22 @@ import type { AudioPayload } from '../../lib/privateChatCrypto';
 import {
   albumRecord,
   buildAlbums,
+  buildEyesOnly,
   buildGallery,
   clampAspect,
   commandOf,
   countLabel,
   filterGallery,
   galleryCommand,
+  galleryDownloadFilename,
   galleryMembership,
   GALLERY_RECORD_BYTES,
   inGallery,
   markRecords,
   padded,
   sortGallery,
+  tagRecord,
+  withEyesOnly,
   startCandidates,
   startRecords,
   groupByDay,
@@ -511,6 +515,68 @@ describe('a voice note in the gallery', () => {
   });
 });
 
+
+describe('"our eyes only" gallery tags', () => {
+  const A = 'a'.repeat(32);
+  const B = 'b'.repeat(32);
+  const C = 'c'.repeat(32);
+  const tagEntry = (id: string, at: number, blob: string, eyesOnly: boolean): OpenedEntry => ({
+    id, at, own: true, byName: 'Alex',
+    payload: { t: 'gallery_tag', blob, eyes_only: eyesOnly },
+  });
+
+  it('a tag record is padded to the one gallery record size and keeps its fields', () => {
+    const record = tagRecord(A, true, 1700);
+    expect(record).toMatchObject({ t: 'gallery_tag', blob: A, eyes_only: true, tagged_at: 1700 });
+    expect(typeof record.p).toBe('string');
+    expect(new TextEncoder().encode(JSON.stringify(record)).length).toBe(GALLERY_RECORD_BYTES);
+  });
+
+  it('the newest tag record per blob wins (server time, then id), and a newer clear removes it', () => {
+    const entries: OpenedEntry[] = [
+      tagEntry('e1', 100, A, true),
+      tagEntry('e2', 100, C, true),
+      tagEntry('e3', 100, C, false), // same time, higher id: cleared
+      tagEntry('e4', 110, B, false),
+      tagEntry('e5', 120, B, true), // newer: tagged
+      tagEntry('e6', 130, A, false), // newer: cleared
+    ];
+    expect([...buildEyesOnly(entries)]).toEqual([B]);
+    // Tie on server time is broken by the entry id, not array order.
+    const tie = [tagEntry('e1', 50, A, false), tagEntry('e2', 50, A, true)];
+    expect([...buildEyesOnly(tie)]).toEqual([A]);
+    expect([...buildEyesOnly([...tie].reverse())]).toEqual([A]);
+  });
+
+  it('ignores unreadable, malformed and foreign records without clearing a valid tag', () => {
+    const entries: OpenedEntry[] = [
+      tagEntry('e1', 100, A, true),
+      { id: 'e2', at: 200, own: false, byName: 'Sam', payload: 'unreadable' },
+      { id: 'e3', at: 300, own: false, byName: 'Sam', payload: { t: 'gallery_tag', blob: 'not-a-blob', eyes_only: false } as never },
+      { id: 'e4', at: 400, own: false, byName: 'Sam', payload: { t: 'gallery_tag', blob: A, eyes_only: 'no' } as never },
+      { id: 'e5', at: 500, own: false, byName: 'Sam', payload: { t: 'gallery_album', id: 'album1234', name: 'x', pictures: [] } },
+    ];
+    expect([...buildEyesOnly(entries)]).toEqual([A]);
+  });
+
+  it('maps tags onto gallery items without touching other items', () => {
+    const items = [item(A), item(B, { eyesOnly: true })];
+    const mapped = withEyesOnly(items, new Set([A, C]));
+    expect(mapped[0].eyesOnly).toBe(true);
+    expect(mapped[1].eyesOnly).toBe(true);
+    expect(items[0].eyesOnly).toBeUndefined();
+    expect(items[1].eyesOnly).toBe(true);
+  });
+
+  it('makes a safe download filename with an extension for the shown media type', () => {
+    expect(galleryDownloadFilename({ name: 'IMG_2016.jpg' } as GalleryItem, 'image/jpeg')).toBe('IMG_2016.jpg');
+    expect(galleryDownloadFilename({ caption: '../../secret name?.png' } as GalleryItem, 'image/png')).toBe('secret name.png');
+    expect(galleryDownloadFilename({ name: 'clip.mov', video: {} as GalleryItem['video'] } as GalleryItem, 'video/mp4')).toBe('clip.mp4');
+    expect(galleryDownloadFilename({} as GalleryItem, 'image/jpeg')).toBe('beloved-photo.jpg');
+    expect(galleryDownloadFilename({ video: {} as GalleryItem['video'] } as GalleryItem, 'video/webm')).toBe('beloved-video.webm');
+    expect(galleryDownloadFilename({ name: '..' } as GalleryItem, 'image/jpeg')).toBe('beloved-photo.jpg');
+  });
+});
 
 describe('automatic AI album', () => {
   it('collects only AI-generated items and stays hidden when there are none', () => {

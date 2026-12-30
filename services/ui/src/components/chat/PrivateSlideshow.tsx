@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ChevronLeft, ChevronRight, Loader2, Maximize, Minimize, Pause, Play, Repeat, RotateCcw, Settings2, Volume2, VolumeX, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Lock, Maximize, Minimize, Pause, Play, Repeat, RotateCcw, Settings2, Volume2, VolumeX, X } from 'lucide-react';
 import type { PrivateVault } from '../../lib/privateChatCrypto';
 import type { GalleryItemStats } from '../../lib/beloved/activity';
 import { playVideoWithSoundFallback } from '../../lib/privateVideoMedia';
@@ -72,6 +72,8 @@ function Slide({
   reduced,
   playing,
   muted,
+  hidden,
+  onReveal,
   onReady,
   onVideoEnd,
   onVideoProgress,
@@ -91,6 +93,9 @@ function Slide({
   reduced: boolean;
   playing: boolean;
   muted: boolean;
+  /** Tagged "our eyes only" and not revealed: blurred, held still until a tap. */
+  hidden: boolean;
+  onReveal?: () => void;
   onReady: () => void;
   onVideoEnd: () => void;
   onVideoProgress: (fraction: number) => void;
@@ -101,7 +106,8 @@ function Slide({
 }) {
   const shown = shownPicture(item);
   const { url, failed } = usePrivatePicture(token, shown.blob, shown.mime, vault);
-  const clip = usePrivateVideo(token, current && item.video ? item.video : null, vault);
+  // A hidden clip is not decrypted or played until revealed, so nothing of it is heard first.
+  const clip = usePrivateVideo(token, current && !hidden && item.video ? item.video : null, vault);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mutedRef = useRef(muted);
   const [loaded, setLoaded] = useState(false);
@@ -191,11 +197,19 @@ function Slide({
       style={{ animation: current ? enter : leave }}
       data-testid={current ? 'private-slideshow-current' : 'private-slideshow-leaving'}
       data-blob={item.blob}
+      data-eyes-only={item.eyesOnly ? 'true' : undefined}
+      data-hidden={hidden ? 'true' : undefined}
       aria-hidden={!current}
     >
       {url && (
         // The same picture, blurred, fills the bars around a picture of another shape.
-        <img src={url} alt="" aria-hidden {...noSave} className="pointer-events-none absolute inset-0 h-full w-full scale-110 select-none object-cover opacity-40 blur-2xl" />
+        <img
+          src={url}
+          alt=""
+          aria-hidden
+          {...noSave}
+          className={`pointer-events-none absolute inset-0 h-full w-full scale-110 select-none object-cover opacity-40 blur-2xl ${hidden ? 'brightness-50' : ''}`}
+        />
       )}
       {item.video && clip.url ? (
         <video
@@ -218,24 +232,44 @@ function Slide({
             if (v.duration > 0) onVideoProgress(v.currentTime / v.duration);
             if (videoMaxSeconds > 0 && v.currentTime >= videoMaxSeconds) onVideoEnd();
           }}
-          className="relative max-h-full max-w-full select-none object-contain"
+          className={`relative max-h-full max-w-full select-none object-contain ${hidden ? 'pointer-events-none blur-2xl brightness-75' : ''}`}
           data-testid="private-slideshow-video"
         />
       ) : url ? (
         <img
           src={url}
-          alt={item.caption || (item.video ? 'Video' : 'Photo')}
+          alt={hidden ? '' : item.caption || (item.video ? 'Video' : 'Photo')}
           {...noSave}
+          aria-hidden={hidden || undefined}
           onLoad={() => setLoaded(true)}
           style={kenStyle}
           // Fills the screen at its own shape, small pictures scaled up like any slideshow.
-          className="pointer-events-none relative h-full w-full select-none object-contain [-webkit-touch-callout:none]"
+          className={`pointer-events-none relative h-full w-full select-none object-contain [-webkit-touch-callout:none] ${hidden ? 'blur-2xl brightness-75' : ''}`}
           data-testid="private-slideshow-photo"
         />
       ) : failed ? (
         <p className="relative text-sm text-slate-400">This picture could not be opened.</p>
       ) : (
         <Loader2 size={28} className="relative animate-spin text-white/70" />
+      )}
+      {hidden && current && (
+        <button
+          type="button"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onReveal?.();
+          }}
+          aria-label="Our eyes only. Tap to reveal"
+          data-testid="private-slideshow-reveal"
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950/45 p-4 text-center text-white backdrop-blur-md"
+        >
+          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 ring-1 ring-white/20" aria-hidden>
+            <Lock size={26} />
+          </span>
+          <span className="text-sm font-semibold">Our eyes only</span>
+          <span className="text-xs text-slate-300">Tap to reveal</span>
+        </button>
       )}
       {current && videoProblem && (
         <p
@@ -274,12 +308,15 @@ export default function PrivateSlideshow({
   onSettingsChange,
   onOrderChange,
   stats,
+  previewAll = false,
   onClose,
 }: {
   token: string;
   vault: PrivateVault;
   /** What to show: the pictures the start sheet chose. */
   items: GalleryItem[];
+  /** Device-local "Preview ALL photos": show "our eyes only" items without blur. */
+  previewAll?: boolean;
   /** The order the start sheet chose. */
   order?: SlideshowOrder;
   /** The picture to keep first when the order is "From this picture". */
@@ -308,6 +345,17 @@ export default function PrivateSlideshow({
   const [direction, setDirection] = useState(1);
   // The clip on screen that cannot play: the show says why on the slide, then moves on.
   const [videoFailed, setVideoFailed] = useState<{ blob: string; reason: string } | null>(null);
+  // "Our eyes only" slides stay blurred until tapped (or previewAll is on).
+  const [revealed, setRevealed] = useState<Set<string>>(() => new Set());
+  const reveal = useCallback((blob: string) => {
+    setRevealed((current) => {
+      if (current.has(blob)) return current;
+      const next = new Set(current);
+      next.add(blob);
+      return next;
+    });
+    setControls(true);
+  }, []);
 
   // The order, and where in it we are. Each entry keeps its gallery item beside
   // the few facts the order sorts on.
@@ -329,6 +377,7 @@ export default function PrivateSlideshow({
   const entry = orderList[position] ?? orderList[0];
   const item = entry?.item;
   const upcoming = orderList[stepSlideshow(position, orderList.length, 1, settings.loop) ?? position]?.item;
+  const hidden = Boolean(item?.eyesOnly && !previewAll && !revealed.has(item.blob));
 
   const goTo = useCallback(
     (delta: number, fromUser = false) => {
@@ -363,11 +412,12 @@ export default function PrivateSlideshow({
   const markMutedFallback = useCallback(() => setMuted(true), []);
 
   // A photo stays up for the chosen time once it is on screen; a clip advances when it ends.
+  // A hidden "our eyes only" slide waits for a tap to reveal (or Next), so it is never rushed past.
   useEffect(() => {
-    if (!playing || !ready || !item || item.video) return undefined;
+    if (!playing || !ready || !item || item.video || hidden) return undefined;
     const timer = window.setTimeout(() => goTo(1), settings.interval * 1000);
     return () => window.clearTimeout(timer);
-  }, [playing, ready, item, settings.interval, goTo]);
+  }, [playing, ready, item, settings.interval, goTo, hidden]);
 
   // A clip that cannot play would hold the show forever (it never ends): leave its note up a moment, then go on.
   const failedHere = Boolean(item && videoFailed?.blob === item.blob);
@@ -551,6 +601,7 @@ export default function PrivateSlideshow({
             reduced={reduced}
             playing={false}
             muted={muted}
+            hidden={Boolean(previous.eyesOnly && !previewAll && !revealed.has(previous.blob))}
             onReady={() => {}}
             onVideoEnd={() => {}}
             onVideoProgress={() => {}}
@@ -571,6 +622,8 @@ export default function PrivateSlideshow({
           reduced={reduced}
           playing={playing}
           muted={muted}
+          hidden={hidden}
+          onReveal={() => reveal(item.blob)}
           onReady={markReady}
           onVideoEnd={() => playing && goTo(1)}
           onVideoProgress={setVideoProgress}

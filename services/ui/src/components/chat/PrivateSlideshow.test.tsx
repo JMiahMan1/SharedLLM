@@ -33,13 +33,20 @@ function item(blob: string, video = false): GalleryItem {
 
 const ITEMS = [item('v'.repeat(32), true), item('p'.repeat(32))];
 
-function show(onClose = vi.fn(), onSettingsChange = vi.fn(), settings: Partial<SlideshowSettings> = {}, items: GalleryItem[] = ITEMS) {
+function show(
+  onClose = vi.fn(),
+  onSettingsChange = vi.fn(),
+  settings: Partial<SlideshowSettings> = {},
+  items: GalleryItem[] = ITEMS,
+  previewAll = false,
+) {
   const rendered = render(
     <PrivateSlideshow
       token="roomP"
       vault={vault}
       items={items}
       settings={{ ...DEFAULT_SLIDESHOW_SETTINGS, ...settings }}
+      previewAll={previewAll}
       onSettingsChange={onSettingsChange}
       onClose={onClose}
     />,
@@ -216,6 +223,36 @@ describe('private slideshow: closing', () => {
       window.history.back();
     });
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('private slideshow: "our eyes only" items', () => {
+  it('blurs tagged slides, waits for a tap to reveal, then plays on', async () => {
+    const tagged: GalleryItem = { ...item('t'.repeat(32)), eyesOnly: true };
+    show(vi.fn(), vi.fn(), {}, [tagged, ITEMS[1]]);
+    const current = screen.getByTestId('private-slideshow-current');
+    expect(current).toHaveAttribute('data-hidden', 'true');
+    expect(screen.getByTestId('private-slideshow-reveal')).toBeTruthy();
+    // It is held, not rushed past while hidden.
+    await act(async () => {
+      vi.advanceTimersByTime(12_000);
+    });
+    expect(position()).toBe('1 of 2');
+    fireEvent.click(screen.getByTestId('private-slideshow-reveal'));
+    expect(screen.queryByTestId('private-slideshow-reveal')).toBeNull();
+    expect(screen.getByTestId('private-slideshow-current')).not.toHaveAttribute('data-hidden');
+    fireEvent.load(screen.getByTestId('private-slideshow-photo'));
+    await act(async () => {
+      vi.advanceTimersByTime(6_000);
+    });
+    expect(position()).toBe('2 of 2');
+  });
+
+  it('shows tagged slides unblurred when Preview ALL photos is on', () => {
+    const tagged: GalleryItem = { ...item('t'.repeat(32)), eyesOnly: true };
+    show(vi.fn(), vi.fn(), {}, [tagged], true);
+    expect(screen.getByTestId('private-slideshow-current')).not.toHaveAttribute('data-hidden');
+    expect(screen.queryByTestId('private-slideshow-reveal')).toBeNull();
   });
 });
 

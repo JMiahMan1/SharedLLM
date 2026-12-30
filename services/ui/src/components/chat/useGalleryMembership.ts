@@ -8,7 +8,7 @@ import { api } from '../../services/api';
 import { isAnimatedImage } from '../../lib/animatedImage';
 import { randomBytes, type PrivateVault } from '../../lib/privateChatCrypto';
 import type { TalkMessage } from './chatModel';
-import { albumRecord, galleryMembership, markRecords, startRecords, type GalleryAlbumView, type GalleryMembership, type Opened, type OpenedEntry } from './privateGalleryModel';
+import { albumRecord, galleryMembership, markRecords, startRecords, tagRecord, type GalleryAlbumView, type GalleryMembership, type Opened, type OpenedEntry } from './privateGalleryModel';
 
 export function useGalleryEntries(token: string, vault: PrivateVault) {
   const entries = useQuery({
@@ -115,4 +115,13 @@ export async function recordAlbum(
 /** Remove an album: a sealed record with an empty name, which buildAlbums reads as gone. */
 export async function removeAlbum(token: string, vault: PrivateVault, id: string): Promise<void> {
   await recordAlbum(token, vault, { id, name: '', pictures: [] });
+}
+
+/**
+ * Tag a gallery photo or clip "our eyes only" (or clear it): a sealed, padded
+ * gallery entry. Either spouse may write one; the newest record wins.
+ */
+export async function recordGalleryTag(token: string, vault: PrivateVault, blob: string, eyesOnly: boolean): Promise<void> {
+  const record = tagRecord(blob, eyesOnly, Math.floor(Date.now() / 1000));
+  await api.addPrivateGalleryEntry(token, await vault.seal(record));
 }

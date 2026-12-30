@@ -15,6 +15,7 @@ import {
   type GalleryEdit,
   type GalleryMark,
   type GalleryStart,
+  type GalleryTag,
   type PrivatePayload,
   type VideoPayload,
 } from '../../lib/privateChatCrypto';
@@ -60,6 +61,8 @@ export interface GalleryItem {
   sha256?: string;
   /** The edit shown in place of the original (the newest edit record, unless it went back to the original). */
   edit?: ShownEdit;
+  /** True when tagged "our eyes only" (sealed gallery_tag record): blurred until revealed. */
+  eyesOnly?: boolean;
 }
 
 /** What a gallery picture shows when it has been edited: the edited blob (the original `blob` is kept as it is). */
@@ -571,7 +574,7 @@ export function bareRecordBytes(record: object): number {
  * in UTF-8 bytes, not characters, so a record with words in it (an edit's
  * text overlay) seals to the same size as every other.
  */
-export function padded<T extends GalleryMark | GalleryStart | GalleryEdit | GalleryAlbum>(record: T): T & { p: string } {
+export function padded<T extends GalleryMark | GalleryStart | GalleryEdit | GalleryAlbum | GalleryTag>(record: T): T & { p: string } {
   return { ...record, p: ' '.repeat(Math.max(0, GALLERY_RECORD_BYTES - bareRecordBytes(record))) };
 }
 
@@ -674,4 +677,81 @@ export function albumRecord(album: { id: string; name: string; cover?: string; p
     pictures: [...album.pictures],
     ...(album.updated_at ? { updated_at: album.updated_at } : {}),
   });
+}
+
+/** The sealed-to-be record that tags a photo/clip "our eyes only" (or clears it). */
+export function tagRecord(blob: string, eyesOnly: boolean, taggedAt = Math.floor(Date.now() / 1000)): GalleryTag & { p: string } {
+  return padded({ t: 'gallery_tag', blob, eyes_only: eyesOnly, tagged_at: taggedAt });
+}
+
+/**
+ * The blobs tagged "our eyes only", from the opened gallery entries: the newest
+ * record for each blob (server time, then id) wins, and a newer clear removes
+ * it. Malformed or foreign records (unreadable entries) are ignored.
+ */
+export function buildEyesOnly(entries: readonly OpenedEntry[]): Set<string> {
+  const newest = new Map<string, { at: number; id: string; eyesOnly: boolean }>();
+  for (const entry of entries) {
+    const payload = entry.payload;
+    if (payload === 'unreadable' || payload.t !== 'gallery_tag') continue;
+    if (typeof payload.blob !== 'string' || !/^[0-9a-f]{32}$/.test(payload.blob)) continue;
+    if (typeof payload.eyes_only !== 'boolean') continue;
+    const at = Number.isFinite(entry.at) ? entry.at : 0;
+    const current = newest.get(payload.blob);
+    const better = !current || at > current.at || (at === current.at && entry.id > current.id);
+    if (better) newest.set(payload.blob, { at, id: entry.id, eyesOnly: payload.eyes_only });
+  }
+  return new Set([...newest].filter(([, slot]) => slot.eyesOnly).map(([blob]) => blob));
+}
+
+/** The gallery's items with their "our eyes only" tags applied. */
+export function withEyesOnly(items: GalleryItem[], eyesOnly: ReadonlySet<string>): GalleryItem[] {
+  if (!eyesOnly.size) return items;
+  return items.map((item) => (eyesOnly.has(item.blob) ? { ...item, eyesOnly: true } : item));
+}
+
+const DOWNLOAD_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/3gpp': '3gp',
+};
+
+const MEDIA_EXTENSION = /\.(?:jpe?g|png|gif|webp|heic|heif|mp4|m4v|mov|webm|3gp|mkv)$/i;
+
+/**
+ * A safe file name for downloading a gallery photo or clip: no folder
+ * separators, control or reserved characters, a sensible length, and an
+ * extension matching the decrypted bytes (the shown edit's type for a photo).
+ */
+export function galleryDownloadFilename(
+  item: Pick<GalleryItem, 'name' | 'caption' | 'video'>,
+  mime: string,
+): string {
+  const baseMime = String(mime || '').split(';')[0].trim().toLowerCase();
+  const ext = DOWNLOAD_EXTENSIONS[baseMime] ?? (item.video ? 'mp4' : 'jpg');
+  const fallback = item.video ? 'beloved-video' : 'beloved-photo';
+  const cleaned = [...String(item.name || item.caption || '')]
+    .map((ch) => {
+      const code = ch.codePointAt(0) ?? 0;
+      if (code < 0x20 || code === 0x7f) return ' ';
+      return /[\\/:*?"<>|]/.test(ch) ? ' ' : ch;
+    })
+    .join('');
+  let base = cleaned
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(MEDIA_EXTENSION, '')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+    .slice(0, 100)
+    .trim();
+  base = base.replace(/[.\s]+$/g, '');
+  return `${base || fallback}.${ext}`;
 }
