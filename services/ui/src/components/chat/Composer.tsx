@@ -194,15 +194,19 @@ export default function Composer({
   // already written, into the tray until Send. Not while a sent message is being edited: it
   // waits for the person's own next message.
   const onStageRef = useRef(onStage);
+  const activeTokenRef = useRef(token);
   useEffect(() => {
     onStageRef.current = onStage;
+    activeTokenRef.current = token;
   });
+  const shareTakeGen = useRef(0);
   useEffect(() => {
     if (!drafts || !token || editingNow) return;
-    let live = true;
+    const effectToken = token;
     const take = () => {
       const shared = takeStagedShare(token);
       if (!shared) return;
+      const gen = ++shareTakeGen.current;
       const sharedText = shared.text;
       if (typeof sharedText === 'string' && sharedText.length > 0) {
         setDraft((written) => (written ? `${written}\n${sharedText}` : sharedText));
@@ -210,14 +214,15 @@ export default function Composer({
       const attachments = shared.attachments || [];
       if (attachments.length > 0) {
         void Promise.all(attachments.map(sharedAttachmentFile)).then((files) => {
-          if (live) onStageRef.current(files);
+          if (shareTakeGen.current === gen && activeTokenRef.current === effectToken) {
+            onStageRef.current(files);
+          }
         });
       }
     };
     queueMicrotask(take);
     const unsubscribe = subscribeStagedShare(take);
     return () => {
-      live = false;
       unsubscribe();
     };
   }, [drafts, token, editingNow]);
