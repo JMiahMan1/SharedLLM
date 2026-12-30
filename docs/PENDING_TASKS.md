@@ -26,14 +26,18 @@ review). When it ships it moves to the [feature map](FEATURE_MAP.md) and to
 
 ## P0 — safety & parity
 
-### Media overhaul, phase 8: real-device checks (ui / Android)
+### Media overhaul, phase 8: real-device checks (ui / Android) - in progress
 
 - Background playback on a real phone: the native hand-off
-  (`NativeSendspinPlayer`, `MediaPlaybackService`) is built and
-  emulator-verified; still needs a swipe-away check on a real phone with a
-  live server, and the home-screen widget transport check on a real phone
-  (`docs/MEDIA_OVERHAUL.md` §9.4 device checklist). Depends on: a real phone +
-  live server. Owner: ui.
+  (`NativeSendspinPlayer`, `MediaPlaybackService`) is built and the code is
+  committed (commits `0a103f74d`, `9c79361b6`, `e4c77bf7f`). JVM/tests exist
+  (`SendspinProtocolTest.java`, `MediaHandOffTest.java`, Robolectric) but the
+  real-phone swipe-away check and the home-screen widget transport check per
+  `docs/MEDIA_OVERHAUL.md` §9.4 device checklist are still pending; depends on:
+  a real phone + live server. Owner: ui.
+- Waits for: real phone with live server to perform the swipe-away check,
+  home-screen widget transport check (§9.4 device checklist), and Phase 9
+  release (full hermetic E2E + LIVE=1 run + UI version bump).
 - Phase 9 release: full hermetic E2E run plus one `LIVE=1` run, then the UI
   version bump (`docs/MEDIA_OVERHAUL.md` phase 9;
   `docs/MEDIA_OVERHAUL_QA.md` is 53/53 PASS today). Depends on: the device
@@ -1025,6 +1029,40 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   state and are never sent late) and the `coach` preference switch. Nudges go
   to the individual only; tests `services/health/tests/test_coaching.py`
   (+ a dispatch test in `services/automation/tests/test_scheduler.py`).
+
+- Media overhaul phase 8: native handoff completed (2026-10-24, `0a103f74d`):
+  `Android: music carries on natively when the app is swiped away` —
+  `NativeSendspinPlayer` connects to the same gateway Sendspin socket under the
+  same player id and name, asks for raw 16-bit PCM only (no decoder), keeps MA's
+  clock with `client/time` bursts (shortest round trip wins,
+  `SendspinProtocol.ClockSync`), writes each chunk to an `AudioTrack` when its
+  server timestamp is due, and resumes the queue with a controller `play`.
+  Notification, lock-screen and headset buttons go to it as controller commands
+  while it runs; a partial wake lock and a Wi-Fi lock are held only then.
+  Opening the app calls `JarvisMedia.reclaim()`: the native player says
+  `client/goodbye` (`restart`) and the web player carries on. Verified on an
+  Android 15 emulator against a mock Sendspin server (handshake, time sync,
+  PCM playback through an active `AudioTrack`, play/next/pause from the
+  notification, hand-back); `SendspinProtocolTest` covers the frames, chunk
+  parsing and clock maths. Also hardened in commits `9c79361b6`
+  (`fix(ui): harden native media handoff for real-device swipe-away`) and
+  `e4c77bf7f` (`fix(ui): commit native media hand-off hardening and hand-off
+  test`) which dispatch the native handoff directly when the foreground service
+  instance is already running, with `MediaHandOffTest` (Robolectric) covering
+  idle/running-instance/fresh-process hand-off paths.
+
+- Media overhaul phase 8: widget BUG-55 fix (2026-10-24, `6ffc645de`):
+  The Android media widget now sends transport commands with the shown player's
+  `entity_id` so every press is an HTTP 200 instead of 422; the widget no longer
+  prints JSON nulls as "null" (`detail.active` parsing); MA error frames on read
+  endpoints are now surfaced as errors instead of silently empty lists; an
+  MAudiobook's cover and duration now survive both the last-played and the
+  library-list paths; the store remembers the Sendspin id and drops player events
+  for it so a later update cannot re-add it. Tests: `services/ui/src/features/media/__tests__/mediaStore.test.ts`.
+
+- Media overhaul phase 8: background-task manager listener cleanup (2026-10-25, `fe46f739f`, `21e7f6595`):
+  The background-task manager now removes only its own listener handles, fixing
+  BUG-67. Files: `services/ui/src/main.tsx`, `services/ui/src/test/mainAppListeners.test.ts`. Owner: ui.
 
 - Shared goals + conflict-repair prompts (Beloved, gateway): added sealed
   `goal` record kind (E2EE envelope, couple-only, admin excluded, shared by
