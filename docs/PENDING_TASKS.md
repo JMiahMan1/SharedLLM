@@ -944,17 +944,6 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   `--dry-run` remains for wiring-only checks. Hermetic tests:
   `services/wake_word/tests/test_evaluate.py`. Real quiet-window training and
   evaluation on held-out real child clips still wait for the device/clips.
-
-- Wake-word pipeline ships end-to-end (gateway + training box):
-  `services/wake_word/` implements the full pipeline: dataset preparation
-  (`dataset.py`) with deterministic speaker/take/style splits, training
-  orchestration (`train.py`) with checkpoint/resume and GPU caps, evaluation
-  gating (`evaluate.py`) with FA/hour and child recall thresholds, HomeHub
-  export (`export.py`) with hassmic validation, and publish (`publish.py`)
-  path. Capture is shipped in `services/gateway/wake_voice.py` (clips, opt-in
-  turns, export). All 121 hermetic tests in `services/wake_word/tests/` pass,
-  covering dataset loading, training, evaluation, export, and publish paths.
-  Owner: gateway + training box. See `docs/WAKE_WORD_TRAINING.md`.
 - Garden preserving that fits what the household has (garden + ui) shipped
   (2026-12-29): the household ticks equipment it already owns on the garden
   profile (`equipment_owned` on `/profile`, data-driven equipment catalog in
@@ -964,6 +953,10 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   every way stays available; a vacuum sealer is never required. Tests:
   `services/garden/tests/test_preservation_equipment.py`. Owner: garden + ui.
 - Readable labels (Weather, Cameras): raised sub-12px labels to 12px in `services/ui/src/pages/Weather.tsx`, `services/ui/src/pages/Cameras.tsx` and `services/ui/src/components/weather/` (hero, tiles, planner, forecast, sun arc, detail sheet, energy line), removed truncation that hid camera and place names, and added 100%/130% readable-label browser tests in `services/ui/e2e/layout/weather-labels.spec.ts` and `services/ui/e2e/layout/cameras-labels.spec.ts` (hermetic-mobile/desktop/tablet projects). Curator page, Jarvis Lab and Automations were already covered by `services/ui/e2e/layout/curator-lab-automations-labels.spec.ts`; the Family calls tab is covered by `services/ui/e2e/layout/family-labels.spec.ts`.
+
+- Wake-word pipeline ships end-to-end (gateway + training box): `services/wake_word/` implements the full pipeline: dataset preparation (`dataset.py`) with deterministic speaker/take/style splits, training orchestration (`train.py`) with checkpoint/resume and GPU caps, evaluation gating (`evaluate.py`) with FA/hour and child recall thresholds, HomeHub export (`export.py`) with hassmic validation, and publish (`publish.py`) path. Capture is shipped in `services/gateway/wake_voice.py` (clips, opt-in turns, export). All 121 hermetic tests in `services/wake_word/tests/` pass, covering dataset loading, training, evaluation, export, and publish paths. Owner: gateway + training box. See `docs/WAKE_WORD_TRAINING.md`.
+
+- Readable labels (Weather, Cameras):
 
 - Music Assistant password exchange in the token flow (identity) shipped
   (2026-12-22): `POST /api/users/{username}/service-token` now accepts
