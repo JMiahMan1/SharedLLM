@@ -84,11 +84,11 @@ export default function DetailTiles({
               className="glass-panel group flex min-h-[118px] w-full flex-col gap-1.5 rounded-2xl p-3 text-left transition-colors hover:border-sky-400/30 hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
             >
               <span className="flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                <span className="flex min-w-0 items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-slate-400">
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-sky-400/10 ring-1 ring-inset ring-sky-400/15">
                     <Icon size={12} className="text-sky-300" aria-hidden="true" />
                   </span>
-                  <span className="truncate">{label}</span>
+                  <span>{label}</span>
                 </span>
                 <ChevronRight
                   size={14}
@@ -105,7 +105,7 @@ export default function DetailTiles({
                     nowTs={nowTs}
                     offsetSeconds={offset}
                     use24h={use24h}
-                    labelClassName="text-[11px] text-slate-300"
+                    labelClassName="text-xs text-slate-300"
                   />
                 </span>
               ) : key === 'moon' ? (
@@ -119,7 +119,7 @@ export default function DetailTiles({
                   />
                   <span className="min-w-0">
                     <span className="block text-sm font-bold leading-tight text-white">{info.value}</span>
-                    <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">{info.sub}</span>
+                    <span className="mt-0.5 block text-xs leading-snug text-slate-400">{info.sub}</span>
                   </span>
                 </span>
               ) : missing ? (
@@ -131,11 +131,11 @@ export default function DetailTiles({
                   <span className="block break-words text-[22px] font-bold leading-none tracking-tight text-white tabular-nums">
                     {info.value}
                   </span>
-                  <span className="mt-1 block text-[11px] leading-snug text-slate-400">{info.sub}</span>
+                  <span className="mt-1 block text-xs leading-snug text-slate-400">{info.sub}</span>
                 </span>
               )}
 
-              <span className="mt-auto line-clamp-2 text-[11px] leading-snug text-slate-400">
+              <span className="mt-auto break-words text-xs leading-snug text-slate-400">
                 {key === 'sun' ? (missing ? info.sub : `${info.value} of daylight.`) : info.hint}
               </span>
             </button>

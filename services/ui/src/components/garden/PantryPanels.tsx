@@ -143,6 +143,9 @@ export function PreservationCropCard({ crop }: { crop: PreservationCrop }) {
         {crop.methods.map((method) => (
           <li key={method.method} className="text-xs text-slate-300">
             <span className="text-white">{method.label}</span>
+            {method.fits_equipment ? (
+              <span className="ml-2 text-xs px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">Fits what you have</span>
+            ) : null}
             {method.blanching_minutes ? ` | blanch ${method.blanching_minutes} min` : ''}
             {method.storage ? ` | ${method.storage}` : ''}
             {method.requires_acidification ? ' | acidify (tested recipe)' : ''}
@@ -408,6 +411,20 @@ export function PantryTab({
     queryFn: () => api.gardenPreservationAdvice({ days: 28 }),
     staleTime: 120_000,
   });
+  const profileQuery = useQuery({
+    queryKey: ['garden-profile'],
+    queryFn: () => api.gardenGetProfile(),
+    staleTime: 120_000,
+  });
+  const saveEquipment = useMutation({
+    mutationFn: (equipment_owned: string[]) => api.gardenUpdateProfile({ equipment_owned }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['garden-profile'] });
+      void queryClient.invalidateQueries({ queryKey: ['garden-preservation-advice'] });
+      toast.success('Equipment saved');
+    },
+    onError: () => toast.error('Could not save equipment'),
+  });
   const pantryQuery = useQuery({
     queryKey: ['garden-pantry'],
     queryFn: () => api.gardenListPantryBatches(),
@@ -476,6 +493,63 @@ export function PantryTab({
             </button>
           )}
         </div>
+
+        {(advice?.equipment_catalog?.length ?? 0) > 0 && (
+          <details className="mb-3 rounded-lg border border-white/10 bg-slate-950/30 p-3">
+            <summary className="cursor-pointer text-xs font-semibold text-slate-200">
+              Equipment you have
+              <span className="ml-2 font-normal text-slate-400">
+                {(advice?.equipment_owned?.length ?? 0) === 0
+                  ? 'None ticked yet'
+                  : `${advice?.equipment_owned?.length ?? 0} ticked`}
+              </span>
+            </summary>
+            <p className="mt-2 text-xs text-slate-400">
+              Tick what you already own. The shopping list leaves those out and adds the parts that go with them.
+              Ways that fit what you have show up first. Every way stays available.
+            </p>
+            <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1">
+              {(advice?.equipment_catalog ?? []).map((item) => {
+                const owned = advice?.equipment_owned ?? profileQuery.data?.equipment_owned ?? [];
+                const checked = owned.includes(item.key);
+                return (
+                  <li key={item.key}>
+                    <label className="flex items-center gap-2 min-h-11 px-2 rounded-lg hover:bg-white/5 text-xs text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!canEdit || saveEquipment.isPending}
+                        onChange={(e) => {
+                          const next = e.target.checked
+                            ? [...owned, item.key]
+                            : owned.filter((k) => k !== item.key);
+                          saveEquipment.mutate(next);
+                        }}
+                        className="rounded bg-slate-800 border-slate-600 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            {!canEdit && (
+              <p className="mt-2 text-xs text-slate-500">An adult can change this.</p>
+            )}
+          </details>
+        )}
+
+        {((advice?.prep_checklist.left_out?.length ?? 0) > 0 || (advice?.prep_checklist.added_for_equipment?.length ?? 0) > 0) && (
+          <div className="mb-3 text-xs text-slate-400 space-y-1">
+            {(advice?.prep_checklist.left_out?.length ?? 0) > 0 && (
+              <p>Left off the list because you have it: {advice?.prep_checklist.left_out?.join(', ')}.</p>
+            )}
+            {(advice?.prep_checklist.added_for_equipment?.length ?? 0) > 0 && (
+              <p>Added for the equipment you have: {advice?.prep_checklist.added_for_equipment?.join(', ')}.</p>
+            )}
+          </div>
+        )}
+
         {(advice?.crops.length ?? 0) === 0 ? (
           <p className="text-xs text-slate-400">
             Plant a vegetable, fruit or herb to see preservation methods and USDA safety notes.

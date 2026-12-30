@@ -181,7 +181,7 @@ export interface UserWorkspaceQuotaRow {
  * Where a workspace's files live. Both git modes are git-only; "git" follows its
  * remote (push webhooks fast-forward it), local_git_authoritative does not.
  */
-export type WorkspaceMode = 'everything' | 'music' | 'writing' | 'code' | 'pictures' | 'slides' | 'games';
+export type WorkspaceMode = 'everything' | 'music' | 'writing' | 'code' | 'pictures' | 'slides' | 'games' | 'social';
 
 export type WorkspaceSyncMode = 'local_git_authoritative' | 'git' | 'nextcloud' | 'git_and_nextcloud';
 export type WorkspaceSyncDirection = 'both' | 'push' | 'pull';
@@ -6570,6 +6570,7 @@ export interface GardenProfile {
   preservation_prefs: string | null;
   daily_digest_time: string | null;
   yard_canvas_json: string | null;
+  equipment_owned?: string[];
   created_at: string;
   updated_at: string;
 }
@@ -6959,6 +6960,8 @@ export interface PreservationMethodAdvice {
   blanching_minutes: number | null;
   requires_acidification: boolean;
   supplies: string[];
+  /** True when the household owns equipment that supports this method. */
+  fits_equipment?: boolean;
 }
 
 export interface PreservationCrop {
@@ -6995,6 +6998,14 @@ export interface PreservationCombo {
   supplies: string[];
 }
 
+export interface PreservationEquipment {
+  key: string;
+  label: string;
+  covers_supplies?: string[];
+  adds_supplies?: string[];
+  supports_methods?: string[];
+}
+
 export interface PrepChecklist {
   horizon_days: number;
   crops: string[];
@@ -7003,6 +7014,9 @@ export interface PrepChecklist {
   count: number;
   items: string[];
   categories: { key: string; label: string; items: string[] }[];
+  equipment_owned?: string[];
+  left_out?: string[];
+  added_for_equipment?: string[];
 }
 
 export interface PreservationAdviceResponse {
@@ -7012,6 +7026,8 @@ export interface PreservationAdviceResponse {
   crops: PreservationCrop[];
   combos: PreservationCombo[];
   prep_checklist: PrepChecklist;
+  equipment_catalog?: PreservationEquipment[];
+  equipment_owned?: string[];
   safety_sources: string[];
 }
 

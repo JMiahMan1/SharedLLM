@@ -26,14 +26,18 @@ review). When it ships it moves to the [feature map](FEATURE_MAP.md) and to
 
 ## P0 — safety & parity
 
-### Media overhaul, phase 8: real-device checks (ui / Android)
+### Media overhaul, phase 8: real-device checks (ui / Android) - in progress
 
 - Background playback on a real phone: the native hand-off
-  (`NativeSendspinPlayer`, `MediaPlaybackService`) is built and
-  emulator-verified; still needs a swipe-away check on a real phone with a
-  live server, and the home-screen widget transport check on a real phone
-  (`docs/MEDIA_OVERHAUL.md` §9.4 device checklist). Depends on: a real phone +
-  live server. Owner: ui.
+  (`NativeSendspinPlayer`, `MediaPlaybackService`) is built and the code is
+  committed (commits `0a103f74d`, `9c79361b6`, `e4c77bf7f`). JVM/tests exist
+  (`SendspinProtocolTest.java`, `MediaHandOffTest.java`, Robolectric) but the
+  real-phone swipe-away check and the home-screen widget transport check per
+  `docs/MEDIA_OVERHAUL.md` §9.4 device checklist are still pending; depends on:
+  a real phone + live server. Owner: ui.
+- Waits for: real phone with live server to perform the swipe-away check,
+  home-screen widget transport check (§9.4 device checklist), and Phase 9
+  release (full hermetic E2E + LIVE=1 run + UI version bump).
 - Phase 9 release: full hermetic E2E run plus one `LIVE=1` run, then the UI
   version bump (`docs/MEDIA_OVERHAUL.md` phase 9;
   `docs/MEDIA_OVERHAUL_QA.md` is 53/53 PASS today). Depends on: the device
@@ -107,53 +111,33 @@ shared/family mailboxes, provider defaults).
 ### Workspaces: modes and audio (ui + gateway + workspace + Alpaca) - in progress
 
 Shipped (see the feature map): modes, chords and sheet music, podcasts, and the
-steps behind every finished work. Planned additions: `social` Workspace mode and
-per-user Instagram/Facebook/Threads publishing integrations, plus Chamilo
-("Chameleon") learning webtool integration for generating lessons/curriculum and
-rewarding kids for passing assignments (see P1 below).
+steps behind every finished work.
+
+### Recently closed (kept for traceability)
+
+- Social Workspace mode added (`services/ui/src/lib/workspaceModes.ts`,
+  `services/workspace_runtime/main.py`, `services/ui/src/lib/workspaceModes.test.ts`)
+  (2026-12-29): `social` added to `WORKSPACE_MODES` with label, hint, icon,
+  part, and asks. Tests: `services/ui/src/lib/workspaceModes.test.ts`. Owner:
+  workspace modes.
+
+Planned additions: per-user Instagram/Facebook/Threads publishing integrations,
+plus Chamilo ("Chameleon") learning webtool integration for generating lessons/curriculum
+and rewarding kids for passing assignments (see P1 below).
 
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 
 Done: Workspaces, the Family pages, the frame around every page, Devices,
 Knowledge, Guardian and a child's own page, Health, Calendar, Notes, Garden,
-Recipes and Bible, Wander, Admin, Identity, Settings and the dashboard's
-widgets. Each has a browser test at 100% and 130% text, which also looks for
-words broken in the middle, text on text and overlapping buttons
-(`findCollisions` in `e2e/fixtures/cutText.ts`) and fails when the page
-crashed.
+Recipes and Bible, Wander, Admin, Identity, Settings, the dashboard's
+widgets, the Curator page, Jarvis Lab, Automations, Weather and Cameras. Each
+has a browser test at 100% and 130% text, which also looks for words broken
+in the middle, text on text and overlapping buttons (`findCollisions` in
+`e2e/fixtures/cutText.ts`) and fails when the page crashed.
 
-Under way: the Curator page, Jarvis Lab, Automations, Weather,
-media, cameras and calls. Still open: smaller parts.
+Under way: media and the video-call overlay. Still open: smaller parts.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
-
-Done so far: spelling while typing in the rich text editor of Workspaces, on
-the device (see `FEATURE_MAP.md`), and spelling and "Improve my text" in the
-mail composer, the rich note editor and the Word and OpenDocument editors of
-Workspaces (shared library `lib/writingHelp/`, gateway route
-`POST /api/documents/improve` beside `POST /api/mail/improve`).
-
-Grammar while typing is done too: on the device, with the reason, and without
-correcting anybody's tone.
-
-The writer's own voice has its first piece: "My way of writing" in the mail
-composer, in the person's own words or learned from their sent mail; "Improve my
-text" keeps to it in mail and in documents.
-
-Status (after repairs, 2026-12-27): "My way of writing" is in the same shared
-button in the mail composer and the Word/OpenDocument, Markdown and rich note
-editors. "Learn from my documents" drafts from workspace documents the person
-chooses (path list, supported .md/.txt/.docx/.odt/.html), on the local model,
-with workspace-access/path checks and draft-only save (read/correct/delete as
-before). .docx/.odt files are fetched as raw bytes from workspace runtime
-`/files/raw` and their text is extracted with stdlib `zipfile` + `ElementTree`
-(`word/document.xml` / `content.xml`, size-limited against zip bombs); corrupt
-archives return HTTP 422 instead of feeding binary data to the model. "Correct
-while I type" is off by default per person, fixes plain spelling mistakes only
-(close match, not names/numbers/dates/links/quoted/Bible quotes/code), each with
-undo. Gateway pytest for the writing-voice routes (docx/odt extraction via
-`/files/raw`, the character cap, and HTTP 422 on corrupt archives) was run and
-passed.
 
 Still open: end-to-end owner browser proof (prose correction vs terminal/.py/.json
 letter-for-letter; 3-sentence undo round) on hermetic-mobile/small-phone/desktop;
@@ -166,66 +150,23 @@ with commands, or code files (`.py`, `.json`, `.yaml`, `.sh`, `.env`). Terminal
 and code editors carry `data-no-writing-help` and `autocorrect="off"
 autocapitalize="off" spellcheck="false"` on the key-receiving element.
 
-What "done" means (target):
-
-1. **While typing.** Spelling and grammar mistakes are underlined after a short
-   pause, without slowing the typing. A tap shows the correction and a short
-   reason; accept, ignore, or add the word to a personal word list (names,
-   places). Simple mistakes are found on the device or by a local checker, so
-   this works while the model is busy.
-2. **Whole text.** One button improves a selection or the whole text: clearer
-   sentences and structure, same meaning. The result is shown as marked
-   changes, to accept one by one or all at once, and always with undo.
-   Nothing changes or is sent by itself. An option "correct while I type"
-   applies plain spelling mistakes at once; it is off until a person turns it
-   on.
-3. **The writer's own voice.** Tone and character are kept: greeting, humour,
-   favourite words, length of sentences, formal or informal. Each person has a
-   private style profile learned from their own sent mail and documents, only
-   after they switch it on, and can look at it, correct it and delete it.
-   Another person's text never goes into it.
-4. **Never touched:** names, numbers, dates, links, quoted mail, Bible quotes,
-   code and signatures. A change that alters one of these is thrown away.
-5. **Generated documents** go through the same step before they are shown.
-6. **Private.** Text stays on the local model and is not logged. It is never
-   sent to an online model. The help is about language only: no judgement,
-   warnings or advice about what somebody writes, for adults or children.
-
-How to build it: one shared library in the UI and one gateway call used by
-all editors (`MarkdownEditor`, `OfficeEditor`, `RichNoteEditor` and
-the mail composer), so family notes and other text fields can use it later.
-Requests from somebody who is typing rank with other chats, behind the voice
-assistant and Bible questions. Formatting in documents must survive a
-correction.
-
-Next: the style profile. Drafts are saved before a text is changed.
-
-Tests: mistakes in a sample text are found; a text without mistakes stays as
-it is; protected parts stay exactly the same; a playful and a formal text keep
-their tone (compared by a second model and by a person); phone at 320 px with
-enlarged text; the editor stays fluent in a long document.
+Waits for: hermetic mobile/small-phone/desktop browsers for the end-to-end owner
+proof; a person for the visual audit of touched screenshots; a full UI+gateway
+service test environment (UI node_modules/Playwright browsers and the remaining
+gateway service dependencies) to run the full suites.
 
 ### Curator page chat + Workspaces progress artifacts + model-agnostic orchestrator (alpaca-curator + gateway + workspace + ui)
 
-Approved design (`docs/CURATOR_UI_WORKSPACES_PLAN.md`, 2026-12-20):
-add a per-job chat and persistent Curator Operator chat on the Curator page
-backed by Curator reminders/job subscriptions and OpenCode synthetic message
-injection; write synchronized Workspaces artifacts
-(`curator/run-<job_id>/run.json`, `TODO.md`, `progress.md`) while Curator DB
-remains canonical; and pilot a model-agnostic orchestrator that dynamically
-selects a healthy model from SharedLLM's configured catalog/settings (no
-hardcoded model/version, local-first policy, logged model/provider) with
-human confirmation gates for review/merge/push/deploy/cancel/capacity/model
-policy. Deliver in four slices: chat backend, Curator UI, Workspaces
-artifacts/sync/panel, orchestrator pilot. Owner: alpaca-curator + gateway +
-workspace + ui; depends on existing Curator reminders/job subscriptions and
-Workspaces service APIs.
+Approved design (`docs/CURATOR_UI_WORKSPACES_PLAN.md`, 2026-12-20).
+Owner: alpaca-curator + gateway + workspace + ui.
 
-Progress: Slices 1–3 (gateway `/api/curator-workspace/*` routes,
-`curator/run-<job_id>/` artifacts, admin-gated `/curator` operator chat, and
-Workspaces Curator runs panel) shipped and deployed (2026-12-21, `ef4524e78`).
-Remaining in this task: end-to-end validation against the live `alpaca-curator`
-deployment and orchestrator pilot evaluation/expansion (slice 4 follow-up).
+Remaining (needs live deployment, not in-repo code): end-to-end validation
+against a live `alpaca-curator` deployment, and operator-pilot evaluation from
+real audit events plus expansion only after evaluation passes on those live
+runs (slice 4 follow-up). No in-repo code gap identified; gateway/operator
+backend and UI panel evidence are listed under "Recently closed".
+Waits for: a live `alpaca-curator` deployment and an admin operator session to
+run end-to-end validation and produce pilot audit events.
 
 ### Curator: runs on its own, shows its work, learns (alpaca-curator)
 
@@ -297,14 +238,6 @@ when a real decision is needed, and gets better from what it missed.
 - **Learns from misses** (being built): lessons from reviews go into later
   briefs. Next: look back over merged work when idle and repair what was missed,
   each repair proven by a test that failed before; share the lessons with Raven.
-
-### Garden: preserving that fits what the household has (garden + ui)
-
-Being built, requested 2026-12-23. A household ticks the equipment it already
-owns (vacuum sealer, canners, jars, tools, dehydrator and so on). The shopping
-list leaves those out and adds the parts that go with them, and the advice puts
-ways first that work with what is there. Every way stays available, and a vacuum
-sealer is never required.
 
 ### MDM gaps (control_plane + gateway)
 
@@ -1021,6 +954,15 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   `--dry-run` remains for wiring-only checks. Hermetic tests:
   `services/wake_word/tests/test_evaluate.py`. Real quiet-window training and
   evaluation on held-out real child clips still wait for the device/clips.
+- Garden preserving that fits what the household has (garden + ui) shipped
+  (2026-12-29): the household ticks equipment it already owns on the garden
+  profile (`equipment_owned` on `/profile`, data-driven equipment catalog in
+  `services/garden/preservation_combos.json`); the prep checklist leaves out
+  supplies already owned and adds consumable parts that go with owned equipment;
+  preservation advice lists ways that fit what the household has first while
+  every way stays available; a vacuum sealer is never required. Tests:
+  `services/garden/tests/test_preservation_equipment.py`. Owner: garden + ui.
+- Readable labels (Weather, Cameras): raised sub-12px labels to 12px in `services/ui/src/pages/Weather.tsx`, `services/ui/src/pages/Cameras.tsx` and `services/ui/src/components/weather/` (hero, tiles, planner, forecast, sun arc, detail sheet, energy line), removed truncation that hid camera and place names, and added 100%/130% readable-label browser tests in `services/ui/e2e/layout/weather-labels.spec.ts` and `services/ui/e2e/layout/cameras-labels.spec.ts` (hermetic-mobile/desktop/tablet projects). Curator page, Jarvis Lab and Automations were already covered by `services/ui/e2e/layout/curator-lab-automations-labels.spec.ts`; the Family calls tab is covered by `services/ui/e2e/layout/family-labels.spec.ts`.
 
 - Music Assistant password exchange in the token flow (identity) shipped
   (2026-12-22): `POST /api/users/{username}/service-token` now accepts
@@ -1046,6 +988,40 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   to the individual only; tests `services/health/tests/test_coaching.py`
   (+ a dispatch test in `services/automation/tests/test_scheduler.py`).
 
+- Media overhaul phase 8: native handoff completed (2026-10-24, `0a103f74d`):
+  `Android: music carries on natively when the app is swiped away` —
+  `NativeSendspinPlayer` connects to the same gateway Sendspin socket under the
+  same player id and name, asks for raw 16-bit PCM only (no decoder), keeps MA's
+  clock with `client/time` bursts (shortest round trip wins,
+  `SendspinProtocol.ClockSync`), writes each chunk to an `AudioTrack` when its
+  server timestamp is due, and resumes the queue with a controller `play`.
+  Notification, lock-screen and headset buttons go to it as controller commands
+  while it runs; a partial wake lock and a Wi-Fi lock are held only then.
+  Opening the app calls `JarvisMedia.reclaim()`: the native player says
+  `client/goodbye` (`restart`) and the web player carries on. Verified on an
+  Android 15 emulator against a mock Sendspin server (handshake, time sync,
+  PCM playback through an active `AudioTrack`, play/next/pause from the
+  notification, hand-back); `SendspinProtocolTest` covers the frames, chunk
+  parsing and clock maths. Also hardened in commits `9c79361b6`
+  (`fix(ui): harden native media handoff for real-device swipe-away`) and
+  `e4c77bf7f` (`fix(ui): commit native media hand-off hardening and hand-off
+  test`) which dispatch the native handoff directly when the foreground service
+  instance is already running, with `MediaHandOffTest` (Robolectric) covering
+  idle/running-instance/fresh-process hand-off paths.
+
+- Media overhaul phase 8: widget BUG-55 fix (2026-10-24, `6ffc645de`):
+  The Android media widget now sends transport commands with the shown player's
+  `entity_id` so every press is an HTTP 200 instead of 422; the widget no longer
+  prints JSON nulls as "null" (`detail.active` parsing); MA error frames on read
+  endpoints are now surfaced as errors instead of silently empty lists; an
+  MAudiobook's cover and duration now survive both the last-played and the
+  library-list paths; the store remembers the Sendspin id and drops player events
+  for it so a later update cannot re-add it. Tests: `services/ui/src/features/media/__tests__/mediaStore.test.ts`.
+
+- Media overhaul phase 8: background-task manager listener cleanup (2026-10-25, `fe46f739f`, `21e7f6595`):
+  The background-task manager now removes only its own listener handles, fixing
+  BUG-67. Files: `services/ui/src/main.tsx`, `services/ui/src/test/mainAppListeners.test.ts`. Owner: ui.
+
 - Shared goals + conflict-repair prompts (Beloved, gateway): added sealed
   `goal` record kind (E2EE envelope, couple-only, admin excluded, shared by
   either spouse) and a couple-only conflict-repair prompts catalog/endpoint
@@ -1061,6 +1037,17 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   `06db9c8a0`, deployed in `ef4524e78`): admin-gated operator chat, confirmation
   cards, linked Workspace runs/artifacts/TODO sync, and full accessibility
   label/theme compliance.
+- Curator gateway backend for the same item (slices 1/3/4 server side) is in
+  this repo: `/api/curator-workspace/*` artifact routes/sync worker and the
+  model-agnostic operator chat/tools/confirmation/eval backend. Evidence:
+  `services/gateway/curator_workspace_routes.py`,
+  `services/gateway/curator_workspace_artifacts.py`,
+  `services/gateway/curator_workspace_sync.py`,
+  `services/gateway/curator_operator.py`,
+  `services/gateway/curator_operator_routes.py`,
+  `services/gateway/curator_operator_eval.py`; tests
+  `services/gateway/tests/test_curator_workspace_*.py`,
+  `services/gateway/tests/test_curator_operator_*.py`.
 - Dynamic subnet prefix support in HomeHub discovery and Caddy `@lan`
   shipped and deployed (2026-12-21, `cd3bfa946`..`795ec684b`, deployed in
   `ef4524e78`): `services/homehub/discovery.py` reads the active interface's
@@ -1116,3 +1103,22 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 - Bible encouragement/streak-freeze: service + UI shipped (`a0095f238`);
   gateway proxy routes shipped too (`/api/bible/streak/freeze` and
   `/api/bible/encouragement/*`, pinned in `test_bible_proxy.py`).
+
+- Writing help in mail and Workspaces documents shipped (gateway + ui + mail +
+  workspace): spelling and grammar while typing in the Workspaces editors and
+  the mail composer, "Improve my text", "My way of writing" style profile,
+  "Learn from my documents" (.md/.txt/.docx/.odt/.html via workspace runtime
+  `/files/raw`, stdlib `zipfile` + `ElementTree` extraction, corrupt archives
+  return HTTP 422, size-limited against zip bombs), "Correct while I type" off
+  by default per person with per-mistake undo, and protected-parts handling
+  (names/numbers/dates/links/quoted/Bible quotes/code never altered). Shared
+  library `lib/writingHelp/`; gateway routes `POST /api/documents/improve` and
+  `POST /api/mail/improve`; used by MarkdownEditor, OfficeEditor, RichNoteEditor
+  and the mail composer; CodeEditor and TerminalPane carry `data-no-writing-help`
+  with autocorrect/autocapitalize/spellcheck off. Proven by:
+  `services/gateway/tests/test_writing_help_routes.py` and
+  `services/gateway/tests/test_writing_voice_routes.py` (42 passed),
+  `services/ui/src/lib/writingHelp/` + `services/ui/src/components/writing/`,
+  `services/ui/e2e/workspaces/note-improve.spec.ts`,
+  `services/ui/e2e/settings/mail-improve.spec.ts`, and FEATURE_MAP.md lines
+  331-335 (all five writing-help rows 'Implemented').

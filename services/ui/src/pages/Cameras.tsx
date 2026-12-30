@@ -57,7 +57,7 @@ function CameraBadges({ camera }: { camera: CameraInfo }) {
   return (
     <span className="flex items-center gap-1.5 shrink-0">
       {camera.sleeping && (
-        <span className="flex items-center gap-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2 py-0.5 text-[11px] text-indigo-200">
+        <span className="flex items-center gap-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2 py-0.5 text-xs text-indigo-200">
           <Moon size={11} aria-hidden />Asleep
         </span>
       )}
@@ -114,14 +114,14 @@ function CameraTile({ camera, token, onOpen }: {
           <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-slate-500" role="status" aria-label={`Loading ${name}`}>
             <Loader2 className="animate-spin" size={20} aria-hidden />
             {/* A sleeping battery camera takes about 15 s to wake for its first picture. */}
-            {camera.battery && <span className="text-[11px]">Waking the camera...</span>}
+            {camera.battery && <span className="text-xs">Waking the camera...</span>}
           </span>
         )}
       </button>
       <div className="flex items-center gap-2 px-3 py-2 min-h-11">
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-white truncate">{name}</span>
-          {camera.area && <span className="block text-[11px] text-slate-400 truncate">{camera.area}</span>}
+          <span className="block text-sm font-medium text-white">{name}</span>
+          {camera.area && <span className="block text-xs text-slate-400">{camera.area}</span>}
         </span>
         <CameraBadges camera={camera} />
         {online && (
@@ -208,7 +208,7 @@ function LiveView({ camera, token }: { camera: CameraInfo; token: ReturnType<typ
           </span>
         )}
         {src && loaded && !failed && (
-          <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-red-300">
+          <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-0.5 text-xs font-semibold text-red-300">
             <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" aria-hidden />LIVE
           </span>
         )}
@@ -545,7 +545,7 @@ function RecordingsView({ camera, token }: { camera: CameraInfo; token: ReturnTy
                         <span className="text-xs text-slate-400 tabular-nums shrink-0">{formatDuration(seg.rec.duration)}</span>
                         <span className="flex flex-wrap gap-1 min-w-0 justify-end ml-auto">
                           {seg.rec.triggers.map((t) => (
-                            <span key={t} className={`rounded-full border px-2 py-0.5 text-[11px] ${triggerStyle(t)}`}>{triggerLabel(t)}</span>
+                            <span key={t} className={`rounded-full border px-2 py-0.5 text-xs ${triggerStyle(t)}`}>{triggerLabel(t)}</span>
                           ))}
                         </span>
                       </button>
@@ -609,8 +609,8 @@ function CameraViewer({ camera, token, view, onView, onClose }: {
       <div className="mx-auto w-full max-w-6xl px-3 sm:px-6 pb-10 pt-[max(0.75rem,var(--safe-top))] space-y-3">
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-semibold text-white truncate">{displayName(camera)}</h2>
-            <p className="text-xs text-slate-400 truncate">{[camera.area, camera.model].filter(Boolean).join(' | ')}</p>
+            <h2 className="text-lg font-semibold text-white">{displayName(camera)}</h2>
+            <p className="text-xs text-slate-400">{[camera.area, camera.model].filter(Boolean).join(' | ')}</p>
           </div>
           <CameraBadges camera={camera} />
           {isAdmin && (
