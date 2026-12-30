@@ -104,6 +104,16 @@ export function protectedSpans(body: string): { start: number; end: number }[] {
  * from a tablet up. Everything this page can see is the signed-in person's own
  * mailbox; there is no admin view, by design.
  */
+const ALWAYS_LOAD_IMAGES_KEY = 'sharedllm-mail-always-load-images';
+
+function readAlwaysLoadImages(): boolean {
+  try {
+    return window.localStorage.getItem(ALWAYS_LOAD_IMAGES_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export default function Mail() {
   const qc = useQueryClient();
   const [accountId, setAccountId] = useState<string>('');
@@ -140,6 +150,9 @@ export default function Mail() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [undo, setUndo] = useState<{ uids: number[]; count: number; went: string; from: string } | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
+  const [mailSettingsOpen, setMailSettingsOpen] = useState(false);
+  const [alwaysLoadImages, setAlwaysLoadImages] = useState(readAlwaysLoadImages);
+  const [loadedImages, setLoadedImages] = useState<Set<string>>(() => new Set());
 
   const accounts = useQuery({ queryKey: ['mail', 'accounts'], queryFn: getMailAccounts });
   const defaultAccountId = accounts.data?.[0]?.id ?? null;
@@ -367,6 +380,8 @@ export default function Mail() {
   const rows = messages.data?.messages ?? [];
   const total = messages.data?.total ?? 0;
   const accountOptions = accounts.data ?? [];
+  const imageKey = selectedUid === null ? '' : `${effectiveAccountId ?? ''}:${folder}:${selectedUid}`;
+  const imagesAllowed = alwaysLoadImages || loadedImages.has(imageKey);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pb-24" data-testid="mail-page">
@@ -376,6 +391,16 @@ export default function Mail() {
         subtitle="Your own mailbox: folders, messages and a safe reading pane."
         actions={(
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={HEADER_ACTION}
+              onClick={() => setMailSettingsOpen((v) => !v)}
+              aria-expanded={mailSettingsOpen}
+              aria-controls="mail-settings"
+              data-testid="mail-settings-toggle"
+            >
+              <Settings2 size={14} aria-hidden /> {mailSettingsOpen ? 'Hide settings' : 'Mail settings'}
+            </button>
             <button
               type="button"
               className={HEADER_ACTION}
@@ -427,6 +452,38 @@ export default function Mail() {
             onClose={() => setManagingAccounts(false)}
           />
         </div>
+      )}
+
+      {mailSettingsOpen && (
+        <section
+          id="mail-settings"
+          data-testid="mail-settings"
+          aria-label="Mail settings"
+          className="glass-panel flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 p-3"
+        >
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={alwaysLoadImages}
+              onChange={(event) => {
+                const next = event.target.checked;
+                setAlwaysLoadImages(next);
+                try {
+                  window.localStorage.setItem(ALWAYS_LOAD_IMAGES_KEY, next ? '1' : '0');
+                } catch {
+                  // A browser with storage disabled still remembers this for the open page.
+                }
+              }}
+              className="h-5 w-5 accent-purple-500"
+              data-testid="mail-always-load-images"
+            />
+            <span>Always load images in emails</span>
+          </label>
+          <p className="text-xs text-slate-400">
+            Off by default. Remote images stay blocked unless you load them for one message; turning this on loads
+            them automatically for every message on this device.
+          </p>
+        </section>
       )}
 
       {account.isLoading && (
@@ -717,6 +774,15 @@ export default function Mail() {
                 onAct={(action, msg, target) => void runAction(action, [msg.uid], target)}
                 acting={acting}
                 folders={folders.data}
+                allowImages={imagesAllowed}
+                onLoadImages={() => {
+                  if (!imageKey) return;
+                  setLoadedImages((previous) => {
+                    const next = new Set(previous);
+                    next.add(imageKey);
+                    return next;
+                  });
+                }}
               />
             </section>
           </div>

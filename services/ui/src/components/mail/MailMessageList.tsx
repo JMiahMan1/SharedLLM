@@ -147,7 +147,13 @@ export default function MailMessageList({
           {messages.map((message) => {
             const checked = selectedUids.includes(message.uid);
             return (
-              <li key={message.uid} className={cn(checked && 'bg-purple-500/10')}>
+              <li
+                key={message.uid}
+                className={cn(
+                  checked && 'bg-purple-500/10',
+                  !message.seen && !checked && 'bg-sky-500/[0.06]',
+                )}
+              >
                 <div className="flex items-stretch">
                   {onToggleSelect && (
                     <label className="flex min-h-16 shrink-0 cursor-pointer items-center pl-3 pr-1">
@@ -171,6 +177,13 @@ export default function MailMessageList({
                     )}
                   >
                     <span className="flex flex-wrap items-center gap-x-2">
+                      {!message.seen && (
+                        <span
+                          data-testid={`mail-unread-${message.uid}`}
+                          className="h-2 w-2 shrink-0 rounded-full bg-sky-400"
+                          aria-hidden
+                        />
+                      )}
                       <span
                         className={cn('min-w-0 flex-1 basis-40 break-words text-sm', message.seen ? 'text-slate-300' : 'font-semibold text-white')}
                       >

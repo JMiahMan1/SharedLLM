@@ -1,5 +1,5 @@
 import { Archive, ArrowLeft, Download, Forward, Mail, MailOpen, Paperclip, Reply, Star, Trash2 } from 'lucide-react';
-import { mailAttachmentUrl, mailDate, mailReaderDocument, type MailAction, type MailFolder, type MailMessageDetail } from '../../lib/mail';
+import { mailAttachmentUrl, mailDate, mailHasRemoteImages, mailReaderDocument, type MailAction, type MailFolder, type MailMessageDetail } from '../../lib/mail';
 import MailMoveSelect from './MailMoveSelect';
 import { ErrorRetry } from '../ui/StateViews';
 
@@ -7,8 +7,10 @@ import { ErrorRetry } from '../ui/StateViews';
  * The reading pane. The HTML body is the mail service's sanitized output
  * (services/mail/sanitize.py) and is still rendered inside a locked-down
  * iframe: sandboxed with no allow flags, plus a CSP that forbids every network
- * load. So even a body that slipped past the sanitizer can run no script and
- * cannot phone home through a remote image.
+ * load until the person asks to load images for this message (or enables
+ * Always load images in Mail settings). Even then script and other network
+ * loads remain blocked and a body that slipped past the sanitizer cannot phone
+ * home accidentally through a remote image.
  */
 
 function sizeText(bytes: number): string {
@@ -31,6 +33,8 @@ export default function MailReadingPane({
   onAct,
   acting = false,
   folders = [],
+  allowImages = false,
+  onLoadImages,
 }: {
   detail: MailMessageDetail | null;
   loading?: boolean;
@@ -44,6 +48,8 @@ export default function MailReadingPane({
   onAct?: (action: MailAction, detail: MailMessageDetail, target?: string) => void;
   acting?: boolean;
   folders?: MailFolder[];
+  allowImages?: boolean;
+  onLoadImages?: () => void;
 }) {
   if (loading) {
     return (
@@ -99,7 +105,7 @@ export default function MailReadingPane({
                     className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-200 disabled:opacity-40"
                     title="Mark as unread"
                   >
-                    <Mail size={14} aria-hidden /> <span className="sr-only sm:not-sr-only">Unread</span>
+                    <Mail size={14} aria-hidden /> <span className="sr-only sm:not-sr-only">Mark as unread</span>
                   </button>
                 ) : (
                   <button
@@ -109,7 +115,7 @@ export default function MailReadingPane({
                     className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-200 disabled:opacity-40"
                     title="Mark as read"
                   >
-                    <MailOpen size={14} aria-hidden /> <span className="sr-only sm:not-sr-only">Read</span>
+                    <MailOpen size={14} aria-hidden /> <span className="sr-only sm:not-sr-only">Mark as read</span>
                   </button>
                 )}
                 {detail.flagged ? (
@@ -171,7 +177,19 @@ export default function MailReadingPane({
           </div>
         </div>
         <h2 className="break-words text-lg font-bold text-white">{detail.subject || '(no subject)'}</h2>
-        <p className="break-words text-sm text-slate-300">{detail.sender}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="break-words text-sm text-slate-300">{detail.sender}</p>
+          <span
+            data-testid="mail-read-status"
+            className={
+              detail.seen
+                ? 'rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400'
+                : 'rounded-full border border-sky-400/40 bg-sky-400/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-sky-200'
+            }
+          >
+            {detail.seen ? 'Read' : 'Unread'}
+          </span>
+        </div>
         <time className="block text-xs text-slate-500">{mailDate(detail.date)}</time>
       </header>
 
@@ -203,14 +221,31 @@ export default function MailReadingPane({
 
       <div className="p-2">
         {detail.html_body ? (
-          <iframe
-            title="Message content"
-            sandbox=""
-            referrerPolicy="no-referrer"
-            srcDoc={mailReaderDocument(detail.html_body)}
-            className="min-h-[50vh] w-full rounded-xl border border-white/5 bg-white"
-            data-testid="mail-html-body"
-          />
+          <>
+            {!allowImages && mailHasRemoteImages(detail.html_body) && (
+              <div
+                data-testid="mail-blocked-images"
+                className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-300"
+              >
+                <span>Remote images are blocked to protect your privacy.</span>
+                <button
+                  type="button"
+                  onClick={onLoadImages}
+                  className="inline-flex min-h-11 items-center rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-white hover:bg-white/10"
+                >
+                  Load images
+                </button>
+              </div>
+            )}
+            <iframe
+              title="Message content"
+              sandbox=""
+              referrerPolicy="no-referrer"
+              srcDoc={mailReaderDocument(detail.html_body, allowImages)}
+              className="min-h-[50vh] w-full rounded-xl border border-white/5 bg-white"
+              data-testid="mail-html-body"
+            />
+          </>
         ) : (
           <pre className="whitespace-pre-wrap break-words p-2 font-sans text-sm text-slate-200">{detail.text_body}</pre>
         )}

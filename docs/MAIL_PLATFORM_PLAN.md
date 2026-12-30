@@ -201,9 +201,10 @@ across web/Android/desktop where practical:
   attachment indicator, thread grouping, bulk selection/actions, loading/
   empty/error/offline states.
 - **Reading pane:** threaded conversation view, sanitized HTML, remote images/
-  tracking pixels blocked by default with per-sender allow, link warnings,
-  attachment preview/download, reply/reply-all/forward, archive/delete/move/
-  label/spam/star/mark unread.
+  tracking pixels blocked by default with a per-message **Load images** action
+  and an **Always load images** mail setting, link warnings, clear read/unread
+  status and actions, attachment preview/download, reply/reply-all/forward,
+  archive/delete/move/label/spam/star/mark unread.
 - **Composer:** To/Cc/Bcc, selected from-account, rich text/basic formatting,
   autosaved drafts, attachments, signatures, recipient autocomplete from
   recent contacts (CardDAV contacts later), validation and send status.
@@ -239,9 +240,9 @@ done when it works on an Android phone, a tablet and a desktop.
   wait and are sent later; how many days are kept is a setting.
 - **List and reading:** conversations, swipe actions a person can choose,
   selecting many, star, sort and filter, search on the phone and on the server,
-  dark view for HTML mail, blocked remote images with "always show for this
-  sender", show the source and headers, print, share, save attachments to
-  storage or a workspace.
+  dark view for HTML mail, blocked remote images with a per-message **Load
+  images** action and an **Always load images** mail setting, show the source
+  and headers, print, share, save attachments to storage or a workspace.
 - **Writing:** formatted or plain text, signatures per identity, quoting style,
   reply-to and read receipt requests, address suggestions from contacts,
   attachments from the phone and Jarvis storage, share to mail from other apps,

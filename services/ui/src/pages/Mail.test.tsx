@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -72,6 +72,7 @@ function wrap() {
 describe('the Mail page', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    window.localStorage.clear();
     vi.mocked(mail.getMailAccounts).mockResolvedValue([{ id: 'primary', label: 'MailCow', provider: 'mailcow', from_address: 'casey@mail.invalid' }]);
     vi.mocked(mail.getMailAccount).mockResolvedValue(ACCOUNT);
     vi.mocked(mail.getMailFolders).mockResolvedValue(FOLDERS);
@@ -105,6 +106,65 @@ describe('the Mail page', () => {
     expect(frame.getAttribute('sandbox')).toBe('');
     expect(frame.getAttribute('srcdoc')).toContain("default-src 'none'");
     expect(screen.getByText('menu.txt')).toBeTruthy();
+  });
+
+  it('shows visible unread cues and a clear read/unread status in the reading pane', async () => {
+    wrap();
+    expect(await screen.findByTestId('mail-unread-4')).toBeTruthy();
+    expect(screen.queryByTestId('mail-unread-3')).toBeNull();
+    expect(screen.getByText('Unread')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Dinner plans/ }));
+    expect((await screen.findByTestId('mail-read-status')).textContent).toBe('Unread');
+    expect(screen.getByRole('button', { name: /Mark as read/ })).toBeTruthy();
+  });
+
+  it('detects remote images and only widens the reader CSP when asked', () => {
+    expect(mail.mailHasRemoteImages('<img alt="x" src="https://images.example/pic.png">')).toBe(true);
+    expect(mail.mailHasRemoteImages('<img src="data:image/png;base64,abc">')).toBe(false);
+    expect(mail.mailReaderDocument('<p>hi</p>')).toContain("img-src data:;");
+    expect(mail.mailReaderDocument('<p>hi</p>', true)).toContain('img-src data: https: http:;');
+  });
+
+  it('blocks remote images until they are loaded for that message', async () => {
+    vi.mocked(mail.getMailMessage).mockResolvedValue({
+      ...DETAIL,
+      html_body: '<p>Hi</p><img src="https://images.example/pic.png">',
+    });
+    wrap();
+    await screen.findByText('Dinner plans');
+    fireEvent.click(screen.getByRole('button', { name: /Dinner plans/ }));
+
+    const banner = await screen.findByTestId('mail-blocked-images');
+    const cspOf = (doc: string | null) => /Content-Security-Policy" content="([^"]*)"/.exec(doc ?? '')?.[1] ?? '';
+    const frame = screen.getByTestId('mail-html-body') as HTMLIFrameElement;
+    const blockedCsp = cspOf(frame.getAttribute('srcdoc'));
+    expect(blockedCsp).toContain('img-src data:;');
+    expect(blockedCsp).not.toContain('https:');
+
+    fireEvent.click(within(banner).getByRole('button', { name: 'Load images' }));
+    expect(screen.queryByTestId('mail-blocked-images')).toBeNull();
+    const loadedFrame = screen.getByTestId('mail-html-body') as HTMLIFrameElement;
+    expect(cspOf(loadedFrame.getAttribute('srcdoc'))).toContain('img-src data: https: http:;');
+  });
+
+  it('always loads remote images when the mail setting is enabled', async () => {
+    vi.mocked(mail.getMailMessage).mockResolvedValue({
+      ...DETAIL,
+      html_body: '<p>Hi</p><img src="https://images.example/pic.png">',
+    });
+    wrap();
+    await screen.findByText('Dinner plans');
+    fireEvent.click(screen.getByTestId('mail-settings-toggle'));
+    const checkbox = screen.getByTestId('mail-always-load-images') as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    fireEvent.click(checkbox);
+    expect(window.localStorage.getItem('sharedllm-mail-always-load-images')).toBe('1');
+
+    fireEvent.click(screen.getByRole('button', { name: /Dinner plans/ }));
+    const frame = (await screen.findByTestId('mail-html-body')) as HTMLIFrameElement;
+    expect(screen.queryByTestId('mail-blocked-images')).toBeNull();
+    expect(frame.getAttribute('srcdoc')).toContain('img-src data: https: http:;');
   });
 
   it('searches the folder and clears back to it', async () => {

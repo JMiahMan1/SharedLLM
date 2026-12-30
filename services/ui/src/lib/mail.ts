@@ -442,16 +442,28 @@ export function mailDate(value: string): string {
 }
 
 /**
- * The document a message body is rendered in: the server's sanitized HTML,
- * inside a CSP that allows no network load at all (remote images and any other
- * beacon are blocked by the browser, not just hidden) and a base target that
- * keeps a followed link out of the reader.
+ * Whether a message body references an image that would load over the network.
+ * Remote images stay blocked until a person asks to load them.
  */
-export function mailReaderDocument(html: string): string {
+export function mailHasRemoteImages(html: string): boolean {
+  return (
+    /<img\b[^>]*\bsrc\s*=\s*(?:"|')?\s*(?:https?:)?\/\//i.test(html)
+    || /<(?:img|source)\b[^>]*\bsrcset\s*=\s*(?:"|')?[^"']*(?:https?:)?\/\//i.test(html)
+    || /url\(\s*(?:"|')?\s*(?:https?:)?\/\//i.test(html)
+  );
+}
+
+/**
+ * The document a message body is rendered in: the server's sanitized HTML,
+ * inside a locked-down iframe and a CSP that blocks every network load unless
+ * a person allows images for this message (or turns on Always load images).
+ * Scripts and all other network requests stay blocked by the browser.
+ */
+export function mailReaderDocument(html: string, allowImages = false): string {
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
     '<meta http-equiv="Content-Security-Policy" content="',
-    "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:",
+    `default-src 'none'; img-src data:${allowImages ? ' https: http:' : ''}; style-src 'unsafe-inline'; font-src data:`,
     '">',
     '<base target="_blank">',
     '</head><body>',
