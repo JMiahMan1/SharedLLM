@@ -118,11 +118,6 @@ shared/family mailboxes, provider defaults).
   a day; the offline snapshot takes 8 to 26 seconds. `error_alerts.py` must tell
   admins about such faults by itself.
 
-### Workspaces: modes and audio (ui + gateway + workspace + Alpaca) - in progress
-
-Shipped (see the feature map): modes, chords and sheet music, podcasts, and the
-steps behind every finished work.
-
 ### Recently closed (kept for traceability)
 
 - Social Workspace mode added (`services/ui/src/lib/workspaceModes.ts`,
@@ -147,9 +142,16 @@ steps behind every finished work.
     `services/mail/setup_routes.py` `_household` and `_may_link`, and
     `MailcowConnectionCard.tsx`/`MailcowLink.tsx`. Owner: identity + mail + gateway.
 
-Planned additions: per-user Instagram/Facebook/Threads publishing integrations,
-plus Chamilo ("Chameleon") learning webtool integration for generating lessons/curriculum
-and rewarding kids for passing assignments (see P1 below).
+- Workspace modes implemented: everything, music, writing, code, pictures,
+  slides, games (`services/ui/src/lib/workspaceModes.ts`,
+  `services/ui/src/lib/workspaceModes.test.ts`). Owner: workspace modes.
+
+- Music studio: chords and sheet music, podcasts, steps behind every
+  finished work (`services/ui/src/lib/sheets.ts`,
+  `services/ui/src/lib/sheets.test.ts`,
+  `services/ui/src/lib/musicAssistant.ts`,
+  `services/ui/src/lib/musicAssistant.test.ts`,
+  `services/ui/e2e/workspaces/music.spec.ts`). Owner: music studio.
 
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 
