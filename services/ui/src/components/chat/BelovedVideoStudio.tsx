@@ -81,10 +81,10 @@ const ROMANCE_LEVEL_KEY = 'beloved-video-romance-level';
 const ROMANCE_LEVELS: ReadonlyArray<{ id: BelovedVideoRomanceLevel; name: string; hint: string }> = [
   { id: 1, name: 'Gentle moment', hint: 'Warm, everyday closeness and easy affection.' },
   { id: 2, name: 'Playful moment', hint: 'Playful, affectionate moments with a light romantic spark.' },
-  { id: 3, name: 'Warm moment', hint: 'A close, expressive romantic kiss.' },
+  { id: 3, name: 'Warm moment', hint: 'A close, expressive romantic moment.' },
   { id: 4, name: 'Tender moment', hint: 'A slow, natural moment of closeness.' },
   { id: 5, name: 'Close moment', hint: "The couple's closest, most connected scene." },
-  { id: 6, name: 'Quiet moment', hint: 'A quiet, tender quiet moment together.' },
+  { id: 6, name: 'Quiet moment', hint: 'A quiet, tender moment together.' },
 ];
 
 function readRomanceLevel(): BelovedVideoRomanceLevel {

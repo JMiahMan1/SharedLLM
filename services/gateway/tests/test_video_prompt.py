@@ -284,10 +284,10 @@ async def test_romance_level_guides_the_prompt_writer():
     assert "Romance level: 3 (Warm moment)" in user_msg
     assert "Romance level guidance (3, Warm moment)" in system_msg
     assert video_prompt.ROMANCE_LEVELS[3] in system_msg
-    assert "POC prompt rules for every romance level" in system_msg
-    assert "natural fabric movement" in system_msg
+    assert "Generic scene rules for every romance level" in system_msg
+    assert "Keep clothing and appearance consistent" in system_msg
     assert "short declarative sentences" in system_msg
-    assert "three direction presets vary camera angle" in system_msg
+    assert "three direction presets within the chosen romance level" in system_msg
     assert video_prompt.normalize_romance_level("unknown") == 1
     assert video_prompt.normalize_romance_level("") == 1
     assert video_prompt.normalize_romance_level(9) == 1
@@ -451,3 +451,32 @@ async def test_prompt_suggestion_knows_the_married_couple_and_never_adds_anyone_
         assert "multiple photos" in text
         assert "same person, the wife" in text
         assert "same person, the husband" in text
+
+
+def test_prompt_overrides_can_be_loaded_from_a_local_file(tmp_path):
+    """A server-local JSON file can supply the detailed prompt without committing it."""
+    path = tmp_path / "beloved-video-prompt.local.json"
+    path.write_text(
+        json.dumps(
+            {
+                "describe_system": "Local describe prompt",
+                "stitch_system": "Local stitch prompt",
+                "romance_level_names": {str(i): f"Level {i}" for i in range(1, 7)},
+                "romance_levels": {str(i): f"Guidance {i}" for i in range(1, 7)},
+            }
+        ),
+        encoding="utf-8",
+    )
+    overrides = video_prompt._read_prompt_overrides(str(path))
+    assert overrides["describe_system"] == "Local describe prompt"
+    assert overrides["stitch_system"] == "Local stitch prompt"
+    assert overrides["romance_level_names"][6] == "Level 6"
+    assert overrides["romance_levels"][4] == "Guidance 4"
+
+
+def test_prompt_overrides_ignore_missing_or_broken_files(tmp_path):
+    """Missing or invalid local overrides leave the generic committed prompts in place."""
+    assert video_prompt._read_prompt_overrides(str(tmp_path / "missing.json")) == {}
+    broken = tmp_path / "broken.json"
+    broken.write_text("not json", encoding="utf-8")
+    assert video_prompt._read_prompt_overrides(str(broken)) == {}

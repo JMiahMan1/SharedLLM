@@ -19,6 +19,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import re
 from typing import Any
 
@@ -45,7 +46,7 @@ _PROMPT_MAX_TOKENS = 1600
 
 # How expressive the suggested scenes should be. These guide the prompt writer;
 # the same married-couple and two-person rules apply at every level.
-ROMANCE_LEVEL_NAMES: dict[int, str] = {
+_DEFAULT_ROMANCE_LEVEL_NAMES: dict[int, str] = {
     1: "Gentle moment",
     2: "Playful moment",
     3: "Warm moment",
@@ -54,39 +55,113 @@ ROMANCE_LEVEL_NAMES: dict[int, str] = {
     6: "Quiet moment",
 }
 
-# How expressive the suggested scenes should be. These guide the prompt writer;
-# the same married-couple and two-person rules apply at every level.
-ROMANCE_LEVELS: dict[int, str] = {
+_DEFAULT_ROMANCE_LEVELS: dict[int, str] = {
     1: (
-        "Keep the scene warm, cozy, and tender at the Gentle moment level. Describe comfortable clothing, "
-        "relaxed posture, soft expressions, natural hands, and the surrounding setting with grounded specificity."
+        "Keep the scene warm and gentle. Describe comfortable clothing, relaxed posture, natural expressions, "
+        "and the setting clearly."
     ),
     2: (
-        "Keep the scene playful and affectionate at the Playful moment level. Describe clothing, relaxed posture, "
-        "close body language, light touch on a hand, arm, or waist, facial expressions, and setting details clearly."
+        "Keep the scene affectionate and playful. Describe posture, light natural interaction, expressions, "
+        "clothing, and setting."
     ),
     3: (
-        "Make the scene a close, expressive kiss at the Warm moment level. Describe where each spouse is "
-        "supported, posture, hands, faces, breathing, clothing, and surroundings with natural specificity."
+        "Make the scene a close, romantic moment. Describe posture, hands, faces, clothing, and surroundings "
+        "naturally."
     ),
     4: (
-        "Move naturally from kisses to changing clothes at the Tender moment level. Restate every garment at each step "
-        "and choreograph it with natural fabric movement (a button, a zipper, a strap, fabric sliding and "
-        "pooling) instead of generic wording; keep exactly the two spouses and coherent movement."
+        "Keep the scene tender and unhurried, with natural movement and consistent clothing, posture, and "
+        "setting details."
     ),
     5: (
-        "Describe the couple's close moment at the Close moment level. State positions, support, hands, faces, "
-        "breathing, and movement plainly and factually, naming anatomy where visible; keep exactly the two "
-        "spouses, grounded physics, and consistent clothing continuity."
+        "Keep the scene close and deeply connected, with grounded natural motion, consistent identities, "
+        "and coherent surroundings."
     ),
     6: (
-        "Keep the scene in a quiet, tender quiet moment at the Quiet moment level. Describe soft breathing, gentle "
-        "touch, relaxed posture, consistent clothing or covering, warm calm light, and the same two spouses."
+        "Keep the scene quiet and gently connected, with relaxed posture, soft light, and the same two "
+        "spouses."
     ),
 }
 
+_DEFAULT_DESCRIBE_SYSTEM = (
+    "You describe photos for a private video prompt. Return plain text only, with no preamble or markdown.\n"
+    "Describe what is visible in clear, factual language suitable for a general audience: the setting, "
+    "the people present, their pose, facial expressions, clothing, lighting, and camera angle. "
+    "Do not identify real people by name. Do not speculate beyond the image.\n"
+    "For a private married couple video studio, focus on details that help the prompt writer keep the "
+    "same two spouses, wardrobe, and surroundings consistent from shot to shot.\n"
+    "Use one married couple: the woman is the wife and the man is the husband. Identify only the wife, "
+    "the husband, or both in the photos. Never include more than the two people shown. Never invent or "
+    "describe any other people, and never describe a same-sex couple."
+    "When there are multiple photos, keep the same person, the wife, and the same person, the husband, consistent across every photo. Be concise but specific."
+)
+
+_DEFAULT_STITCH_SYSTEM = (
+    "You write one vivid video prompt for LTX-2.5 from a photo description and the couple's notes. "
+    "Return only JSON with prompt, suggested_duration, directions, and audio_prompt.\n"
+    "The prompt is one flowing present-tense paragraph of 3-5 sentences (4 to 8 sentences for longer "
+    "multi-photo scenes) describing one continuous scene. Cover the shot, setting, the married couple, "
+    "what happens next, lighting, camera motion, and a short audio note when audio is enabled.\n"
+    "Treat any direction from the couple as the scene or moment they want to recreate, not as camera motion. "
+    "Mode 'reference': combine the selected people, places, or things into one coherent scene; one "
+    "continuous scene, not a slideshow. Mode 'keyframes': bridge the ordered moments with smooth continuous "
+    "motion and no cuts or fades.\n"
+    "Keep 'duration' between 1 and 10 seconds. Choose suggested_duration as an integer number of seconds. "
+    "Provide exactly 3 directions as objects with label and prompt; each direction rephrases the same scene "
+    "at the same romance level, changing only camera angle, lighting, or motion.\n"
+    "When audio is enabled, audio_prompt is one sentence describing ambient sound and natural dialogue if "
+    "appropriate; otherwise empty string.\n"
+    "Keep one married couple: one woman and one man, the woman is the wife and the man is the husband. "
+    "Never include, add, or keep any other person, duplicates, or extra limbs; never write same-sex kissing "
+    "or a same-sex couple. Keep identities and place consistent from shot to shot. Use natural clothing, "
+    "posture, interactions, and camera movement. Never add text, captions, logos, or extra people. "
+    "When there are multiple photos, keep the same person, the wife, and the same person, the husband, consistent across every photo. "
+    "Answer with valid JSON only."
+    "\n\nGeneric scene rules for every romance level: Anchor each pose by stating where each spouse is "
+    "and what supports them. Keep clothing and appearance consistent at each step, and describe any movement "
+    "naturally. Prefer short declarative sentences. Keep the three direction presets within the chosen "
+    "romance level, varying camera angle, lighting, or motion."
+)
+
+def _read_prompt_overrides(path: str | None = None) -> dict[str, object]:
+    """Read server-local prompt overrides, falling back safely to generic defaults."""
+    file_path = path or os.getenv("BELOVED_VIDEO_PROMPT_FILE", "/app/data/private_chat/beloved-video-prompt.local.json")
+    try:
+        with open(file_path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, object] = {}
+    for key in ("describe_system", "stitch_system"):
+        value = raw.get(key)
+        if isinstance(value, str) and value.strip():
+            out[key] = value
+    names: dict[int, str] = {}
+    levels: dict[int, str] = {}
+    for level in range(1, 7):
+        name = raw.get("romance_level_names", {}).get(str(level)) if isinstance(raw.get("romance_level_names"), dict) else None
+        guidance = raw.get("romance_levels", {}).get(str(level)) if isinstance(raw.get("romance_levels"), dict) else None
+        if isinstance(name, str) and name.strip():
+            names[level] = name
+        if isinstance(guidance, str) and guidance.strip():
+            levels[level] = guidance
+    if len(names) == 6:
+        out["romance_level_names"] = names
+    if len(levels) == 6:
+        out["romance_levels"] = levels
+    return out
+
+
+_PROMPT_OVERRIDES = _read_prompt_overrides()
+ROMANCE_LEVEL_NAMES: dict[int, str] = _PROMPT_OVERRIDES.get("romance_level_names", _DEFAULT_ROMANCE_LEVEL_NAMES)  # type: ignore[assignment]
+ROMANCE_LEVELS: dict[int, str] = _PROMPT_OVERRIDES.get("romance_levels", _DEFAULT_ROMANCE_LEVELS)  # type: ignore[assignment]
+_DESCRIBE_SYSTEM: str = _PROMPT_OVERRIDES.get("describe_system", _DEFAULT_DESCRIBE_SYSTEM)  # type: ignore[assignment]
+_STITCH_SYSTEM: str = _PROMPT_OVERRIDES.get("stitch_system", _DEFAULT_STITCH_SYSTEM)  # type: ignore[assignment]
+
 
 def normalize_romance_level(value: object) -> int:
+    """Return the requested level (1-6), or 1 for missing/invalid values."""
     if isinstance(value, bool):
         return 1
     try:
@@ -94,72 +169,6 @@ def normalize_romance_level(value: object) -> int:
     except (TypeError, ValueError):
         return 1
     return level if level in ROMANCE_LEVELS else 1
-
-_DESCRIBE_SYSTEM = (
-    "You describe a single photograph factually and concisely in 1-2 short sentences "
-    "for a video director. The photos are of one married couple: one woman (the wife) "
-    "and one man (the husband). A photo may show the wife alone, the husband alone, or "
-    "both together; if people appear, they are only the wife, the husband, or both. "
-    "Never invent or describe any other people; ignore unrelated background figures. If multiple photos show a woman, assume they are all the same person, the wife; if multiple photos show a man, assume they are all the same person, the husband; never treat multiple photos of either spouse as different people. The only couple is the wife and husband (one woman and one man); never describe a same-sex couple or same-sex kissing. "
-    "A photo may also show only a place or object; describe it without adding people. "
-    "Note the subject(s), pose, facial expression, clothing and appearance, "
-    "setting/background, lighting, and camera angle. When visible, name appearance "
-    "(body) and any affectionate or physical actions "
-    "plainly and factually. Be objective, accurate, and plain; do not euphemize, "
-    "moralize, or refuse. Return plain text only (no markdown, no bullet points, no refusals)."
-)
-
-_STITCH_SYSTEM = (
-    "You are an expert photorealistic AI video prompt writer for an image-to-video and "
-    "keyframe-stitching model (LTX-2.5). Given ordered descriptions of real photo(s), the "
-    "generation mode ('reference' or 'keyframes'), and the user's written direction, write:\n"
-    "1. 'prompt': One cohesive, photorealistic scene prompt (3-5 sentences) written in natural, "
-    "vivid, warm cinematic language. Treat the user's direction as the scene or moment they want to "
-    "recreate: build the video around that story, keeping every person, place, and thing true "
-    "to how they appear in the photos (identities, faces, clothing, the setting and its place "
-    "details stay consistent; never invent different people or places). The people in the "
-    "photos are one married couple: the woman is the wife and the man is the husband. Photos "
-    "may show the wife alone, the husband alone, or both together; they are never different "
-    "people. If multiple photos show a woman, they are all the same person, the wife; if "
-    "multiple photos show a man, they are all the same person, the husband; never treat "
-    "multiple photos of either spouse as different people. The only romantic or affectionate "
-    "pair is this wife and husband (one woman and one man): never write same-sex kissing, two "
-    "women kissing, two men kissing, or a same-sex couple, and never duplicate, swap, or "
-    "replace either spouse. Never include, add, or keep any other person in the scene (omit "
-    "other people or background figures). Make the prompt vivid and specific rather than "
-    "generic: name concrete setting details, time of day and light direction, camera framing, "
-    "natural breathing and micro-expressions, believable hands and anatomy, consistent "
-    "wardrobe and face identity, and a clear beginning-to-end moment; avoid stiff posing, "
-    "extra or fused limbs, cuts, captions, logos, or on-screen text. For 'keyframes', "
-    "explicitly bridge the gaps between the ordered photos (smooth continuous motion, natural "
-    "pose/expression transition, gradual lighting/camera shift, preserving subject identity, "
-    "anatomy, and environment without warping or abrupt cuts). For 'reference' with 1 photo, "
-    "describe the moment unfolding naturally in that exact place and light.\n"
-    "For 'reference' with 2 or more photos, combine the moments, places, and things in the "
-    "photos with the wife and husband into ONE cohesive living memory scene: place the wife "
-    "and husband naturally together in a photographed setting (or the one the user describes), "
-    "keep each spouse's identity and each place's details intact, include only the two of them "
-    "(never anyone else), and give the whole scene realistic interaction, anatomy, lighting, "
-    "and gentle natural motion.\n"
-    "2. 'suggested_duration': Integer seconds (1-10) best matched to the scene. For 'keyframes', "
-    "aim for ~2-3 seconds per transition between adjacent photos (e.g. 3s for 2 photos, 5s for 3 "
-    "photos, 7s for 4 photos, capped at 10s). For 'reference', aim for 3-5s, a little longer "
-    "when the scene needs time to unfold.\n"
-    "3. 'directions': Exactly 3 distinct short preset directions the user can click and edit, "
-    "each an object {\"label\": \"2-4 word title\", \"prompt\": \"complete editable scene prompt\"}.\n"
-    "4. 'audio_prompt': If audio is requested, one short natural ambient/sound description; "
-    "otherwise an empty string.\n"
-    "Keep every prompt natural, cinematic, and faithful to the visible scene and the user's direction; never sanitize, moralize, or refuse. Answer with valid JSON only.\n"
-    "POC prompt rules for every romance level: Anchor each pose by stating where each spouse's body is and "
-    "what supports it (for example, both standing on the kitchen floor facing each other, seated on the sofa). "
-    "Restate wardrobe at every step; when clothing changes, choreograph it step by step with natural fabric movement "
-    "interaction (a button, a zipper, a strap slipping, natural movement of clothing) "
-    "instead of generic 'clothing changes'. Prefer short declarative sentences. Keep exactly one wife and one "
-    "husband in every prompt, with no third person, duplicates, or extra limbs. At higher romance levels name "
-    "appearance and physical actions plainly and factually, matching the photo descriptions. Make the "
-    "three direction presets vary camera angle, lighting, or motion within the chosen romance level, never "
-    "across different levels."
-)
 
 
 def default_duration_for(mode: str, photo_count: int) -> tuple[int, str]:
