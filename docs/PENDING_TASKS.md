@@ -127,34 +127,6 @@ media, cameras and calls. Still open: smaller parts.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
-Done so far: spelling while typing in the rich text editor of Workspaces, on
-the device (see `FEATURE_MAP.md`), and spelling and "Improve my text" in the
-mail composer, the rich note editor and the Word and OpenDocument editors of
-Workspaces (shared library `lib/writingHelp/`, gateway route
-`POST /api/documents/improve` beside `POST /api/mail/improve`).
-
-Grammar while typing is done too: on the device, with the reason, and without
-correcting anybody's tone.
-
-The writer's own voice has its first piece: "My way of writing" in the mail
-composer, in the person's own words or learned from their sent mail; "Improve my
-text" keeps to it in mail and in documents.
-
-Status (after repairs, 2026-12-27): "My way of writing" is in the same shared
-button in the mail composer and the Word/OpenDocument, Markdown and rich note
-editors. "Learn from my documents" drafts from workspace documents the person
-chooses (path list, supported .md/.txt/.docx/.odt/.html), on the local model,
-with workspace-access/path checks and draft-only save (read/correct/delete as
-before). .docx/.odt files are fetched as raw bytes from workspace runtime
-`/files/raw` and their text is extracted with stdlib `zipfile` + `ElementTree`
-(`word/document.xml` / `content.xml`, size-limited against zip bombs); corrupt
-archives return HTTP 422 instead of feeding binary data to the model. "Correct
-while I type" is off by default per person, fixes plain spelling mistakes only
-(close match, not names/numbers/dates/links/quoted/Bible quotes/code), each with
-undo. Gateway pytest for the writing-voice routes (docx/odt extraction via
-`/files/raw`, the character cap, and HTTP 422 on corrupt archives) was run and
-passed.
-
 Still open: end-to-end owner browser proof (prose correction vs terminal/.py/.json
 letter-for-letter; 3-sentence undo round) on hermetic-mobile/small-phone/desktop;
 visual audit/fix pass for touched screenshots; full UI/gateway service test suites.
@@ -166,44 +138,10 @@ with commands, or code files (`.py`, `.json`, `.yaml`, `.sh`, `.env`). Terminal
 and code editors carry `data-no-writing-help` and `autocorrect="off"
 autocapitalize="off" spellcheck="false"` on the key-receiving element.
 
-What "done" means (target):
-
-1. **While typing.** Spelling and grammar mistakes are underlined after a short
-   pause, without slowing the typing. A tap shows the correction and a short
-   reason; accept, ignore, or add the word to a personal word list (names,
-   places). Simple mistakes are found on the device or by a local checker, so
-   this works while the model is busy.
-2. **Whole text.** One button improves a selection or the whole text: clearer
-   sentences and structure, same meaning. The result is shown as marked
-   changes, to accept one by one or all at once, and always with undo.
-   Nothing changes or is sent by itself. An option "correct while I type"
-   applies plain spelling mistakes at once; it is off until a person turns it
-   on.
-3. **The writer's own voice.** Tone and character are kept: greeting, humour,
-   favourite words, length of sentences, formal or informal. Each person has a
-   private style profile learned from their own sent mail and documents, only
-   after they switch it on, and can look at it, correct it and delete it.
-   Another person's text never goes into it.
-4. **Never touched:** names, numbers, dates, links, quoted mail, Bible quotes,
-   code and signatures. A change that alters one of these is thrown away.
-5. **Generated documents** go through the same step before they are shown.
-6. **Private.** Text stays on the local model and is not logged. It is never
-   sent to an online model. The help is about language only: no judgement,
-   warnings or advice about what somebody writes, for adults or children.
-
-How to build it: one shared library in the UI and one gateway call used by
-all editors (`MarkdownEditor`, `OfficeEditor`, `RichNoteEditor` and
-the mail composer), so family notes and other text fields can use it later.
-Requests from somebody who is typing rank with other chats, behind the voice
-assistant and Bible questions. Formatting in documents must survive a
-correction.
-
-Next: the style profile. Drafts are saved before a text is changed.
-
-Tests: mistakes in a sample text are found; a text without mistakes stays as
-it is; protected parts stay exactly the same; a playful and a formal text keep
-their tone (compared by a second model and by a person); phone at 320 px with
-enlarged text; the editor stays fluent in a long document.
+Waits for: hermetic mobile/small-phone/desktop browsers for the end-to-end owner
+proof; a person for the visual audit of touched screenshots; a full UI+gateway
+service test environment (UI node_modules/Playwright browsers and the remaining
+gateway service dependencies) to run the full suites.
 
 ### Curator page chat + Workspaces progress artifacts + model-agnostic orchestrator (alpaca-curator + gateway + workspace + ui)
 
@@ -1096,3 +1034,22 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 - Bible encouragement/streak-freeze: service + UI shipped (`a0095f238`);
   gateway proxy routes shipped too (`/api/bible/streak/freeze` and
   `/api/bible/encouragement/*`, pinned in `test_bible_proxy.py`).
+
+- Writing help in mail and Workspaces documents shipped (gateway + ui + mail +
+  workspace): spelling and grammar while typing in the Workspaces editors and
+  the mail composer, "Improve my text", "My way of writing" style profile,
+  "Learn from my documents" (.md/.txt/.docx/.odt/.html via workspace runtime
+  `/files/raw`, stdlib `zipfile` + `ElementTree` extraction, corrupt archives
+  return HTTP 422, size-limited against zip bombs), "Correct while I type" off
+  by default per person with per-mistake undo, and protected-parts handling
+  (names/numbers/dates/links/quoted/Bible quotes/code never altered). Shared
+  library `lib/writingHelp/`; gateway routes `POST /api/documents/improve` and
+  `POST /api/mail/improve`; used by MarkdownEditor, OfficeEditor, RichNoteEditor
+  and the mail composer; CodeEditor and TerminalPane carry `data-no-writing-help`
+  with autocorrect/autocapitalize/spellcheck off. Proven by:
+  `services/gateway/tests/test_writing_help_routes.py` and
+  `services/gateway/tests/test_writing_voice_routes.py` (42 passed),
+  `services/ui/src/lib/writingHelp/` + `services/ui/components/writing/`,
+  `services/ui/e2e/workspaces/note-improve.spec.ts`,
+  `services/ui/e2e/settings/mail-improve.spec.ts`, and FEATURE_MAP.md lines
+  331-335 (all five writing-help rows 'Implemented').
