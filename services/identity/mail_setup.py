@@ -76,14 +76,14 @@ def _read_all(session: Session) -> dict[str, str]:
 
 def _may_import(user: User, session: Session) -> bool:
     """Check if this user may import a mailbox from MailCow.
-    
+
     Checks in order: per-user setting, per-role setting, then global setting.
     """
     all_values = _read_all(session)
     user_key = IMPORT_USER_PREFIX + user.username
     role = getattr(user, "family_role", "") or ""
     role_key = IMPORT_ROLE_PREFIX + role if role else ""
-    
+
     if user_key in all_values:
         return all_values[user_key] == "true"
     if role_key and role_key in all_values:
@@ -93,14 +93,14 @@ def _may_import(user: User, session: Session) -> bool:
 
 def _may_create(user: User, session: Session) -> bool:
     """Check if this user may create a new mailbox in MailCow.
-    
+
     Checks in order: per-user setting, per-role setting, then global setting.
     """
     all_values = _read_all(session)
     user_key = CREATE_USER_PREFIX + user.username
     role = getattr(user, "family_role", "") or ""
     role_key = CREATE_ROLE_PREFIX + role if role else ""
-    
+
     if user_key in all_values:
         return all_values[user_key] == "true"
     if role_key and role_key in all_values:

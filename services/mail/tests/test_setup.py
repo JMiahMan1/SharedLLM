@@ -574,6 +574,81 @@ def test_five_wrong_passwords_make_a_pause(owner_client, identity, linked_cow):
     assert owner_client.post("/mailcow/link", json={"address": USER, "password": PASSWORD}).status_code == 429
 
 
+# --- import and create --------------------------------------------------------
+
+
+def test_import_needs_permission(owner_client, identity, linked_cow):
+    """Import fails when may_import is false."""
+    identity["household"]["may_import"] = False
+    answer = owner_client.post("/mailcow/import", json={"address": USER, "password": PASSWORD})
+    assert answer.status_code == 403
+    assert "may not import" in answer.json()["detail"]
+
+
+def test_import_works_with_permission(owner_client, identity, linked_cow):
+    """Import succeeds when may_import is true and password is correct."""
+    identity["household"]["may_import"] = True
+    answer = owner_client.post("/mailcow/import", json={"address": USER, "password": PASSWORD})
+    assert answer.status_code == 200
+    assert answer.json()["ok"] is True
+    assert PASSWORD not in answer.text
+
+
+def test_import_fails_with_wrong_password(owner_client, identity, linked_cow):
+    """Import fails when password is wrong."""
+    identity["household"]["may_import"] = True
+    answer = owner_client.post("/mailcow/import", json={"address": USER, "password": "wrong-One-1"})
+    assert answer.status_code == 200
+    assert answer.json()["ok"] is False
+
+
+def test_import_fails_without_connection(owner_client, identity):
+    """Import fails when MailCow is not set up."""
+    identity["household"]["may_import"] = True
+    identity["household"]["connection"] = None
+    answer = owner_client.post("/mailcow/import", json={"address": USER, "password": PASSWORD})
+    assert answer.status_code == 409
+    assert "not set up" in answer.json()["detail"]
+
+
+def test_create_needs_permission(owner_client, identity, linked_cow):
+    """Create fails when may_create is false."""
+    identity["household"]["may_create"] = False
+    answer = owner_client.post("/mailcow/create", json={"address": "new@mail.invalid"})
+    assert answer.status_code == 403
+    assert "may not create" in answer.json()["detail"]
+
+
+def test_create_works_with_permission(owner_client, identity, linked_cow):
+    """Create succeeds when may_create is true and user is a manager."""
+    identity["household"]["may_create"] = True
+    identity["household"]["may_manage"] = True
+    answer = owner_client.post("/mailcow/create", json={"address": "new@mail.invalid"})
+    assert answer.status_code == 200
+    assert answer.json()["ok"] is True
+    assert "generated_password" in answer.json()
+    assert len(answer.json()["generated_password"]) == 16
+
+
+def test_create_needs_manager_role(owner_client, identity, linked_cow):
+    """Create fails when user is not a manager, even with may_create true."""
+    identity["household"]["may_create"] = True
+    identity["household"]["may_manage"] = False
+    answer = owner_client.post("/mailcow/create", json={"address": "new@mail.invalid"})
+    assert answer.status_code == 403
+    assert "admin or a parent" in answer.json()["detail"]
+
+
+def test_create_fails_without_connection(owner_client, identity):
+    """Create fails when MailCow is not set up."""
+    identity["household"]["may_create"] = True
+    identity["household"]["may_manage"] = True
+    identity["household"]["connection"] = None
+    answer = owner_client.post("/mailcow/create", json={"address": "new@mail.invalid"})
+    assert answer.status_code == 409
+    assert "not set up" in answer.json()["detail"]
+
+
 # --- accounts that are already stored -----------------------------------------
 
 
