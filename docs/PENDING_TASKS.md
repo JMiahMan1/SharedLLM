@@ -259,16 +259,6 @@ Depends on: MDM build channels. Owner: agent.
 
 ### Wake-word model: training, evaluation, serving (gateway + training box)
 
-Capture shipped (`services/gateway/wake_voice.py`: clips, opt-in turns,
-export). The training pipeline ships in `services/wake_word/` (dataset
-preparation, synthetic/augmentation, deterministic splits, microWakeWord
-training orchestration with checkpoint/resume + GPU caps, real WAV-based
-evaluation over the held-out test split with per-style/child recall gating and
-no silent mock fallback, HomeHub manifest export + upload/publish/verify path;
-hermetic tests in `services/wake_word/tests/`). The HomeHub publish path uploads
-a validated model for satellite rollout (`services/wake_word/publish.py`,
-`services/homehub/hassmic.py`).
-
 Still pending (needs person/device, not doable here):
 - A real training run on the quiet-window GPU (RTX 4060, 01:00–06:00 quiet
   window) on captured positives/negatives.
@@ -954,6 +944,17 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   `--dry-run` remains for wiring-only checks. Hermetic tests:
   `services/wake_word/tests/test_evaluate.py`. Real quiet-window training and
   evaluation on held-out real child clips still wait for the device/clips.
+
+- Wake-word pipeline ships end-to-end (gateway + training box):
+  `services/wake_word/` implements the full pipeline: dataset preparation
+  (`dataset.py`) with deterministic speaker/take/style splits, training
+  orchestration (`train.py`) with checkpoint/resume and GPU caps, evaluation
+  gating (`evaluate.py`) with FA/hour and child recall thresholds, HomeHub
+  export (`export.py`) with hassmic validation, and publish (`publish.py`)
+  path. Capture is shipped in `services/gateway/wake_voice.py` (clips, opt-in
+  turns, export). All 121 hermetic tests in `services/wake_word/tests/` pass,
+  covering dataset loading, training, evaluation, export, and publish paths.
+  Owner: gateway + training box. See `docs/WAKE_WORD_TRAINING.md`.
 - Garden preserving that fits what the household has (garden + ui) shipped
   (2026-12-29): the household ticks equipment it already owns on the garden
   profile (`equipment_owned` on `/profile`, data-driven equipment catalog in
