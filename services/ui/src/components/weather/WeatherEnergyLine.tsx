@@ -20,7 +20,7 @@ export default function WeatherEnergyLine() {
   if (!data.insights.length && !next.length) {
     return (
       <section className="glass-panel rounded-2xl p-4" aria-label="Weather and energy" data-testid="weather-energy">
-        <h2 className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-slate-400">
+        <h2 className="flex items-center gap-1.5 text-xs font-black uppercase tracking-widest text-slate-400">
           <Zap size={12} aria-hidden="true" /> Weather and energy
         </h2>
         <p className="mt-1 text-xs text-slate-400">
@@ -31,7 +31,7 @@ export default function WeatherEnergyLine() {
   }
   return (
     <section className="glass-panel space-y-1.5 rounded-2xl p-4" aria-label="Weather and energy" data-testid="weather-energy">
-      <h2 className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-slate-400">
+      <h2 className="flex items-center gap-1.5 text-xs font-black uppercase tracking-widest text-slate-400">
         <Zap size={12} aria-hidden="true" /> Weather and energy
       </h2>
       {data.insights.map((line) => (

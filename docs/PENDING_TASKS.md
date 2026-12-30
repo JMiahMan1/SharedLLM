@@ -129,14 +129,13 @@ and rewarding kids for passing assignments (see P1 below).
 
 Done: Workspaces, the Family pages, the frame around every page, Devices,
 Knowledge, Guardian and a child's own page, Health, Calendar, Notes, Garden,
-Recipes and Bible, Wander, Admin, Identity, Settings and the dashboard's
-widgets. Each has a browser test at 100% and 130% text, which also looks for
-words broken in the middle, text on text and overlapping buttons
-(`findCollisions` in `e2e/fixtures/cutText.ts`) and fails when the page
-crashed.
+Recipes and Bible, Wander, Admin, Identity, Settings, the dashboard's
+widgets, the Curator page, Jarvis Lab, Automations, Weather and Cameras. Each
+has a browser test at 100% and 130% text, which also looks for words broken
+in the middle, text on text and overlapping buttons (`findCollisions` in
+`e2e/fixtures/cutText.ts`) and fails when the page crashed.
 
-Under way: the Curator page, Jarvis Lab, Automations, Weather,
-media, cameras and calls. Still open: smaller parts.
+Under way: media and the video-call overlay. Still open: smaller parts.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
@@ -943,6 +942,8 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 - Platform → P2 section above.
 
 ## Recently closed (kept for traceability)
+
+- Readable labels (Weather, Cameras): raised sub-12px labels to 12px in `services/ui/src/pages/Weather.tsx`, `services/ui/src/pages/Cameras.tsx` and `services/ui/src/components/weather/` (hero, tiles, planner, forecast, sun arc, detail sheet, energy line), removed truncation that hid camera and place names, and added 100%/130% readable-label browser tests in `services/ui/e2e/layout/weather-labels.spec.ts` and `services/ui/e2e/layout/cameras-labels.spec.ts` (hermetic-mobile/desktop/tablet projects). Curator page, Jarvis Lab and Automations were already covered by `services/ui/e2e/layout/curator-lab-automations-labels.spec.ts`; the Family calls tab is covered by `services/ui/e2e/layout/family-labels.spec.ts`.
 
 - Music Assistant password exchange in the token flow (identity) shipped
   (2026-12-22): `POST /api/users/{username}/service-token` now accepts

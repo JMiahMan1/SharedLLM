@@ -50,11 +50,11 @@ export default function WeatherHero({
       <div className="relative z-10 flex h-full min-h-[280px] flex-col justify-between gap-6 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] on-scene-subtle">
+            <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.16em] on-scene-subtle">
               <MapPin size={12} className="shrink-0 on-scene-accent" aria-hidden="true" />
               {data.personal ? 'My place' : 'Household'}
             </p>
-            <h1 className="mt-0.5 truncate text-lg font-semibold on-scene sm:text-xl">{place}</h1>
+            <h1 className="mt-0.5 text-lg font-semibold on-scene sm:text-xl">{place}</h1>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button
@@ -105,7 +105,7 @@ export default function WeatherHero({
           />
         </div>
 
-        <p className="flex items-center gap-1.5 text-[11px] on-scene-subtle">
+        <p className="flex items-center gap-1.5 text-xs on-scene-subtle">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-300/90" aria-hidden="true" />
           Updated {formatAge(data.fetched_at)}
         </p>

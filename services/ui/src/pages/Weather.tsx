@@ -63,7 +63,7 @@ export default function Weather() {
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <p className="text-[11px] font-black uppercase tracking-widest text-amber-200">Weather alert</p>
+          <p className="text-xs font-black uppercase tracking-widest text-amber-200">Weather alert</p>
           <h2 className="text-lg font-bold leading-snug text-white sm:text-xl">
             {selectedAlert?.title || selectedAlert?.event || 'Weather alert'}
           </h2>
@@ -95,13 +95,13 @@ export default function Weather() {
           )}
           {selectedAlert.description ? (
             <div>
-              <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-amber-200">What is happening</p>
+              <p className="mb-1 text-xs font-bold uppercase tracking-wider text-amber-200">What is happening</p>
               <p className="whitespace-pre-wrap leading-relaxed">{selectedAlert.description}</p>
             </div>
           ) : null}
           {selectedAlert.instruction ? (
             <div>
-              <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-amber-200">What to do</p>
+              <p className="mb-1 text-xs font-bold uppercase tracking-wider text-amber-200">What to do</p>
               <p className="whitespace-pre-wrap leading-relaxed">{selectedAlert.instruction}</p>
             </div>
           ) : null}
