@@ -494,9 +494,11 @@ async def mailcow_import(form: AddressForm, request: Request) -> dict[str, Any]:
 async def mailcow_create(form: AddressForm, request: Request) -> dict[str, Any]:
     """Create a new mailbox in MailCow (admin-permitted only). Requires admin allow_create permission."""
     user = _user(request)
-    household = await _may_create(user)
+    household = await _household(user)
     if not household.get("connection"):
         raise HTTPException(status_code=409, detail="MailCow is not set up yet")
+    if not household.get("may_create"):
+        raise HTTPException(status_code=403, detail="This person may not create mailboxes")
     if not household.get("may_manage"):
         raise HTTPException(status_code=403, detail="Only an admin or a parent can create mailboxes")
     address = form.address.strip().lower()
