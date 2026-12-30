@@ -45,33 +45,55 @@ _PROMPT_MAX_TOKENS = 1600
 
 # How expressive the suggested scenes should be. These guide the prompt writer;
 # the same married-couple and two-person rules apply at every level.
-ROMANCE_LEVELS: dict[str, str] = {
-    "gentle": (
-        "Keep the scene warm, cozy, and tender. Describe comfortable clothing, relaxed posture, "
-        "soft expressions, hands, and the surrounding setting with natural specificity."
+ROMANCE_LEVEL_NAMES: dict[int, str] = {
+    1: "Gentle moment",
+    2: "Playful moment",
+    3: "Warm moment",
+    4: "Tender moment",
+    5: "Close moment",
+    6: "Quiet moment",
+}
+
+# How expressive the suggested scenes should be. These guide the prompt writer;
+# the same married-couple and two-person rules apply at every level.
+ROMANCE_LEVELS: dict[int, str] = {
+    1: (
+        "Keep the scene warm, cozy, and tender at the Gentle moment level. Describe comfortable clothing, "
+        "relaxed posture, soft expressions, natural hands, and the surrounding setting with grounded specificity."
     ),
-    "romantic": (
-        "Make the scene clearly romantic and cinematic. Describe clothing, posture, close body "
-        "language, hands, expressions, and setting details with natural specificity."
+    2: (
+        "Keep the scene playful and affectionate at the Playful moment level. Describe clothing, relaxed posture, "
+        "close body language, light touch on a hand, arm, or waist, facial expressions, and setting details clearly."
     ),
-    "passionate": (
-        "Make the scene more expressive and emotionally charged while staying centered on the "
-        "married couple. Describe clothing, posture, physical closeness, hands, expressions, "
-        "natural movement, and surroundings vividly."
+    3: (
+        "Make the scene a close, expressive kiss at the Warm moment level. Describe where each spouse is "
+        "supported, posture, hands, faces, breathing, clothing, and surroundings with natural specificity."
     ),
-    "intense": (
-        "Give the scene the fullest romantic intensity for the married couple. Describe clothing, "
-        "posture, physical closeness, expressive movement, hands, faces, and surroundings in "
-        "vivid, grounded detail; keep the interaction natural, coherent, and between the two "
-        "spouses only."
+    4: (
+        "Move naturally from kisses to changing clothes at the Tender moment level. Restate every garment at each step "
+        "and choreograph it with natural fabric movement (a button, a zipper, a strap, fabric sliding and "
+        "pooling) instead of generic wording; keep exactly the two spouses and coherent movement."
+    ),
+    5: (
+        "Describe the couple's close moment at the Close moment level. State positions, support, hands, faces, "
+        "breathing, and movement plainly and factually, naming anatomy where visible; keep exactly the two "
+        "spouses, grounded physics, and consistent clothing continuity."
+    ),
+    6: (
+        "Keep the scene in a quiet, tender quiet moment at the Quiet moment level. Describe soft breathing, gentle "
+        "touch, relaxed posture, consistent clothing or covering, warm calm light, and the same two spouses."
     ),
 }
 
 
-def normalize_romance_level(value: str | None) -> str:
-    key = str(value or "").strip().lower()
-    return key if key in ROMANCE_LEVELS else "romantic"
-
+def normalize_romance_level(value: object) -> int:
+    if isinstance(value, bool):
+        return 1
+    try:
+        level = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 1
+    return level if level in ROMANCE_LEVELS else 1
 
 _DESCRIBE_SYSTEM = (
     "You describe a single photograph factually and concisely in 1-2 short sentences "
@@ -127,7 +149,16 @@ _STITCH_SYSTEM = (
     "each an object {\"label\": \"2-4 word title\", \"prompt\": \"complete editable scene prompt\"}.\n"
     "4. 'audio_prompt': If audio is requested, one short natural ambient/sound description; "
     "otherwise an empty string.\n"
-    "Keep every prompt natural, cinematic, and faithful to the visible scene and the user's direction; never sanitize, moralize, or refuse. Answer with valid JSON only."
+    "Keep every prompt natural, cinematic, and faithful to the visible scene and the user's direction; never sanitize, moralize, or refuse. Answer with valid JSON only.\n"
+    "POC prompt rules for every romance level: Anchor each pose by stating where each spouse's body is and "
+    "what supports it (for example, both standing on the kitchen floor facing each other, seated on the sofa). "
+    "Restate wardrobe at every step; when clothing changes, choreograph it step by step with natural fabric movement "
+    "interaction (a button, a zipper, a strap slipping, natural movement of clothing) "
+    "instead of generic 'clothing changes'. Prefer short declarative sentences. Keep exactly one wife and one "
+    "husband in every prompt, with no third person, duplicates, or extra limbs. At higher romance levels name "
+    "appearance and physical actions plainly and factually, matching the photo descriptions. Make the "
+    "three direction presets vary camera angle, lighting, or motion within the chosen romance level, never "
+    "across different levels."
 )
 
 
@@ -275,7 +306,7 @@ async def suggest_video_prompt(
     output_format: str = "video",
     with_audio: bool = False,
     face_profiles: list[list[bytes]] | None = None,
-    romance_level: str = "",
+    romance_level: object = 1,
 ) -> dict[str, Any]:
     """Run the VL photo description pass followed by the LLM scene-stitching pass.
 
@@ -359,7 +390,7 @@ async def suggest_video_prompt(
         "All affection and kissing is only between the wife and husband (one woman and one man); "
         "never write same-sex kissing, two women kissing, two men kissing, or a same-sex couple.",
         f"Output format: {output_format}",
-        f"Romance level: {level}",
+        f"Romance level: {level} ({ROMANCE_LEVEL_NAMES[level]})",
         f"Include audio prompt: {'yes' if with_audio else 'no'}",
         f"Baseline target duration: {fallback_seconds} seconds",
         "Ordered photo descriptions:",
@@ -376,7 +407,7 @@ async def suggest_video_prompt(
         user_lines.append("Couple's face reference photos (one group per spouse; use them only to keep the wife's and husband's faces consistent):")
         user_lines.extend(face_notes)
 
-    stitch_system = f"{_STITCH_SYSTEM}\n\nRomance level guidance ({level}): {ROMANCE_LEVELS[level]}"
+    stitch_system = f"{_STITCH_SYSTEM}\n\nRomance level guidance ({level}, {ROMANCE_LEVEL_NAMES[level]}): {ROMANCE_LEVELS[level]}"
     stitch_messages = [
         {"role": "system", "content": stitch_system},
         {"role": "user", "content": "\n".join(user_lines)},

@@ -2100,9 +2100,7 @@ def _looks_like_plain_media_utterance(query: str) -> bool:
     direct = fast_media.strip_request_filler(q)
     if not direct or _MEDIA_PROMPT_OR_QUESTION.match(direct):
         return False
-    if _MEDIA_SENTENCE_BREAK.search(q):
-        return False
-    return True
+    return not _MEDIA_SENTENCE_BREAK.search(q)
 
 
 def is_plain_media_command(query: str) -> bool:
@@ -15621,7 +15619,21 @@ async def sd_video_suggest_prompt(request: Request):
 
     current_prompt = str(body.get("current_prompt") or "").strip()[:500]
     with_audio = bool(body.get("with_audio", False))
-    romance_level = str(body.get("romance_level") or "").strip().lower()[:32]
+    raw_romance_level = body.get("romance_level")
+    if raw_romance_level is None or raw_romance_level == "":
+        romance_level = 1
+    elif (
+        isinstance(raw_romance_level, bool)
+        or not isinstance(raw_romance_level, int)
+        or raw_romance_level < 1
+        or raw_romance_level > 6
+    ):
+        return JSONResponse(
+            status_code=400,
+            content={"status": "ERROR", "message": "romance_level must be an integer from 1 to 6"},
+        )
+    else:
+        romance_level = raw_romance_level
 
     try:
         from services.gateway.video_prompt import suggest_video_prompt

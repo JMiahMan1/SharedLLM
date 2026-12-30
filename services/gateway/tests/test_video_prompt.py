@@ -197,7 +197,7 @@ def test_suggest_prompt_route_validates_and_returns_result(monkeypatch):
             "mode": "keyframes",
             "images": [png_b64, png_b64],
             "current_prompt": "keep it warm",
-            "romance_level": "passionate",
+            "romance_level": 3,
         },
     )
     assert ok.status_code == 200
@@ -205,7 +205,15 @@ def test_suggest_prompt_route_validates_and_returns_result(monkeypatch):
     assert body["prompt"] == "Smooth continuous walk through the garden."
     assert body["suggested_duration"] == 3
     assert len(body["directions"]) == 1
-    assert stub.await_args.kwargs.get("romance_level") == "passionate"
+    assert stub.await_args.kwargs.get("romance_level") == 3
+    for invalid in (0, 7, "3", True):
+        answer = client.post(
+            "/api/videos/suggest-prompt",
+            json={"mode": "keyframes", "images": [png_b64, png_b64], "romance_level": invalid},
+        )
+        assert answer.status_code == 400
+        assert answer.json()["message"] == "romance_level must be an integer from 1 to 6"
+    assert stub.call_count == 1
 
 
 @pytest.mark.asyncio
@@ -267,15 +275,23 @@ async def test_romance_level_guides_the_prompt_writer():
         images=[_TINY_PNG],
         output_format="video",
         with_audio=False,
-        romance_level="Passionate",
+        romance_level=3,
     )
 
     assert res["status"] == "SUCCESS"
     system_msg = client.calls[1]["json"]["messages"][0]["content"]
-    assert "Romance level guidance (passionate)" in system_msg
-    assert video_prompt.ROMANCE_LEVELS["passionate"] in system_msg
-    assert video_prompt.normalize_romance_level("unknown") == "romantic"
-    assert video_prompt.normalize_romance_level("") == "romantic"
+    user_msg = client.calls[1]["json"]["messages"][1]["content"]
+    assert "Romance level: 3 (Warm moment)" in user_msg
+    assert "Romance level guidance (3, Warm moment)" in system_msg
+    assert video_prompt.ROMANCE_LEVELS[3] in system_msg
+    assert "POC prompt rules for every romance level" in system_msg
+    assert "natural fabric movement" in system_msg
+    assert "short declarative sentences" in system_msg
+    assert "three direction presets vary camera angle" in system_msg
+    assert video_prompt.normalize_romance_level("unknown") == 1
+    assert video_prompt.normalize_romance_level("") == 1
+    assert video_prompt.normalize_romance_level(9) == 1
+    assert video_prompt.normalize_romance_level(True) == 1
 
 
 @pytest.mark.asyncio

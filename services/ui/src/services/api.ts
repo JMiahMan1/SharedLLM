@@ -8726,7 +8726,7 @@ export const api = {
       output_format?: 'video' | 'gif';
       with_audio?: boolean;
       /** How expressive the suggested scene should be. */
-      romance_level?: 'gentle' | 'romantic' | 'passionate' | 'intense';
+      romance_level?: 1 | 2 | 3 | 4 | 5 | 6;
       /** Up to two groups (one per spouse) of 1-4 saved face photos, as data URLs. */
       face_profiles?: string[][];
     },

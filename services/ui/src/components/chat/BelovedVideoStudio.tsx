@@ -79,55 +79,64 @@ const FINISH_LORAS: Record<BelovedVideoFinish, string[]> = {
 
 const ROMANCE_LEVEL_KEY = 'beloved-video-romance-level';
 const ROMANCE_LEVELS: ReadonlyArray<{ id: BelovedVideoRomanceLevel; name: string; hint: string }> = [
-  { id: 'gentle', name: 'Gentle', hint: 'Warm, everyday closeness and easy affection.' },
-  { id: 'romantic', name: 'Romantic', hint: 'Affectionate, cinematic moments with a romantic mood.' },
-  { id: 'passionate', name: 'Passionate', hint: 'Closer, more expressive romantic scenes.' },
-  { id: 'intense', name: 'Intense', hint: 'The fullest romantic intensity for the couple.' },
+  { id: 1, name: 'Gentle moment', hint: 'Warm, everyday closeness and easy affection.' },
+  { id: 2, name: 'Playful moment', hint: 'Playful, affectionate moments with a light romantic spark.' },
+  { id: 3, name: 'Warm moment', hint: 'A close, expressive romantic kiss.' },
+  { id: 4, name: 'Tender moment', hint: 'A slow, natural moment of closeness.' },
+  { id: 5, name: 'Close moment', hint: "The couple's closest, most connected scene." },
+  { id: 6, name: 'Quiet moment', hint: 'A quiet, tender quiet moment together.' },
 ];
 
 function readRomanceLevel(): BelovedVideoRomanceLevel {
   try {
     const saved = typeof window === 'undefined' ? null : window.localStorage.getItem(ROMANCE_LEVEL_KEY);
-    if (saved === 'gentle' || saved === 'romantic' || saved === 'passionate' || saved === 'intense') return saved;
+    const parsed = saved === null ? NaN : Number(saved);
+    if (parsed >= 1 && parsed <= 6 && Number.isInteger(parsed)) return parsed as BelovedVideoRomanceLevel;
   } catch {
     // storage unavailable
   }
-  return 'romantic';
+  return 1;
 }
 
-const SCENE_IDEAS: ReadonlyArray<{ id: string; name: string; finish: BelovedVideoFinish; prompt: string }> = [
+const SCENE_IDEAS: ReadonlyArray<{ id: string; name: string; finish: BelovedVideoFinish; level: BelovedVideoRomanceLevel; prompt: string }> = [
   {
     id: 'warm-arrival',
+    level: 1,
     name: 'Warm arrival',
     finish: 'smooth',
     prompt: 'A warm cinematic evening scene of the married couple (one woman and one man, husband and wife) arriving home together, smiling at each other as they step inside. Soft lamp light, relaxed natural movement, realistic faces and hands, fully clothed, grounded waist-up framing; exactly these two people and no one else.',
   },
   {
     id: 'soft-kiss',
+    level: 3,
     name: 'Soft kiss',
     finish: 'tender',
     prompt: 'A tender romantic moment of the married couple (one woman and one man, husband and wife) sharing a gentle kiss, close and affectionate, with natural hand movement and soft smiles. Warm cinematic lighting, realistic faces and anatomy, fully clothed, grounded waist-up framing; exactly these two people, no one else, no duplicate people.',
   },
   {
     id: 'close-embrace',
+    level: 2,
     name: 'Close embrace',
     finish: 'tender',
     prompt: 'A cozy embrace between the married couple (one woman and one man, husband and wife) arms around each other, foreheads close, soft smiles and natural breathing. Warm evening window light, realistic faces and hands, fully clothed, grounded waist-up framing; exactly these two people and no one else.',
   },
   {
     id: 'walk-together',
+    level: 1,
     name: 'Walk together',
     finish: 'smooth',
     prompt: 'A relaxed walk together through a warm, inviting room by the married couple (one woman and one man, husband and wife) arm in arm, natural posture and easy smiles. Soft interior lighting, realistic faces and movement, fully clothed, grounded framing; exactly these two people and no one else.',
   },
   {
     id: 'couch-cuddle',
+    level: 2,
     name: 'Couch cuddle',
     finish: 'tender',
     prompt: 'A peaceful cuddle on a comfortable sofa between the married couple (one woman and one man, husband and wife) under a soft throw blanket, gentle smiles and natural closeness. Cozy warm lamp light, realistic faces and hands, fully clothed, grounded framing; exactly these two people and no one else.',
   },
   {
     id: 'quiet-moment',
+    level: 1,
     name: 'Quiet moment',
     finish: 'tender',
     prompt: 'A quiet affectionate moment at home between the married couple (one woman and one man, husband and wife) close and comfortable, sharing a gentle smile with natural movement and soft breathing. Warm cinematic light, realistic faces and hands, fully clothed, grounded framing; exactly these two people and no one else.',
@@ -309,12 +318,12 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
     : finish === 'smooth'
       ? 'Smoother movement for hands, hair, and posture.'
       : 'Default motion and the quickest render.';
-  const romanceOptions = ROMANCE_LEVELS.map(({ id, name }) => ({ id, name }));
+  const romanceOptions = ROMANCE_LEVELS.map(({ id, name }) => ({ id: String(id), name }));
   const romanceHint = ROMANCE_LEVELS.find((level) => level.id === romanceLevel)?.hint ?? '';
   const setRomanceLevel = (next: BelovedVideoRomanceLevel) => {
     setRomanceLevelState(next);
     try {
-      window.localStorage.setItem(ROMANCE_LEVEL_KEY, next);
+      window.localStorage.setItem(ROMANCE_LEVEL_KEY, String(next));
     } catch {
       // storage unavailable
     }
@@ -516,7 +525,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
             <Choice title="Output" options={formatOptions} value={outputFormat} onChange={(id) => setOutputFormat(id as BelovedVideoOutputFormat)} testId="beloved-video-format" />
             <Choice title="Finish" options={finishOptions} value={finish} onChange={(id) => setFinish(id as BelovedVideoFinish)} testId="beloved-video-finish" />
             <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-finish-hint">{finishHint}</p>
-            <Choice title="Romance level" options={romanceOptions} value={romanceLevel} onChange={(id) => setRomanceLevel(id as BelovedVideoRomanceLevel)} testId="beloved-video-romance" />
+            <Choice title="Romance level" options={romanceOptions} value={String(romanceLevel)} onChange={(id) => setRomanceLevel(Number(id) as BelovedVideoRomanceLevel)} testId="beloved-video-romance" />
             <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-romance-hint">{romanceHint}</p>
             {hasFaces && (
               <section className="mt-5">
@@ -576,6 +585,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
                       onClick={() => {
                         setPrompt(idea.prompt);
                         setFinish(idea.finish);
+                        setRomanceLevel(idea.level);
                       }}
                       data-testid={`beloved-video-idea-${idea.id}`}
                       className={chip(prompt.trim() === idea.prompt)}
