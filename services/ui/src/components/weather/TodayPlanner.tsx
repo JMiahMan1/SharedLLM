@@ -40,7 +40,7 @@ export default function TodayPlanner({
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="flex items-center gap-2">
           <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">Today&apos;s plan</h2>
-          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+          <span className="inline-flex items-center gap-1 text-xs text-slate-400">
             <Umbrella size={11} className="text-sky-300" aria-hidden="true" /> Precip chance
           </span>
         </div>
@@ -89,7 +89,7 @@ export default function TodayPlanner({
                 data-testid={isRise ? 'hourly-sunrise-marker' : 'hourly-sunset-marker'}
                 className="flex min-h-[84px] min-w-[64px] shrink-0 flex-col items-center justify-between rounded-xl border border-amber-400/20 bg-amber-500/10 px-2 py-2.5 text-center min-[1200px]:grow"
               >
-                <span className="text-[11px] font-medium text-amber-200">
+                <span className="text-xs font-medium text-amber-200">
                   {formatClock(item.ts, offset, use24h)}
                 </span>
                 {isRise ? (
@@ -97,7 +97,7 @@ export default function TodayPlanner({
                 ) : (
                   <Sunset size={18} className="text-orange-300" aria-hidden="true" />
                 )}
-                <span className="text-[11px] font-semibold text-amber-100">
+                <span className="text-xs font-semibold text-amber-100">
                   {isRise ? 'Sunrise' : 'Sunset'}
                 </span>
               </div>
@@ -121,7 +121,7 @@ export default function TodayPlanner({
                   : 'border-white/5 bg-white/[0.03] hover:bg-white/10'
               }`}
             >
-              <span className={`flex items-center gap-1 text-[11px] ${isNow ? 'font-semibold text-sky-200' : 'text-slate-400'}`}>
+              <span className={`flex items-center gap-1 text-xs ${isNow ? 'font-semibold text-sky-200' : 'text-slate-400'}`}>
                 {time}
                 {isNow && <span className="h-1 w-1 rounded-full bg-sky-300" aria-hidden="true" />}
               </span>
@@ -129,7 +129,7 @@ export default function TodayPlanner({
               <span className="text-sm font-semibold text-white">{round(hour.temp)}°</span>
               {(hour.precip_prob ?? 0) > 0 ? (
                 <span
-                  className="inline-flex items-center justify-center gap-0.5 text-[10px] text-sky-300"
+                  className="inline-flex items-center justify-center gap-0.5 text-xs text-sky-300"
                   title="Chance of precipitation"
                 >
                   <Umbrella size={10} className="shrink-0" aria-hidden="true" />
@@ -137,7 +137,7 @@ export default function TodayPlanner({
                   <span className="sr-only">% chance of precipitation</span>
                 </span>
               ) : (
-                <span className="text-[10px]">{'\u00A0'}</span>
+                <span className="text-xs">{'\u00A0'}</span>
               )}
             </button>
           );

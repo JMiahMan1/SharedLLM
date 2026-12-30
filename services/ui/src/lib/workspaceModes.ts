@@ -48,6 +48,12 @@ export const WORKSPACE_MODES: WorkspaceModeInfo[] = [
     main: { label: 'New game', short: 'Game', icon: Gamepad2 },
     asks: ['Suggest three improvements for the game here', 'Explain how the game here works'],
   },
+  {
+    id: 'social', label: 'Social', hint: 'Generate and post images, text-on-background cards, devotionals, and videos', icon: Presentation,
+    main: { label: 'Social creator', short: 'Create', icon: Presentation },
+    part: 'pictures',
+    asks: ['What topic or message should the post cover?', 'Which platform and format (image, card, devotional, video)?'],
+  },
 ];
 
 export function modeInfo(id: string | null | undefined): WorkspaceModeInfo {
