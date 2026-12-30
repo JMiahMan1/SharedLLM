@@ -83,6 +83,58 @@ def method_label(method: str) -> str:
     return method_info(method).get("label") or method.replace("_", " ")
 
 
+def equipment_catalog() -> list[dict]:
+    """The household equipment options (data-driven, from the preservation catalog)."""
+    return list(catalog().get("equipment") or [])
+
+
+def normalize_equipment_owned(owned: list[str] | None) -> list[str]:
+    """Known equipment keys only, in catalog order, de-duplicated."""
+    if not owned:
+        return []
+    known = {e.get("key") for e in equipment_catalog() if e.get("key")}
+    out: list[str] = []
+    for key in owned:
+        if isinstance(key, str) and key in known and key not in out:
+            out.append(key)
+    return out
+
+
+def _equipment_rows(owned: list[str]) -> list[dict]:
+    wanted = set(normalize_equipment_owned(owned))
+    return [e for e in equipment_catalog() if e.get("key") in wanted]
+
+
+def supplies_for_equipment(owned: list[str], *, active_methods: set[str] | None = None) -> dict[str, list[str]]:
+    """Supplies to leave out / add because of equipment the household owns.
+
+    "Covers" are removed from the shopping list (the household already has them).
+    "Adds" are consumable parts that go with owned equipment, included only when
+    the equipment's method is actually in play (so we don't suggest freezer bags
+    when nothing is being frozen). No method is ever removed; a vacuum sealer is
+    never required.
+    """
+    covered: list[str] = []
+    added: list[str] = []
+    for item in _equipment_rows(owned):
+        covered.extend(item.get("covers_supplies") or [])
+        supports = {m for m in (item.get("supports_methods") or []) if m}
+        relevant = bool(supports & active_methods) if active_methods is not None else bool(supports)
+        if relevant:
+            added.extend(item.get("adds_supplies") or [])
+    # de-dupe while preserving order
+    def uniq(items: list[str]) -> list[str]:
+        seen: set[str] = set()
+        out: list[str] = []
+        for v in items:
+            if v not in seen:
+                seen.add(v)
+                out.append(v)
+        return out
+
+    return {"covered": uniq(covered), "added": uniq(added)}
+
+
 def safety_for(acidity_class: str | None) -> dict:
     """The USDA safety callout for a crop's recorded acidity class."""
     safety = catalog().get("safety") or {}
@@ -461,8 +513,18 @@ def _categorize(supplies: list[str]) -> list[dict]:
     return [bucket for bucket in buckets.values() if bucket["items"]]
 
 
-def build_prep_checklist(items: list[dict], *, horizon_days: int = PREP_HORIZON_DAYS) -> dict:
-    """Supplies to buy now for what ripens within ``horizon_days``."""
+def build_prep_checklist(
+    items: list[dict],
+    *,
+    horizon_days: int = PREP_HORIZON_DAYS,
+    equipment_owned: list[str] | None = None,
+) -> dict:
+    """Supplies to buy now for what ripens within ``horizon_days``.
+
+    When the household has ticked equipment it owns, supplies it already has are
+    left out and consumable parts that go with owned equipment are added. Every
+    preservation way stays available; a vacuum sealer is never required.
+    """
     upcoming = [item for item in items if item.get("days_until_ready", 0) <= horizon_days]
     methods: list[str] = []
     supplies: list[str] = []
@@ -483,15 +545,51 @@ def build_prep_checklist(items: list[dict], *, horizon_days: int = PREP_HORIZON_
     combos = match_combos(upcoming_crops)
     for combo in combos:
         supplies.extend(combo["supplies"])
+
+    owned = normalize_equipment_owned(equipment_owned)
+    eq = supplies_for_equipment(owned, active_methods=set(methods))
+    covered = set(eq["covered"])
+    filtered = [s for s in supplies if s not in covered]
+    # add consumable parts that go with owned equipment (only when relevant)
+    for extra in eq["added"]:
+        filtered.append(extra)
+    items_out = list(dict.fromkeys(filtered))
     return {
         "horizon_days": horizon_days,
         "crops": [item.get("common_name") for item in upcoming],
         "methods": [{"method": key, "label": method_label(key)} for key in methods],
         "combos": [combo["label"] for combo in combos],
-        "count": len(set(supplies)),
-        "items": list(dict.fromkeys(supplies)),
-        "categories": _categorize(supplies),
+        "count": len(items_out),
+        "items": items_out,
+        "categories": _categorize(items_out),
+        "equipment_owned": owned,
+        "left_out": [s for s in dict.fromkeys(supplies) if s in covered],
+        "added_for_equipment": eq["added"],
     }
+
+
+def _supported_methods(owned: list[str]) -> set[str]:
+    """Method keys supported by the equipment the household owns."""
+    supported: set[str] = set()
+    for item in _equipment_rows(owned):
+        for method in item.get("supports_methods") or []:
+            if isinstance(method, str) and method:
+                supported.add(method)
+    return supported
+
+
+def _order_methods_for_equipment(crops: list[dict], owned: list[str]) -> list[dict]:
+    """Put methods that fit owned equipment first; keep every way available."""
+    supported = _supported_methods(owned)
+    out: list[dict] = []
+    for crop in crops:
+        methods = list(crop.get("methods") or [])
+        for m in methods:
+            m["fits_equipment"] = bool(supported) and m.get("method") in supported
+        if supported:
+            methods.sort(key=lambda m: (0 if m.get("fits_equipment") else 1))
+        out.append({**crop, "methods": methods})
+    return out
 
 
 def build_preservation_advice(
@@ -499,19 +597,32 @@ def build_preservation_advice(
     *,
     forecast: dict | None = None,
     today: date | None = None,
+    equipment_owned: list[str] | None = None,
 ) -> dict:
-    """Methods, USDA safety callouts, combo ideas and the prep checklist."""
+    """Methods, USDA safety callouts, combo ideas and the prep checklist.
+
+    When ``equipment_owned`` is given, ways that work with what the household has
+    are listed first and the prep checklist leaves out supplies already owned,
+    adding consumable parts that go with owned equipment. Every way stays
+    available; a vacuum sealer is never required.
+    """
     today = today or date.today()
     crops = _active_crops(session)
     if forecast is None:
         forecast = compute_harvest_forecast(session, today=today)
+    owned = normalize_equipment_owned(equipment_owned)
+    crops = _order_methods_for_equipment(crops, owned)
     return {
         "generated_on": today.isoformat(),
         "crop_count": len(crops),
         "plant_count": sum(crop["plant_count"] for crop in crops),
         "crops": crops,
         "combos": match_combos(crops),
-        "prep_checklist": build_prep_checklist(forecast.get("items") or []),
+        "prep_checklist": build_prep_checklist(
+            forecast.get("items") or [], equipment_owned=owned
+        ),
+        "equipment_catalog": equipment_catalog(),
+        "equipment_owned": owned,
         "safety_sources": sorted(
             {
                 callout.get("source")

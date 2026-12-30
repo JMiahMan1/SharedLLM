@@ -1058,6 +1058,23 @@ def _family_override(session: Session) -> int | None:
     return profile.family_size_override if profile else None
 
 
+def _equipment_owned_list(profile: GardenProfile | None) -> list[str]:
+    """The household-owned preservation equipment keys (empty when none)."""
+    raw = (profile.equipment_owned if profile else "[]") or "[]"
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(value, list):
+        return []
+    known = {e.get("key") for e in (pantry.catalog().get("equipment") or []) if e.get("key")}
+    out: list[str] = []
+    for item in value:
+        if isinstance(item, str) and item in known and item not in out:
+            out.append(item)
+    return out
+
+
 async def _profile_out(profile: GardenProfile | None) -> dict:
     """The profile as the UI reads it, with the family size resolved now.
 
@@ -1065,7 +1082,17 @@ async def _profile_out(profile: GardenProfile | None) -> dict:
     roster read at this moment; ``None`` with ``family_size_source="unavailable"``
     when Identity cannot be asked (the rest of the profile still answers).
     """
-    data = GardenProfileOut.model_validate(profile or GardenProfile()).model_dump()
+    profile_obj = profile or GardenProfile()
+    profile_dict = profile_obj.model_dump()
+    raw_eq = profile_dict.get("equipment_owned")
+    if isinstance(raw_eq, str):
+        try:
+            raw_eq = json.loads(raw_eq)
+        except (json.JSONDecodeError, TypeError):
+            raw_eq = []
+    profile_dict["equipment_owned"] = raw_eq if isinstance(raw_eq, list) else []
+    data = GardenProfileOut.model_validate(profile_dict).model_dump()
+    data["equipment_owned"] = _equipment_owned_list(profile)
     override = profile.family_size_override if profile else None
     data["family_size_override"] = override
     if override:
@@ -1098,6 +1125,14 @@ async def put_profile(
     if "family_size" in changes:
         # A size typed on purpose is an override; null hands it back to Identity.
         profile.family_size_override = changes.pop("family_size")
+    if "equipment_owned" in changes:
+        raw = changes.pop("equipment_owned") or []
+        known = {e.get("key") for e in (pantry.catalog().get("equipment") or []) if e.get("key")}
+        cleaned: list[str] = []
+        for item in raw if isinstance(raw, list) else []:
+            if isinstance(item, str) and item in known and item not in cleaned:
+                cleaned.append(item)
+        profile.equipment_owned = json.dumps(cleaned)
     for key, value in changes.items():
         setattr(profile, key, value)
     profile.updated_at = utcnow()
@@ -3644,7 +3679,10 @@ async def preservation_advice(
     _user(request)
     weather_data = await weather.forecast()
     forecast = pantry.compute_harvest_forecast(session, days=days, daily=(weather_data or {}).get("daily"))
-    return pantry.build_preservation_advice(session, forecast=forecast)
+    profile = session.get(GardenProfile, "household")
+    return pantry.build_preservation_advice(
+        session, forecast=forecast, equipment_owned=_equipment_owned_list(profile)
+    )
 
 
 @app.get("/pantry-batches")
