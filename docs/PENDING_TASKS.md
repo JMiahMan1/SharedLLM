@@ -1049,7 +1049,7 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   with autocorrect/autocapitalize/spellcheck off. Proven by:
   `services/gateway/tests/test_writing_help_routes.py` and
   `services/gateway/tests/test_writing_voice_routes.py` (42 passed),
-  `services/ui/src/lib/writingHelp/` + `services/ui/components/writing/`,
+  `services/ui/src/lib/writingHelp/` + `services/ui/src/components/writing/`,
   `services/ui/e2e/workspaces/note-improve.spec.ts`,
   `services/ui/e2e/settings/mail-improve.spec.ts`, and FEATURE_MAP.md lines
   331-335 (all five writing-help rows 'Implemented').
