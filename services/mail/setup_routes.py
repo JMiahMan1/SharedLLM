@@ -442,7 +442,7 @@ async def mailcow_import(form: AddressForm, request: Request) -> dict[str, Any]:
     if not household.get("may_import"):
         raise HTTPException(status_code=403, detail="This person may not import a mailbox")
     address = form.address.strip().lower()
-    if not form.address:
+    if not address:
         raise HTTPException(status_code=422, detail="Enter the mailbox address to import")
     client = mailcow.MailcowClient(_connection(household["connection"]))
     # Verify the address exists in MailCow
@@ -501,7 +501,7 @@ async def mailcow_create(form: AddressForm, request: Request) -> dict[str, Any]:
     if not household.get("may_manage"):
         raise HTTPException(status_code=403, detail="Only an admin or a parent can create mailboxes")
     address = form.address.strip().lower()
-    if not form.address:
+    if not address:
         raise HTTPException(status_code=422, detail="Enter the new mailbox address")
     # Check that the domain has quota/size available (admin policy)
     # For now, use a basic create via the MailCow API pattern
