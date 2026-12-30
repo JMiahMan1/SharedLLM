@@ -15377,6 +15377,15 @@ def _video_backend_answer(result: dict, video_bytes: bytes | None, mime: str) ->
     return {"status": "FAILURE", "message": result.get("message") or "The video backend did not return a clip."}
 
 
+_VIDEO_COUPLE_CAST_GUARD = (
+    " Keep the scene strictly to one married couple: exactly one adult woman (the wife) "
+    "and exactly one adult man (the husband), preserving both faces and identities. Never duplicate, "
+    "swap, or replace either spouse, never add other people, and never depict two women "
+    "kissing, never depict two men kissing, or a same-sex couple. Keep movement natural, with realistic "
+    "hands, anatomy, wardrobe, and lighting."
+)
+
+
 async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
     """Ask the Alpaca proxy for one clip. Failures are returns, not raises.
 
@@ -15414,6 +15423,13 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
         "lora": sent.get("lora"),
     }
     wire = {key: value for key, value in wire.items() if value is not None}
+    if (
+        isinstance(wire.get("face_profiles"), list)
+        and len(wire["face_profiles"]) >= 2
+        and isinstance(wire.get("prompt"), str)
+        and _VIDEO_COUPLE_CAST_GUARD.strip() not in wire["prompt"]
+    ):
+        wire["prompt"] = f"{wire['prompt'].rstrip()}{_VIDEO_COUPLE_CAST_GUARD}"
     async with shared_http_client() as client:
         resp = await client.post(
             f"{base_url}/v1/videos/generations",

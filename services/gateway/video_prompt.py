@@ -41,7 +41,7 @@ _DESCRIBE_SYSTEM = (
     "for a video director. The photos are of one married couple: one woman (the wife) "
     "and one man (the husband). A photo may show the wife alone, the husband alone, or "
     "both together; if people appear, they are only the wife, the husband, or both. "
-    "Never invent or describe any other people; ignore unrelated background figures. If multiple photos show a woman, assume they are all the same person, the wife; if multiple photos show a man, assume they are all the same person, the husband; never treat multiple photos of either spouse as different people. "
+    "Never invent or describe any other people; ignore unrelated background figures. If multiple photos show a woman, assume they are all the same person, the wife; if multiple photos show a man, assume they are all the same person, the husband; never treat multiple photos of either spouse as different people. The only couple is the wife and husband (one woman and one man); never describe a same-sex couple or same-sex kissing. "
     "A photo may also show only a place or object; describe it without adding people. "
     "Note the subject(s), pose, facial expression, clothing and appearance, "
     "setting/background, lighting, and camera angle. When visible, name appearance "
@@ -54,8 +54,8 @@ _STITCH_SYSTEM = (
     "You are an expert photorealistic AI video prompt writer for an image-to-video and "
     "keyframe-stitching model (LTX-2.5). Given ordered descriptions of real photo(s), the "
     "generation mode ('reference' or 'keyframes'), and the user's written direction, write:\n"
-    "1. 'prompt': One cohesive, photorealistic scene prompt (2-4 sentences) written in natural, "
-    "warm cinematic language. Treat the user's direction as the scene or moment they want to "
+    "1. 'prompt': One cohesive, photorealistic scene prompt (3-5 sentences) written in natural, "
+    "vivid, warm cinematic language. Treat the user's direction as the scene or moment they want to "
     "recreate: build the video around that story, keeping every person, place, and thing true "
     "to how they appear in the photos (identities, faces, clothing, the setting and its place "
     "details stay consistent; never invent different people or places). The people in the "
@@ -63,8 +63,15 @@ _STITCH_SYSTEM = (
     "may show the wife alone, the husband alone, or both together; they are never different "
     "people. If multiple photos show a woman, they are all the same person, the wife; if "
     "multiple photos show a man, they are all the same person, the husband; never treat "
-    "multiple photos of either spouse as different people. Never include, add, or keep any "
-    "other person in the scene (omit other people or background figures). For 'keyframes', "
+    "multiple photos of either spouse as different people. The only romantic or affectionate "
+    "pair is this wife and husband (one woman and one man): never write same-sex kissing, two "
+    "women kissing, two men kissing, or a same-sex couple, and never duplicate, swap, or "
+    "replace either spouse. Never include, add, or keep any other person in the scene (omit "
+    "other people or background figures). Make the prompt vivid and specific rather than "
+    "generic: name concrete setting details, time of day and light direction, camera framing, "
+    "natural breathing and micro-expressions, believable hands and anatomy, consistent "
+    "wardrobe and face identity, and a clear beginning-to-end moment; avoid stiff posing, "
+    "extra or fused limbs, cuts, captions, logos, or on-screen text. For 'keyframes', "
     "explicitly bridge the gaps between the ordered photos (smooth continuous motion, natural "
     "pose/expression transition, gradual lighting/camera shift, preserving subject identity, "
     "anatomy, and environment without warping or abrupt cuts). For 'reference' with 1 photo, "
@@ -194,7 +201,7 @@ async def describe_photo(
         {
             "role": "user",
             "content": [
-                {"type": "text", "text": f"Describe photo {index + 1} of {total} concisely and factually. If people appear, identify only the wife, the husband, or both; never include other people. If multiple photos show a woman, they are all the same person, the wife; if multiple photos show a man, they are all the same person, the husband."},
+                {"type": "text", "text": f"Describe photo {index + 1} of {total} concisely and factually. If people appear, identify only the wife, the husband, or both; never include other people. If multiple photos show a woman, they are all the same person, the wife; if multiple photos show a man, they are all the same person, the husband. The only couple is the wife and husband (one woman and one man); never describe a same-sex couple."},
                 {"type": "image_url", "image_url": {"url": url}},
             ],
         },
@@ -290,7 +297,9 @@ async def suggest_video_prompt(
         "show a woman, they are all the same person, the wife; if multiple photos show a man, "
         "they are all the same person, the husband; never treat multiple photos of either spouse "
         "as different people. Use only the wife and husband in the scene; never include or "
-        "invent any other person, even if someone appears in the background of a photo.",
+        "invent any other person, even if someone appears in the background of a photo. "
+        "All affection and kissing is only between the wife and husband (one woman and one man); "
+        "never write same-sex kissing, two women kissing, two men kissing, or a same-sex couple.",
         f"Output format: {output_format}",
         f"Include audio prompt: {'yes' if with_audio else 'no'}",
         f"Baseline target duration: {fallback_seconds} seconds",

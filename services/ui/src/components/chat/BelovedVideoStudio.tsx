@@ -81,37 +81,37 @@ const SCENE_IDEAS: ReadonlyArray<{ id: string; name: string; finish: BelovedVide
     id: 'warm-arrival',
     name: 'Warm arrival',
     finish: 'smooth',
-    prompt: 'A warm cinematic scene of us arriving home together in the evening, smiling at each other, natural relaxed movement, realistic lighting, fully clothed, grounded waist-up framing.',
+    prompt: 'A warm cinematic evening scene of the married couple — one woman and one man, husband and wife — arriving home together, smiling at each other as they step inside. Soft lamp light, relaxed natural movement, realistic faces and hands, fully clothed, grounded waist-up framing; exactly these two people and no one else.',
   },
   {
     id: 'soft-kiss',
     name: 'Soft kiss',
     finish: 'tender',
-    prompt: 'A tender romantic moment of us sharing a gentle kiss, close and affectionate, natural hand movement, realistic lighting, fully clothed, grounded waist-up framing.',
+    prompt: 'A tender romantic moment of the married couple — one woman and one man, husband and wife — sharing a gentle kiss, close and affectionate, with natural hand movement and soft smiles. Warm cinematic lighting, realistic faces and anatomy, fully clothed, grounded waist-up framing; exactly these two people, no one else, no duplicate people.',
   },
   {
     id: 'close-embrace',
     name: 'Close embrace',
     finish: 'tender',
-    prompt: 'A cozy embrace with our arms around each other, foreheads close, soft smiles, natural movement, warm evening light, fully clothed, grounded waist-up framing.',
+    prompt: 'A cozy embrace between the married couple — one woman and one man, husband and wife — arms around each other, foreheads close, soft smiles and natural breathing. Warm evening window light, realistic faces and hands, fully clothed, grounded waist-up framing; exactly these two people and no one else.',
   },
   {
     id: 'walk-together',
     name: 'Walk together',
     finish: 'smooth',
-    prompt: 'A relaxed walk together through a warm, inviting room, arm in arm, natural posture and movement, realistic lighting, fully clothed.',
+    prompt: 'A relaxed walk together through a warm, inviting room by the married couple — one woman and one man, husband and wife — arm in arm, natural posture and easy smiles. Soft interior lighting, realistic faces and movement, fully clothed, grounded framing; exactly these two people and no one else.',
   },
   {
     id: 'couch-cuddle',
     name: 'Couch cuddle',
     finish: 'tender',
-    prompt: 'A peaceful cuddle together on a comfortable sofa under a soft throw blanket, gentle smiles, natural movement, cozy warm lighting, fully clothed.',
+    prompt: 'A peaceful cuddle on a comfortable sofa between the married couple — one woman and one man, husband and wife — under a soft throw blanket, gentle smiles and natural closeness. Cozy warm lamp light, realistic faces and hands, fully clothed, grounded framing; exactly these two people and no one else.',
   },
   {
     id: 'quiet-moment',
     name: 'Quiet moment',
     finish: 'tender',
-    prompt: 'A quiet affectionate moment together at home, close and comfortable, gentle smiles, natural movement, soft warm lighting, fully clothed, grounded framing.',
+    prompt: 'A quiet affectionate moment at home between the married couple — one woman and one man, husband and wife — close and comfortable, sharing a gentle smile with natural movement and soft breathing. Warm cinematic light, realistic faces and hands, fully clothed, grounded framing; exactly these two people and no one else.',
   },
 ];
 

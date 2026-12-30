@@ -656,6 +656,28 @@ def test_face_profiles_survive_the_round_trip_intact(client, monkeypatch):
     assert base64.b64decode(group[0])
 
 
+def test_two_spouse_face_profiles_add_couple_casting_guard(client, monkeypatch):
+    _do_not_schedule(monkeypatch)
+    seen = _patch_video_backend(monkeypatch, 200, {"data": [{"b64_json": base64.b64encode(b"clip").decode()}]})
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "share a gentle kiss",
+            "ref_images": [_png_url()],
+            "face_profiles": [[_png_url()], [_png_url()]],
+        },
+    )
+    _run_job(started.json()["job_id"])
+    prompt = seen["json"]["prompt"]
+    assert prompt.startswith("share a gentle kiss")
+    assert "exactly one adult woman (the wife)" in prompt
+    assert "exactly one adult man (the husband)" in prompt
+    assert "never depict two women kissing" in prompt
+    assert "never depict two men kissing" in prompt
+    assert "same-sex couple" in prompt
+
+
 def test_lora_selections_are_forwarded_for_beloved_video_jobs(client, monkeypatch):
     _do_not_schedule(monkeypatch)
     seen = _patch_video_backend(monkeypatch, 200, {"data": [{"b64_json": base64.b64encode(b"clip").decode()}]})

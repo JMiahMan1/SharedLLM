@@ -394,7 +394,10 @@ describe('BelovedVideoStudio', () => {
       const idea = screen.getByTestId('beloved-video-idea-soft-kiss');
       fireEvent.click(idea);
       expect(idea).toHaveAttribute('aria-pressed', 'true');
-      expect((screen.getByTestId('beloved-video-prompt') as HTMLTextAreaElement).value).toContain('tender romantic moment');
+      const ideaPrompt = (screen.getByTestId('beloved-video-prompt') as HTMLTextAreaElement).value;
+      expect(ideaPrompt).toContain('tender romantic moment');
+      expect(ideaPrompt).toContain('one woman and one man, husband and wife');
+      expect(ideaPrompt).toContain('no one else');
       expect(screen.getByTestId('beloved-video-finish-tender')).toHaveAttribute('aria-pressed', 'true');
       fireEvent.click(screen.getByTestId('beloved-video-make'));
       await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
