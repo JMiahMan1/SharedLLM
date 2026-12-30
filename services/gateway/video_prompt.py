@@ -57,28 +57,28 @@ _DEFAULT_ROMANCE_LEVEL_NAMES: dict[int, str] = {
 
 _DEFAULT_ROMANCE_LEVELS: dict[int, str] = {
     1: (
-        "Keep the scene warm and gentle. Describe comfortable clothing, relaxed posture, natural expressions, "
-        "and the setting clearly."
+        "Keep the scene warm and gentle: holding hands, relaxed posture, natural expressions, comfortable clothing, "
+        "and the setting clearly described."
     ),
     2: (
-        "Keep the scene affectionate and playful. Describe posture, light natural interaction, expressions, "
+        "Keep the scene affectionate and playful: a light hug or gentle touch, natural interaction, expressions, "
         "clothing, and setting."
     ),
     3: (
-        "Make the scene a close, romantic moment. Describe posture, hands, faces, clothing, and surroundings "
-        "naturally."
+        "Make the scene a warm, close moment: a hug or gentle kiss, natural posture, hands, faces, clothing, and "
+        "surroundings."
     ),
     4: (
-        "Keep the scene tender and unhurried, with natural movement and consistent clothing, posture, and "
-        "setting details."
+        "Keep the scene tender and unhurried: a close embrace or warm kiss, with natural movement and consistent "
+        "clothing, posture, and setting details."
     ),
     5: (
-        "Keep the scene close and deeply connected, with grounded natural motion, consistent identities, "
-        "and coherent surroundings."
+        "Keep the scene close and connected: a warm embrace and a kiss at most, with grounded motion, consistent "
+        "identities, and coherent surroundings."
     ),
     6: (
-        "Keep the scene quiet and gently connected, with relaxed posture, soft light, and the same two "
-        "spouses."
+        "Keep the scene quiet and gentle: a soft hug or quiet kiss at most, with relaxed posture, soft light, and "
+        "the same two spouses."
     ),
 }
 
