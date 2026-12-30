@@ -182,7 +182,7 @@ async def test_adding_a_sensor_registers_its_readings_and_publishes_them_live(en
         if result["entry_id"] in hub.drivers:
             break
     st = hub.states.get(temp.entity_id)
-    assert st is not None and float(st.state) == 25.06 and st.attributes["unit_of_measurement"] == "°C"
+    assert st is not None and float(st.state) == 77.11 and st.attributes["unit_of_measurement"] == "°F"
     # A new frame (another packet id) arrives live: humidity 60.00 %.
     clock.t += 5
     mgr.ingest(adv(SENSOR, DEN, clock.t, service_data={BTHOME_UUID: b"\x40\x00\x02\x03\x70\x17"}))

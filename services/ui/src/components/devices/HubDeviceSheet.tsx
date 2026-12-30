@@ -48,6 +48,34 @@ function Section({ title, children, testId }: { title: string; children: ReactNo
   );
 }
 
+function isTemperatureEntity(entity: HardwareEntity): boolean {
+  return entity.domain === 'sensor'
+    && (entity.state?.device_class === 'temperature' || ['°C', '°F'].includes(String(entity.state?.unit ?? '')));
+}
+
+/** Let a temperature sensor follow the house scale or be pinned to °C / °F in this device's settings. */
+function TemperatureUnitSelect({ entity, deviceName, onChanged }: {
+  entity: HardwareEntity; deviceName: string; onChanged: () => void;
+}) {
+  const save = useMutation({
+    mutationFn: (unit: '°C' | '°F' | null) => updateEntity(entity.entity_id, { unit_of_measurement: unit }),
+    onSuccess: (answer) => { reportNotKept(answer); onChanged(); },
+    onError: (err) => toast.error(failureText(err)),
+  });
+  return (
+    <label className="flex min-h-11 items-center justify-between gap-3 text-sm text-slate-200">
+      <span className="min-w-0 truncate">{plainName(entity.name, deviceName)}</span>
+      <select className={`${INPUT} w-auto`} aria-label={`Temperature unit for ${entity.name}`}
+        value={entity.unit_of_measurement ?? ''} disabled={save.isPending}
+        onChange={(e) => save.mutate(e.target.value === '' ? null : e.target.value as '°C' | '°F')}>
+        <option value="">Local default ({entity.state?.unit ?? '°C'})</option>
+        <option value="°C">°C</option>
+        <option value="°F">°F</option>
+      </select>
+    </label>
+  );
+}
+
 /** One entity's control or reading, under its plain name ("Default fade", not "Kauf Bulb Default fade"). */
 function EntityLine({ entity, deviceName }: { entity: HardwareEntity; deviceName: string }) {
   const st = entity.state;
@@ -89,8 +117,6 @@ function EntityAdminRow({ entity, labels, deviceName, onChanged }: {
     onError: (err) => toast.error(failureText(err)),
   });
   const disabled = Boolean(entity.disabled_by);
-  const temperature = entity.domain === 'sensor'
-    && (entity.state?.device_class === 'temperature' || ['°C', '°F'].includes(String(entity.state?.unit ?? '')));
   return (
     <li className="space-y-2 py-3" data-testid="entity-admin">
       <div className="min-w-0">
@@ -99,18 +125,6 @@ function EntityAdminRow({ entity, labels, deviceName, onChanged }: {
         </p>
         <p className="break-all font-mono text-[11px] text-slate-500">{entity.entity_id}</p>
       </div>
-      {temperature && (
-        <label className="flex items-center gap-2 text-xs text-slate-400">
-          <span>Display unit</span>
-          <select className={INPUT} aria-label={`Temperature unit for ${entity.name}`}
-            value={entity.unit_of_measurement ?? ''} disabled={save.isPending}
-            onChange={(e) => save.mutate({ unit_of_measurement: e.target.value === '' ? null : e.target.value as '°C' | '°F' })}>
-            <option value="">Local default ({entity.state?.unit ?? '°C'})</option>
-            <option value="°C">°C</option>
-            <option value="°F">°F</option>
-          </select>
-        </label>
-      )}
       {renaming ? (
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); save.mutate({ name: name.trim() || null }); }}>
           <input className={INPUT} value={name} placeholder={entity.original_name || entity.name} autoFocus
@@ -526,6 +540,7 @@ function Body({ device, kind, areas, onChanged, onRemoved }: {
   const sensors = bySection.sensors.filter((e) => !used.has(e.entity_id));
   const configs = bySection.config.filter((e) => !used.has(e.entity_id));
   const voiceable = device.entity_list.filter((e) => e.voice && !e.disabled_by);
+  const temperatureEntities = device.entity_list.filter(isTemperatureEntity);
   const ip = device.connections.find((c) => c.type === 'ip')?.value;
   const dim = offline ? 'pointer-events-none opacity-50' : '';
 
@@ -614,6 +629,14 @@ function Body({ device, kind, areas, onChanged, onRemoved }: {
                 onChange={(next) => label.mutate(next)} />
             )}
           </div>
+          {temperatureEntities.length > 0 && (
+            <div className="space-y-1 border-t border-white/5 pt-3">
+              <p className="text-xs font-medium text-slate-400">Temperature scale</p>
+              {temperatureEntities.map((e) => (
+                <TemperatureUnitSelect key={e.entity_id} entity={e} deviceName={device.name} onChanged={onChanged} />
+              ))}
+            </div>
+          )}
           <GroupingsEditor key={device.id} device={device} />
           {device.entry && <ConnectionSettings key={device.entry.entry_id} entry={device.entry} onChanged={onChanged} />}
           <div className="flex flex-wrap gap-2 border-t border-white/5 pt-3">
