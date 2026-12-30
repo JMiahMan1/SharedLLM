@@ -523,20 +523,21 @@ automatically reward kids with bonus screen time or prizes when they pass.
     E2E tests (100%/130% readable labels, zero live external network calls in
     CI).
 
-### Family chat: text from other apps (ui, android) - text and links done, pictures and files open
+### Family chat: text from other apps (ui, android) - text, pictures, videos and files done
 
 Asked for on 2026-12-26. Built: the Jarvis app answers the Android share sheet
-for `text/plain`, keeps at most 8000 characters as plain text and never opens it
-as a link; it arrives once, whether the app was closed or already open, and a
-sheet "Share to" lists this person's family conversations (newest first, with a
-search field, never Beloved or private ones); picking one puts the text in the
-message field below whatever was already written, and nothing is sent until Send
+for `text/plain`, `image/*`, `video/*`, and arbitrary files via `ACTION_SEND`
+and `ACTION_SEND_MULTIPLE`. It keeps text at most 8000 characters as plain text
+and never opens it as a link; shared attachments are copied to app-private cache
+with a 25 MB total size cap and 25 MB per-file limit. They arrive once, whether
+the app was closed or already open, and a sheet "Share to" lists this person's
+family conversations (newest first, with a search field, never Beloved or private
+ones); picking one puts the shared text and attachments in the message field
+below whatever was already written, and nothing is sent until Send
 (`docs/FEATURE_MAP.md`).
 
-Still open: pictures, videos and files shared from other apps (the next piece;
-leave the sheet ready for them), a share target on iOS, and sharing into a
-conversation as the first step of a longer flow (for example "send this to the
-family group and open it").
+Still open: a share target on iOS, and sharing into a conversation as the first
+step of a longer flow (for example "send this to the family group and open it").
 
 ### Family chat: links and videos as in the private chat (gateway + ui) - in progress
 

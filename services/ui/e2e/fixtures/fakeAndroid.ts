@@ -26,8 +26,16 @@ export interface FakeAndroidState {
   own?: { state?: Record<string, unknown>; diag?: Record<string, unknown> };
   /** The photo backup's state; without it the app has no photo backup (an older version). */
   photoBackup?: Record<string, unknown>;
-  /** Text shared into the app from another app (ShareTarget plugin). */
-  shareTarget?: { text: string | null };
+  /** Text and/or attachments shared into the app from another app (ShareTarget plugin). */
+  shareTarget?: { text?: string | null; attachments?: FakeShareAttachment[] | null };
+}
+
+/** An attachment shared into the app from another app, as the ShareTarget plugin reports it. */
+export interface FakeShareAttachment {
+  name: string;
+  mimeType: string;
+  size: number;
+  uri: string;
 }
 
 const PLUGINS: Record<string, string[]> = {
@@ -147,29 +155,44 @@ export async function fakeAndroid(page: Page, state: FakeAndroidState): Promise<
       return {};
     };
     if ((initial as Bag).shareTarget) {
-      const share = (initial as Bag).shareTarget as { text: string | null };
+      const share = (initial as Bag).shareTarget as { text?: string | null; attachments?: FakeShareAttachment[] | null };
       // The native plugin keeps at most 8000 characters (ShareTargetRules); the
       // stand-in mirrors that so the web side is tested against the real cap.
       const MAX_TEXT_CHARS = 8000;
       const cap = (text: string) => text.slice(0, MAX_TEXT_CHARS);
-      let pending = typeof share.text === 'string' ? cap(share.text) : null;
-      const listeners = new Set<(payload: { text: string }) => void>();
+      let pendingText: string | null = typeof share.text === 'string' ? cap(share.text) : null;
+      let pendingAttachments: FakeShareAttachment[] = Array.isArray(share.attachments) ? share.attachments.map((a) => ({ ...a })) : [];
+      type Payload = { text?: string; attachments?: FakeShareAttachment[] };
+      const listeners = new Set<(payload: Payload) => void>();
+      const payloadOf = (text: string | null, attachments: FakeShareAttachment[]): Payload => {
+        const payload: Payload = {};
+        if (text) payload.text = cap(text);
+        if (attachments.length) payload.attachments = attachments.map((a) => ({ ...a }));
+        return payload;
+      };
       (win as unknown as Bag).__jarvisShareTargetMock = {
         takePending: async () => {
-          const text = pending || '';
-          pending = null;
-          return { text };
+          const payload = payloadOf(pendingText, pendingAttachments);
+          pendingText = null;
+          pendingAttachments = [];
+          return payload;
         },
-        clear: async () => { pending = null; },
-        addListener: async (_event: string, listener: (payload: { text: string }) => void) => {
+        clear: async () => {
+          pendingText = null;
+          pendingAttachments = [];
+        },
+        addListener: async (_event: string, listener: (payload: Payload) => void) => {
           listeners.add(listener);
           return { remove: async () => { listeners.delete(listener); } };
         },
       };
       // A share arriving while the app is already open (singleTask onNewIntent):
       // tests fire it directly, the page only sees the shareReceived event.
-      (win as unknown as Bag).__jarvisShareTargetFire = (text: string) => {
-        const payload = { text: cap(String(text ?? '')) };
+      (win as unknown as Bag).__jarvisShareTargetFire = (
+        text: string | null,
+        attachments: FakeShareAttachment[] = [],
+      ) => {
+        const payload = payloadOf(typeof text === 'string' ? text : null, Array.isArray(attachments) ? attachments : []);
         for (const listener of listeners) listener(payload);
       };
     }

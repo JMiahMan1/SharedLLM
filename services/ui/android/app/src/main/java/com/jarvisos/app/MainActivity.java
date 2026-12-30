@@ -227,7 +227,7 @@ registerPlugin(CommsPlugin.class);
      * here; it is handed over once (ShareTargetPlugin marks the intent).
      */
     private void maybeAcceptShare(Intent intent) {
-        ShareTargetPlugin.accept(intent);
+        ShareTargetPlugin.accept(this, intent);
     }
 
     /** A notification tap or a chat's home-screen shortcut carries the page to open (a chat, the player). */
