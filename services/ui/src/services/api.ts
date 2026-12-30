@@ -5,7 +5,7 @@ import axios, { type AxiosRequestConfig } from 'axios';
 import type { CollectorHealth } from '../lib/collectorHealth';
 import type { ProfileStats, SharingState, ShareArea } from '../lib/profileStats';
 import type { AdminPersonStats } from '../lib/adminPeople';
-import type { MemoryAlbum, MemoryAlbumWithPhotos, MemoryMarks, PictureFrame, MemoryPhoto, MemoryPhotosPage, MemorySource, MemoryStories } from '../types/api';
+import type { MemoryAlbum, MemoryAlbumWithPhotos, MemoryFaceProfiles, MemoryMarks, PictureFrame, MemoryPhoto, MemoryPhotosPage, MemorySource, MemoryStories } from '../types/api';
 import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
@@ -3036,7 +3036,7 @@ export const api = {
   },
 
   /** One page of the Memories photos: the household's Nextcloud pictures and the caller's own, newest first. */
-  async getMemoryPhotos(params: { source?: MemorySource; month?: string; offset?: number; limit?: number }): Promise<MemoryPhotosPage> {
+  async getMemoryPhotos(params: { source?: MemorySource; month?: string; face?: string; offset?: number; limit?: number }): Promise<MemoryPhotosPage> {
     return (await apiClient.get('/api/memories/photos', { params, timeout: 60_000 })).data;
   },
 
@@ -3055,6 +3055,23 @@ export const api = {
   /** Today's stories from those pictures, and what this person hid from them. */
   async getMemoryStories(): Promise<MemoryStories> {
     return (await apiClient.get('/api/memories/stories', { timeout: 60_000 })).data;
+  },
+
+  /** Names assigned to people in visible Memories photos. */
+  async getMemoryFaces(source?: MemorySource): Promise<MemoryFaceProfiles> {
+    return (await apiClient.get('/api/memories/faces', { params: source ? { source } : {}, timeout: 60_000 })).data;
+  },
+
+  async addMemoryFace(photo: MemoryPhotoRef, name: string): Promise<MemoryMarks> {
+    return (await apiClient.post(`/api/memories/photos/${photo.source}/${photo.id}/faces`, { name })).data;
+  },
+
+  async renameMemoryFace(photo: MemoryPhotoRef, number: number, name: string): Promise<MemoryMarks> {
+    return (await apiClient.patch(`/api/memories/photos/${photo.source}/${photo.id}/faces/${number}`, { name })).data;
+  },
+
+  async removeMemoryFace(photo: MemoryPhotoRef, number: number): Promise<MemoryMarks> {
+    return (await apiClient.delete(`/api/memories/photos/${photo.source}/${photo.id}/faces/${number}`)).data;
   },
 
   async getMemoryMarks(photo: MemoryPhotoRef): Promise<MemoryMarks> {

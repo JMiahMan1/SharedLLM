@@ -794,6 +794,7 @@ class PhotosRequest(BaseModel):
     month: str = Field("", pattern=r"^(\d{4}-\d{2})?$")
     offset: int = Field(0, ge=0)
     limit: int = Field(120, ge=1, le=300)
+    face: str = Field("", max_length=60)
 
 
 class PhotoFileRequest(BaseModel):
@@ -818,11 +819,18 @@ class PhotoMarkRequest(BaseModel):
     user_context: UserContext
     source: Literal["family", "mine"]
     file_id: int = Field(ge=1)
-    action: Literal["look", "heart", "write", "erase", "hide_photo", "hide_day"]
+    action: Literal["look", "heart", "write", "erase", "hide_photo", "hide_day", "face_add", "face_rename", "face_remove"]
     on: bool = True
     text: str = Field("", max_length=500)
     number: int = 0
     everyone: bool = False
+
+
+class PhotoFacesRequest(BaseModel):
+    """People whose names have been added to the pictures the caller sees."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    source: Literal["", "family", "mine"] = ""
 
 
 class PhotoAlbumRequest(BaseModel):

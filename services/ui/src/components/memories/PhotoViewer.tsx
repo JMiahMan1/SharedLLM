@@ -265,6 +265,9 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story, 
               key={key} marks={marks} failed={asked.isError} own={photo.source === 'mine'} busy={busy} onRetry={() => void asked.refetch()}
               onWrite={(text) => change(() => api.writeOnMemory(photo, text), 'That could not be added')}
               onErase={(id) => void change(() => api.eraseFromMemory(photo, id), 'That could not be taken back')}
+              onAddFace={(name) => change(() => api.addMemoryFace(photo, name), 'That person could not be added')}
+              onRenameFace={(id, name) => change(() => api.renameMemoryFace(photo, id, name), 'That name could not be changed')}
+              onRemoveFace={(id) => void change(() => api.removeMemoryFace(photo, id), 'That person could not be removed')}
             />
           ) : (
             <div className="space-y-2">

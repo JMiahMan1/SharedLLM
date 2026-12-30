@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { FolderHeart, Images, Loader2, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
@@ -46,6 +46,7 @@ function SmallPhoto({ photo }: { photo: MemoryPhoto }) {
 export default function FamilyPhotos() {
   const [source, setSource] = useState<MemorySource | ''>('');
   const [month, setMonth] = useState('');
+  const [face, setFace] = useState('');
   const [open, setOpen] = useState<{ photos: MemoryPhoto[] | null; at: number } | null>(null);
   const [away, setAway] = useState(readAway);
   const [mode, setMode] = useState<'share' | 'album' | null>(null);
@@ -72,11 +73,18 @@ export default function FamilyPhotos() {
   };
   const stories = useMemoryStories();
 
+  const profiles = useQuery({
+    queryKey: ['memory-faces'],
+    queryFn: () => api.getMemoryFaces(),
+    staleTime: 5 * 60_000,
+  });
+  const faceNames = profiles.data?.names ?? [];
   const query = useInfiniteQuery({
-    queryKey: ['memories-photos', source, month],
+    queryKey: ['memories-photos', source, month, face],
     initialPageParam: -1,
     queryFn: ({ pageParam }) => api.getMemoryPhotos({
-      ...(source ? { source } : {}), limit: PAGE, ...(pageParam >= 0 ? { offset: pageParam } : month ? { month } : {}),
+      ...(source ? { source } : {}), ...(face ? { face } : {}), limit: PAGE,
+      ...(pageParam >= 0 ? { offset: pageParam } : month ? { month } : {}),
     }),
     getNextPageParam: (last) => last.next_offset ?? undefined,
     staleTime: 5 * 60_000,
@@ -138,6 +146,7 @@ export default function FamilyPhotos() {
   const pick = (source_: MemorySource | '') => {
     setSource(source_);
     setMonth('');
+    setFace('');
     if (mode === 'share') stop();
   };
 
@@ -181,6 +190,20 @@ export default function FamilyPhotos() {
                 <optgroup key={year} label={year}>
                   {months.map((entry) => <option key={entry.month} value={entry.month}>{monthName(entry.month)}</option>)}
                 </optgroup>
+              ))}
+            </select>
+          </label>
+        )}
+        {faceNames.length > 0 && (
+          <label className="flex items-center gap-2 text-sm text-slate-300">
+            Person
+            <select
+              value={face} onChange={(event) => setFace(event.target.value)} data-testid="family-photos-face" aria-label="Search by person"
+              className="min-h-11 rounded-xl border border-white/10 bg-slate-900 px-3 text-sm text-slate-100"
+            >
+              <option value="">All people</option>
+              {faceNames.map((profile) => (
+                <option key={profile.name} value={profile.name}>{profile.name} ({profile.photos})</option>
               ))}
             </select>
           </label>
@@ -268,7 +291,9 @@ export default function FamilyPhotos() {
       {first && !loading && !down.length && photos.length === 0 && (
         <p className="rounded-xl border border-white/10 bg-slate-950/40 p-4 text-sm text-slate-300">
           {accounts.length
-            ? 'No photos yet. Pictures in the photo folders of Nextcloud show up here by themselves.'
+            ? face
+              ? `No photos with ${face} yet.`
+              : 'No photos yet. Pictures in the photo folders of Nextcloud show up here by themselves.'
             : 'No Nextcloud account is connected yet. Add one under Settings > Integrations to see your photos here.'}
         </p>
       )}

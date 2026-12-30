@@ -44,11 +44,13 @@ async def _caller(request: Request) -> dict:
 @router.get("/photos")
 async def photos(request: Request, source: Source | None = None,
                  month: str = Query("", pattern=r"^(\d{4}-\d{2})?$"),
+                 face: str = Query("", max_length=60),
                  offset: int = Query(0, ge=0), limit: int = Query(120, ge=1, le=300)) -> dict:
-    """One page of pictures, newest first; ``month`` starts at that month."""
+    """One page of pictures, newest first; ``month`` starts at that month and ``face`` filters to a named person."""
     from services.gateway.main import shared_http_client
 
-    body = {"user_context": await _caller(request), "source": source or "", "month": month, "offset": offset, "limit": limit}
+    body = {"user_context": await _caller(request), "source": source or "", "month": month, "face": face.strip(),
+            "offset": offset, "limit": limit}
     async with shared_http_client() as client:
         answer = await client.post(f"{EXECUTION_SVC}/execute/photos/list", json=body,
                                    headers={"X-Internal-Secret": INTERNAL_SECRET}, timeout=aiohttp.ClientTimeout(total=60))
@@ -84,6 +86,12 @@ async def _answer(answer) -> dict:
 async def stories(request: Request) -> dict:
     """Today's stories: on this day, a holiday through the years, a month, a year."""
     return await _ask("stories", {"user_context": await _caller(request)})
+
+
+@router.get("/faces")
+async def faces(request: Request, source: Source | None = None) -> dict:
+    """Names already given to faces in the pictures the caller can see, for searching by person."""
+    return await _ask("faces", {"user_context": await _caller(request), "source": source or ""})
 
 
 class Hidden(BaseModel):
@@ -128,6 +136,10 @@ async def _mark(request: Request, source: Source, file_id: int, action: str, **m
             {"id": w["id"], "text": w["text"], "at": w["at"], "name": names.get(w["person"]) or w["person"].capitalize(),
              "may_erase": parent or w["person"] == me}
             for w in found["words"]
+        ],
+        "faces": [
+            {"id": f["id"], "name": f["name"], "at": f["at"], "added_by": names.get(f["by"]) or f["by"].capitalize()}
+            for f in found.get("faces", [])
         ],
     }
 
@@ -234,6 +246,34 @@ async def erase(request: Request, source: Source, file_id: int, number: int) -> 
 async def hide(request: Request, source: Source, file_id: int, body: Hide) -> dict:
     """Keep this picture, or everything of its day, out of the stories. The picture itself stays."""
     return await _mark(request, source, file_id, f"hide_{body.what}", everyone=body.everyone)
+
+
+class Face(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+@router.post("/photos/{source}/{file_id}/faces")
+async def add_face(request: Request, source: Source, file_id: int, body: Face) -> dict:
+    """Name one more person in this picture."""
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Please name the person first")
+    return await _mark(request, source, file_id, "face_add", text=name)
+
+
+@router.patch("/photos/{source}/{file_id}/faces/{number}")
+async def rename_face(request: Request, source: Source, file_id: int, number: int, body: Face) -> dict:
+    """Give a named person in this picture another name."""
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Please name the person first")
+    return await _mark(request, source, file_id, "face_rename", number=number, text=name)
+
+
+@router.delete("/photos/{source}/{file_id}/faces/{number}")
+async def remove_face(request: Request, source: Source, file_id: int, number: int) -> dict:
+    """Take one named person back out of this picture."""
+    return await _mark(request, source, file_id, "face_remove", number=number)
 
 
 @router.get("/photos/{source}/{file_id}")

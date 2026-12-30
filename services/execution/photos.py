@@ -435,9 +435,15 @@ async def _together(user_context: Any, source: str = "") -> tuple[dict[str, dict
 
 
 async def list_photos(user_context: Any, *, source: str = "", month: str = "", offset: int = 0,
-                      limit: int = 120, today: date | None = None) -> dict[str, Any]:
+                      limit: int = 120, today: date | None = None, face: str = "") -> dict[str, Any]:
     """One page of pictures, newest first, with the months there are and this day in earlier years."""
     state, merged = await _together(user_context, source)
+    if wanted := face.strip():
+        try:
+            named = await asyncio.to_thread(photo_marks.photos_with_face, _who(user_context), wanted, source)
+        except (OSError, sqlite3.Error):
+            named = set()
+        merged = [pair for pair in merged if (pair[1], pair[0]["id"]) in named]
     marks = await _marked(photo_marks.summary, user_context, {})
     months = [{"month": key, "count": count} for key, count in Counter(_month(item) for item, _ in merged).items()]
     if month:
@@ -496,6 +502,15 @@ async def mark(user_context: Any, *, source: str, file_id: int, action: str, on:
         kind = action.removeprefix("hide_")
         what = f"{source}:{file_id}" if kind == "photo" else photo_stories._day(item).isoformat()
         await asyncio.to_thread(photo_marks.hide, kind, what, person, on, everyone=everyone)
+    elif action == "face_add":
+        if not await asyncio.to_thread(photo_marks.add_face, source, file_id, person, text):
+            raise ValueError("Too many people in this picture, or no name was given")
+    elif action == "face_rename":
+        if not await asyncio.to_thread(photo_marks.rename_face, source, file_id, person, number, text):
+            raise ValueError("No such face")
+    elif action == "face_remove":
+        if not await asyncio.to_thread(photo_marks.remove_face, source, file_id, person, number):
+            raise ValueError("No such face")
     return await asyncio.to_thread(photo_marks.details, source, file_id, person)
 
 

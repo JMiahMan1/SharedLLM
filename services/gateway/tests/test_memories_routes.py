@@ -64,7 +64,7 @@ def test_the_account_is_the_callers_whatever_is_asked(web):
     client, sent, _ = web
     assert client.get("/api/memories/photos?source=mine&as_user=kim&user=kim&month=2014-07").status_code == 200
     assert sent == [("list", {"user_context": {"user": "sam", "nextcloud_user": "sam"}, "source": "mine", "month": "2014-07",
-                              "offset": 0, "limit": 120})]
+                              "offset": 0, "limit": 120, "face": ""})]
 
 
 def test_nobody_signed_in_gets_nothing(web):
@@ -246,3 +246,49 @@ def test_a_video_address_opens_one_video_for_one_person(web, monkeypatch):
     assert client.get("/api/memories/videos/mine/9").status_code == 401
     state["answer"] = Film(status=200, kind="text/html")
     assert client.get(path).status_code == 502
+
+
+def test_people_can_be_searched_and_listed_for_memories(web):
+    client, sent, state = web
+    state["answer"] = Answer(data={"photos": [], "months": [], "sources": {}, "total": 0, "offset": 0, "next_offset": None,
+                                   "on_this_day": []})
+    assert client.get("/api/memories/photos?face=Molly").status_code == 200
+    assert sent[-1] == ("list", {"user_context": {"user": "sam", "nextcloud_user": "sam"}, "source": "", "month": "",
+                                   "face": "Molly", "offset": 0, "limit": 120})
+    state["answer"] = Answer(data={"names": [{"name": "Molly", "photos": 2, "faces": 3}]})
+    answer = client.get("/api/memories/faces?source=family")
+    assert answer.status_code == 200
+    assert answer.json() == {"names": [{"name": "Molly", "photos": 2, "faces": 3}]}
+    assert sent[-1] == ("faces", {"user_context": {"user": "sam", "nextcloud_user": "sam"}, "source": "family"})
+
+
+def test_a_face_can_be_named_renamed_and_removed(web, monkeypatch):
+    client, sent, state = web
+    who = {"user": "sam", "nextcloud_user": "sam"}
+
+    async def household(_where):
+        return [{"username": "mo", "display_name": "Molly"}, {"username": "sam", "display_name": "Sam"}]
+
+    monkeypatch.setattr(main, "_household_users", household)
+    state["answer"] = Answer(data={"hearts": [], "words": [], "faces": [
+        {"id": 7, "name": "Molly", "x": 0.5, "y": 0.5, "w": 0.25, "h": 0.25, "by": "mo", "at": 123},
+    ]})
+    added = client.post("/api/memories/photos/family/9/faces", json={"name": " Molly "})
+    assert added.status_code == 200
+    assert added.json()["faces"] == [{"id": 7, "name": "Molly", "at": 123, "added_by": "Molly"}]
+    assert sent[-1] == ("mark", {"user_context": who, "source": "family", "file_id": 9, "action": "face_add", "text": "Molly"})
+
+    renamed = client.patch("/api/memories/photos/family/9/faces/7", json={"name": "Mollie"})
+    assert renamed.status_code == 200
+    assert sent[-1] == ("mark", {"user_context": who, "source": "family", "file_id": 9, "action": "face_rename",
+                                  "number": 7, "text": "Mollie"})
+
+    state["answer"] = Answer(data={"hearts": [], "words": [], "faces": []})
+    removed = client.delete("/api/memories/photos/family/9/faces/7")
+    assert removed.status_code == 200
+    assert removed.json()["faces"] == []
+    assert sent[-1] == ("mark", {"user_context": who, "source": "family", "file_id": 9, "action": "face_remove", "number": 7})
+
+    blank = client.post("/api/memories/photos/family/9/faces", json={"name": "   "})
+    assert blank.status_code == 400
+    assert len(sent) == 3

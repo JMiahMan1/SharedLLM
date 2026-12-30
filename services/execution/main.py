@@ -157,6 +157,7 @@ from services.execution.schemas import (
     OcrRequest,
     PhotoAlbumRequest,
     PhotoFileRequest,
+    PhotoFacesRequest,
     PhotoMarkRequest,
     PhotoShareRequest,
     PhotosKnownRequest,
@@ -1518,7 +1519,15 @@ async def execute_talk_file(req: TalkFileRequest):
 @app.post("/execute/photos/list")
 async def execute_photos_list(req: PhotosRequest):
     """The household's and the caller's own Nextcloud pictures, newest first."""
-    return await photos.list_photos(req.user_context, source=req.source, month=req.month, offset=req.offset, limit=req.limit)
+    return await photos.list_photos(req.user_context, source=req.source, month=req.month, offset=req.offset,
+                                    limit=req.limit, face=req.face)
+
+
+@app.post("/execute/photos/faces")
+async def execute_photo_faces(req: PhotoFacesRequest):
+    """The face names already used on the pictures the caller sees."""
+    person = req.user_context.user.strip().lower()
+    return {"names": await asyncio.to_thread(photo_marks.face_profiles, person, req.source)}
 
 
 @app.post("/execute/photos/stories")
@@ -1532,8 +1541,13 @@ async def execute_photo_mark(req: PhotoMarkRequest):
     """Hearts and words on a picture, and what should not come up as a memory."""
     if req.action == "write" and not req.text.strip():
         raise HTTPException(status_code=400, detail="Please write something first")
-    answer = await photos.mark(req.user_context, source=req.source, file_id=req.file_id, action=req.action, on=req.on,
-                               text=req.text.strip(), number=req.number, everyone=req.everyone)
+    if req.action in ("face_add", "face_rename") and not req.text.strip():
+        raise HTTPException(status_code=400, detail="Please name the person first")
+    try:
+        answer = await photos.mark(req.user_context, source=req.source, file_id=req.file_id, action=req.action, on=req.on,
+                                   text=req.text.strip(), number=req.number, everyone=req.everyone)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if answer is None:
         raise HTTPException(status_code=404, detail="No such photo")
     return answer

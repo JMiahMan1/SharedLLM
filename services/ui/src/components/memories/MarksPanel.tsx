@@ -8,7 +8,7 @@ function names(list: string[]): string {
 }
 
 /** Who loves this picture and what the family wrote under it. */
-export default function MarksPanel({ marks, failed, own, busy, onRetry, onWrite, onErase }: {
+export default function MarksPanel({ marks, failed, own, busy, onRetry, onWrite, onErase, onAddFace, onRenameFace, onRemoveFace }: {
   marks?: MemoryMarks;
   failed: boolean;
   /** One's own picture: nobody else sees this. */
@@ -18,10 +18,24 @@ export default function MarksPanel({ marks, failed, own, busy, onRetry, onWrite,
   /** Settles to true when it was kept, so that nobody's words are lost. */
   onWrite: (text: string) => Promise<boolean>;
   onErase: (id: number) => void;
+  onAddFace: (name: string) => Promise<boolean>;
+  onRenameFace: (id: number, name: string) => Promise<boolean>;
+  onRemoveFace: (id: number) => void;
 }) {
   const [text, setText] = useState('');
+  const [person, setPerson] = useState('');
+  const [editing, setEditing] = useState<number | null>(null);
+  const [editName, setEditName] = useState('');
   const send = async () => {
     if (text.trim() && await onWrite(text.trim())) setText('');
+  };
+  const addPerson = async () => {
+    const name = person.trim();
+    if (name && await onAddFace(name)) setPerson('');
+  };
+  const saveRename = async (id: number) => {
+    const name = editName.trim();
+    if (name && await onRenameFace(id, name)) setEditing(null);
   };
   return (
     <div className="space-y-3" data-testid="memory-words">
@@ -52,6 +66,38 @@ export default function MarksPanel({ marks, failed, own, busy, onRetry, onWrite,
           ))}
         </ul>
       )}
+      <div className="space-y-2 rounded-xl border border-white/10 bg-white/5 p-3" data-testid="memory-faces">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">People in this photo</p>
+        {marks && (marks.faces?.length ?? 0) > 0 ? (
+          <ul className="flex flex-wrap gap-2">
+            {(marks.faces ?? []).map((face) => (
+              <li key={face.id} className="flex items-center gap-1 rounded-full bg-slate-900 pl-3 pr-1 text-sm text-slate-100">
+                {editing === face.id ? (
+                  <form className="flex items-center gap-1" onSubmit={(event) => { event.preventDefault(); void saveRename(face.id); }}>
+                    <input value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={60} aria-label={`Rename ${face.name}`} className="min-h-9 w-28 rounded-full bg-slate-800 px-3 text-sm text-white" />
+                    <button type="submit" disabled={busy || !editName.trim()} className="min-h-9 rounded-full bg-rose-600 px-3 text-xs font-semibold text-white disabled:opacity-40">Save</button>
+                    <button type="button" onClick={() => setEditing(null)} className="min-h-9 px-2 text-xs text-slate-300">Cancel</button>
+                  </form>
+                ) : (
+                  <>
+                    <button type="button" onClick={() => { setEditing(face.id); setEditName(face.name); }} className="min-h-9 py-1 text-left hover:underline" aria-label={`Rename ${face.name}`}>{face.name}</button>
+                    <button type="button" onClick={() => onRemoveFace(face.id)} disabled={busy} aria-label={`Remove ${face.name}`} className="flex h-9 w-9 items-center justify-center rounded-full text-slate-300 hover:bg-white/10"><Trash2 size={14} aria-hidden /></button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : marks ? <p className="text-xs text-slate-400">No one has been named in this photo yet.</p> : null}
+        <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); void addPerson(); }}>
+          <input
+            value={person} onChange={(event) => setPerson(event.target.value)} maxLength={60} aria-label="Add a person" placeholder="Who is in this photo?"
+            className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 text-base text-white placeholder:text-slate-400"
+          />
+          <button type="submit" disabled={busy || !person.trim()} aria-label="Add person" className="min-h-11 rounded-xl bg-rose-600 px-3 text-sm font-semibold text-white disabled:opacity-40">
+            {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : 'Add'}
+          </button>
+        </form>
+      </div>
       <form className="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); void send(); }}>
         <textarea
           value={text} onChange={(event) => setText(event.target.value)} maxLength={500} rows={2} aria-label="Write something about this photo"

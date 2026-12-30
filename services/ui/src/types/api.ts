@@ -7693,6 +7693,8 @@ export interface MemoryPhoto {
   hearts?: number;
   hearted?: boolean;
   words?: number;
+  /** Names assigned to people in this photo. */
+  faces?: string[];
 }
 
 /** An album the whole family sees and fills. `cover` is the number of one of its family photos. */
@@ -7736,6 +7738,17 @@ export interface MemoryMarks {
   hearts: string[];
   hearted: boolean;
   words: Array<{ id: number; name: string; text: string; at: number; may_erase: boolean }>;
+  faces?: Array<{ id: number; name: string; at: number; added_by: string }>;
+}
+
+export interface MemoryFaceProfile {
+  name: string;
+  photos: number;
+  faces: number;
+}
+
+export interface MemoryFaceProfiles {
+  names: MemoryFaceProfile[];
 }
 
 /** A Frameo picture frame at home (or at the grandparents'). */

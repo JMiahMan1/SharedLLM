@@ -17,6 +17,8 @@ from typing import Any
 
 DB = Path(os.getenv("PHOTO_MARKS_DB") or "/data/photo-marks.db")
 MAX_WORDS = 500
+MAX_NAME = 60
+MAX_FACES = 30
 EVERYONE = "*"
 
 _TABLES = """
@@ -24,6 +26,13 @@ CREATE TABLE IF NOT EXISTS hearts (owner TEXT, photo INTEGER, person TEXT, at IN
 CREATE TABLE IF NOT EXISTS words (id INTEGER PRIMARY KEY, owner TEXT, photo INTEGER, person TEXT, text TEXT, at INTEGER DEFAULT (unixepoch()));
 CREATE INDEX IF NOT EXISTS words_photo ON words (owner, photo);
 CREATE TABLE IF NOT EXISTS hidden (kind TEXT, what TEXT, person TEXT, by TEXT, PRIMARY KEY (kind, what, person));
+CREATE TABLE IF NOT EXISTS faces (
+    id INTEGER PRIMARY KEY, owner TEXT NOT NULL, photo INTEGER NOT NULL, name TEXT NOT NULL,
+    x REAL NOT NULL DEFAULT 0.5, y REAL NOT NULL DEFAULT 0.5, w REAL NOT NULL DEFAULT 0.25, h REAL NOT NULL DEFAULT 0.25,
+    by TEXT NOT NULL, at INTEGER DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS faces_photo ON faces (owner, photo);
+CREATE INDEX IF NOT EXISTS faces_name ON faces (owner, name);
 """
 
 
@@ -43,10 +52,22 @@ def owner(source: str, person: str) -> str:
     return "family" if source == "family" else f"mine:{person}"
 
 
+def _face_name(text: str) -> str:
+    return " ".join(str(text or "").split())[:MAX_NAME].strip()
+
+
+def _unit(value: Any, default: float, low: float, high: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = default
+    return min(high, max(low, number))
+
+
 def summary(person: str) -> dict[tuple[str, int], dict[str, Any]]:
-    """For every marked picture this person sees: how many hearts and words, and whether theirs is one."""
+    """For every marked picture this person sees: how many hearts and words, faces, and whether theirs is one."""
     mine = owner("mine", person)
-    out: dict[tuple[str, int], dict[str, Any]] = defaultdict(lambda: {"hearts": 0, "hearted": False, "words": 0})
+    out: dict[tuple[str, int], dict[str, Any]] = defaultdict(lambda: {"hearts": 0, "hearted": False, "words": 0, "faces": []})
     with _open() as db:
         for who, photo, count, own in db.execute(
             "SELECT owner, photo, COUNT(*), MAX(person = ?) FROM hearts WHERE owner IN ('family', ?) GROUP BY owner, photo", (person, mine)
@@ -56,6 +77,12 @@ def summary(person: str) -> dict[tuple[str, int], dict[str, Any]]:
             "SELECT owner, photo, COUNT(*) FROM words WHERE owner IN ('family', ?) GROUP BY owner, photo", (mine,)
         ):
             out[("family" if who == "family" else "mine", photo)]["words"] = count
+        for who, photo, name in db.execute(
+            "SELECT owner, photo, name FROM faces WHERE owner IN ('family', ?) ORDER BY name COLLATE NOCASE, id", (mine,)
+        ):
+            faces = out[("family" if who == "family" else "mine", photo)]["faces"]
+            if name not in faces:
+                faces.append(name)
     return dict(out)
 
 
@@ -76,13 +103,105 @@ def heart(source: str, photo: int, person: str, on: bool) -> None:
             db.execute("DELETE FROM hearts WHERE owner = ? AND photo = ? AND person = ?", (owner(source, person), photo, person))
 
 
+def _faces(db: sqlite3.Connection, own: str, photo: int) -> list[dict[str, Any]]:
+    rows = db.execute(
+        "SELECT id, name, x, y, w, h, by, at FROM faces WHERE owner = ? AND photo = ? ORDER BY id", (own, photo)
+    ).fetchall()
+    return [
+        {"id": i, "name": name, "x": x, "y": y, "w": w, "h": h, "by": who, "at": at}
+        for i, name, x, y, w, h, who, at in rows
+    ]
+
+
 def details(source: str, photo: int, person: str) -> dict[str, Any]:
-    """Who gave a heart and what was written, oldest first."""
+    """Who gave a heart, what was written, and the people named in the picture."""
     where = (owner(source, person), photo)
     with _open() as db:
         hearts = [who for (who,) in db.execute("SELECT person FROM hearts WHERE owner = ? AND photo = ? ORDER BY at, rowid", where)]
         words = db.execute("SELECT id, person, text, at FROM words WHERE owner = ? AND photo = ? ORDER BY id", where).fetchall()
-    return {"hearts": hearts, "words": [{"id": i, "person": who, "text": text, "at": at} for i, who, text, at in words]}
+        faces = _faces(db, *where)
+    return {
+        "hearts": hearts,
+        "words": [{"id": i, "person": who, "text": text, "at": at} for i, who, text, at in words],
+        "faces": faces,
+    }
+
+
+def add_face(source: str, photo: int, person: str, name: str,
+             *, x: float = 0.5, y: float = 0.5, w: float = 0.25, h: float = 0.25) -> bool:
+    """Name a face in a picture. The same name twice is still one person."""
+    clean = _face_name(name)
+    if not clean:
+        return False
+    with _open() as db:
+        own = owner(source, person)
+        if db.execute("SELECT 1 FROM faces WHERE owner = ? AND photo = ? AND name = ? COLLATE NOCASE", (own, photo, clean)).fetchone():
+            return True
+        count = db.execute("SELECT COUNT(*) FROM faces WHERE owner = ? AND photo = ?", (own, photo)).fetchone()[0]
+        if count >= MAX_FACES:
+            return False
+        db.execute(
+            "INSERT INTO faces (owner, photo, name, x, y, w, h, by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (own, photo, clean, _unit(x, 0.5, 0.0, 1.0), _unit(y, 0.5, 0.0, 1.0),
+             _unit(w, 0.25, 0.01, 1.0), _unit(h, 0.25, 0.01, 1.0), person),
+        )
+    return True
+
+
+def rename_face(source: str, photo: int, person: str, number: int, name: str) -> bool:
+    clean = _face_name(name)
+    if not clean:
+        return False
+    with _open() as db:
+        own = owner(source, person)
+        db.execute("DELETE FROM faces WHERE owner = ? AND photo = ? AND id != ? AND name = ? COLLATE NOCASE",
+                   (own, photo, number, clean))
+        return db.execute(
+            "UPDATE faces SET name = ? WHERE id = ? AND owner = ? AND photo = ?", (clean, number, own, photo)
+        ).rowcount > 0
+
+
+def remove_face(source: str, photo: int, person: str, number: int) -> bool:
+    with _open() as db:
+        return db.execute(
+            "DELETE FROM faces WHERE id = ? AND owner = ? AND photo = ?", (number, owner(source, person), photo)
+        ).rowcount > 0
+
+
+def face_profiles(person: str, source: str = "") -> list[dict[str, Any]]:
+    """Names already used on visible pictures, for the face search list."""
+    mine = owner("mine", person)
+    if source in ("family", "mine"):
+        owners = (owner(source, person),)
+    else:
+        owners = ("family", mine)
+    marks = ", ".join("?" for _ in owners)
+    with _open() as db:
+        rows = db.execute(
+            f"SELECT name, COUNT(DISTINCT photo) AS photos, COUNT(*) AS faces FROM faces WHERE owner IN ({marks}) "
+            "GROUP BY name COLLATE NOCASE ORDER BY name COLLATE NOCASE",
+            owners,
+        ).fetchall()
+    return [{"name": name, "photos": photos, "faces": faces} for name, photos, faces in rows]
+
+
+def photos_with_face(person: str, name: str, source: str = "") -> set[tuple[str, int]]:
+    """The (source, photo) pairs where this visible profile was named."""
+    clean = _face_name(name)
+    if not clean:
+        return set()
+    mine = owner("mine", person)
+    if source in ("family", "mine"):
+        owners = (owner(source, person),)
+    else:
+        owners = ("family", mine)
+    marks = ", ".join("?" for _ in owners)
+    with _open() as db:
+        rows = db.execute(
+            f"SELECT owner, photo FROM faces WHERE owner IN ({marks}) AND name = ? COLLATE NOCASE",
+            (*owners, clean),
+        ).fetchall()
+    return {("family" if who == "family" else "mine", photo) for who, photo in rows}
 
 
 def write(source: str, photo: int, person: str, text: str) -> None:
@@ -121,7 +240,9 @@ def forget(person: str) -> int:
     """Everything a deleted person left behind here."""
     with _open() as db:
         mine = owner("mine", person)
-        return sum(
+        total = sum(
             db.execute(f"DELETE FROM {table} WHERE person = ? OR {column} = ?", (person, mine)).rowcount
             for table, column in (("hearts", "owner"), ("words", "owner"), ("hidden", "person"))
         )
+        total += db.execute("DELETE FROM faces WHERE by = ? OR owner = ?", (person, mine)).rowcount
+        return total
