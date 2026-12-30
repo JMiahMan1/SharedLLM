@@ -15,6 +15,7 @@ photo descriptions or prompts):
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -25,8 +26,14 @@ import aiohttp
 
 log = logging.getLogger("gateway.video_prompt")
 
-_VISION_TIMEOUT_S = 180.0
-_LLM_TIMEOUT_S = 120.0
+# Keep the whole two-pass prompt idea call inside the UI request budget even
+# when models are busy: vision descriptions run concurrently, each call is
+# bounded, and the synthesis call has its own shorter timeout with a clean
+# fallback prompt if it fails.
+_VISION_TIMEOUT_S = 35.0
+_VISION_PHASE_TIMEOUT_S = 80.0
+_VISION_CONCURRENCY = 3
+_LLM_TIMEOUT_S = 70.0
 _MIN_SECONDS = 1
 _MAX_SECONDS = 10
 
@@ -255,31 +262,50 @@ async def suggest_video_prompt(
     if not vision_candidates:
         raise RuntimeError("No vision or assistant model is configured in Identity settings.")
 
-    descriptions: list[str] = []
     total = len(images)
-    for idx, raw in enumerate(images):
-        desc = await describe_photo(
-            client,
-            base_url,
-            raw,
-            idx,
-            total,
-            vision_models=vision_candidates,
-        )
-        descriptions.append(desc)
+    semaphore = asyncio.Semaphore(_VISION_CONCURRENCY)
 
-    face_notes: list[str] = []
-    for group_idx, group in enumerate(face_profiles or []):
-        for photo_idx, raw in enumerate(group):
-            desc = await describe_photo(
+    async def describe_limited(raw: bytes, idx: int, count: int) -> str:
+        async with semaphore:
+            return await describe_photo(
                 client,
                 base_url,
                 raw,
-                photo_idx,
-                len(group),
+                idx,
+                count,
                 vision_models=vision_candidates,
             )
-            face_notes.append(f"Face reference (spouse {group_idx + 1}, photo {photo_idx + 1}): {desc}")
+
+    # Describe the chosen photos in parallel. For face profiles, one photo per
+    # spouse is enough to keep identities anchored; describing every profile
+    # photo sequentially was making multi-photo ideas outlast the UI timeout.
+    image_tasks = [asyncio.create_task(describe_limited(raw, idx, total)) for idx, raw in enumerate(images)]
+    face_jobs: list[tuple[int, asyncio.Task[str]]] = []
+    for group_idx, group in enumerate(face_profiles or []):
+        if isinstance(group, list) and group:
+            face_jobs.append((group_idx, asyncio.create_task(describe_limited(group[0], 0, 1))))
+
+    all_tasks = [*image_tasks, *(task for _group, task in face_jobs)]
+    if all_tasks:
+        _done, pending = await asyncio.wait(all_tasks, timeout=_VISION_PHASE_TIMEOUT_S)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    def task_text(task: asyncio.Task[str], fallback: str) -> str:
+        if not task.done() or task.cancelled():
+            return fallback
+        try:
+            return task.result()
+        except Exception:
+            return fallback
+
+    descriptions = [task_text(task, f"Photo {idx + 1}") for idx, task in enumerate(image_tasks)]
+    face_notes: list[str] = []
+    for group_idx, task in face_jobs:
+        desc = task_text(task, "Photo 1")
+        face_notes.append(f"Face reference (spouse {group_idx + 1}, photo 1): {desc}")
 
     fallback_seconds, _fallback_reason = default_duration_for(mode, total)
     llm_model = (assistant_model or vision_model).strip()

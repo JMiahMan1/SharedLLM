@@ -90,6 +90,37 @@ async def test_suggest_video_prompt_describes_each_photo_and_stitches_scene():
 
 
 @pytest.mark.asyncio
+async def test_face_profile_groups_only_describe_the_first_spouse_photo():
+    """Extra face-profile photos do not add vision calls that push prompt ideas past the timeout."""
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx < 3:
+            return 200, {"choices": [{"message": {"content": f"Description {idx + 1}"}}]}
+        return 200, {"choices": [{"message": {"content": json.dumps({
+            "prompt": "The wife and husband share a warm evening at home.",
+            "suggested_duration": 4,
+            "directions": [{"label": "Warm evening", "prompt": "The wife and husband at home."}],
+            "audio_prompt": "",
+        })}}]}
+
+    client = _FakeClient(handler)
+    res = await video_prompt.suggest_video_prompt(
+        client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG],
+        face_profiles=[[_TINY_PNG, _TINY_PNG, _TINY_PNG], [_TINY_PNG, _TINY_PNG]],
+    )
+    assert res["status"] == "SUCCESS"
+    # 1 chosen photo + 1 face photo per spouse + 1 synthesis call.
+    assert len(client.calls) == 4
+    stitch_user = client.calls[3]["json"]["messages"][1]["content"]
+    assert "Face reference (spouse 1, photo 1)" in stitch_user
+    assert "Face reference (spouse 2, photo 1)" in stitch_user
+
+
+@pytest.mark.asyncio
 async def test_describe_photo_falls_back_to_vision_ocr_model_when_assistant_rejects_images():
     """If assistant_model rejects image_url input, vision_ocr_model handles the photo description."""
     def handler(idx: int, payload: dict[str, Any]):

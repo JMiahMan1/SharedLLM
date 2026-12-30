@@ -8722,7 +8722,7 @@ export const api = {
     message?: string;
   }> {
     const resp = await apiClient.post('/api/videos/suggest-prompt', payload, {
-      timeout: 180_000,
+      timeout: 240_000,
       signal: options.signal,
     });
     return resp.data;
