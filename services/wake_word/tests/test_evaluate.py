@@ -444,7 +444,6 @@ class TestRealEvaluation:
         saved = json.loads((out / "evaluation_report.json").read_text())
         assert saved["child_recall"] == pytest.approx(0.8)
         assert saved["positive_total"] == 50
-
     def test_real_evaluation_counts_false_accepts_with_holdoff(self, tmp_path: Path):
         """False accepts are counted as held-off events over negative audio."""
         model = self._make_model(tmp_path)
