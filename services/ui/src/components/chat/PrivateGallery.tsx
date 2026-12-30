@@ -1716,7 +1716,7 @@ function OnThisDayThumb({
         event.stopPropagation();
         onReveal();
       }}
-      title="Our eyes only — tap to reveal"
+      title="Our eyes only -- tap to reveal"
       data-testid="private-gallery-on-this-day-hidden"
       className="relative block h-full w-full cursor-pointer overflow-hidden"
     >
