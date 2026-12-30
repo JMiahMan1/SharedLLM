@@ -48,12 +48,22 @@ review). When it ships it moves to the [feature map](FEATURE_MAP.md) and to
 Decision made 2026-12-20: finish by building the platform, not removing the
 stub. Full design: [`docs/MAIL_PLATFORM_PLAN.md`](MAIL_PLATFORM_PLAN.md).
 Mail actions (mark read/unread, star/unstar, move, archive, delete) shipped
-in `f31affa33`. Remaining: Outlook Graph support, admin console/logs/spam,
-P4 automations, P5 opt-in insights/CalDAV/CardDAV. Owner: new `mail`
-service + gateway + identity + ui + automation + control_plane; cross-service
-with storage/rag/telemetry, calendar, mailbox/app passwords. Identity currently
-has no MailCow configuration or linked users yet; remaining working questions
-are in the plan (Nextcloud private calendar migration, Azure app registration,
+in `f31affa33`. History charts for admin overview — hourly number-only snapshots
+kept 90 days in telemetry, admin-only day/week/90-day route thinned to 200 points,
+with Day/Week/90-day picker, "no history yet" and "not connected" states — shipped
+per FEATURE_MAP row 300. MailCow logs with filter and redacting — shipped per
+FEATURE_MAP row 301. One default MailCow connection for the household, set up
+once by an admin — shipped per MailCow integration point 1. Remaining:
+Outlook Graph support, P4 automations, P5 opt-in insights/CalDAV/CardDAV.
+Waits for: Outlook Graph OAuth2 credentials; P4 mail automations not yet built;
+P5 private insights opt-in not yet implemented; admin mailbox lifecycle in progress
+by sibling job (curator/plan-mail-platform-mailcow-jarvis-email-clien-3d2b6ee);
+import/create permission gates need person/device for role/person domain+size
+decisions.
+Owner: new `mail` service + gateway + identity + ui + automation + control_plane;
+cross-service with storage/rag/telemetry, calendar, mailbox/app passwords.
+Identity now has MailCow configuration and linked users; remaining working
+questions are in the plan (Nextcloud private calendar migration, Azure app registration,
 shared/family mailboxes, provider defaults).
 
 - A full mail client like K-9 Mail, inside Jarvis (requested 2026-12-23): push
@@ -120,6 +130,22 @@ steps behind every finished work.
   (2026-12-29): `social` added to `WORKSPACE_MODES` with label, hint, icon,
   part, and asks. Tests: `services/ui/src/lib/workspaceModes.test.ts`. Owner:
   workspace modes.
+
+  - Mail actions (mark read/unread, star/unstar, move, archive, delete) shipped
+    in `f31affa33` — proven by `services/mail/tests/test_actions.py` passing and
+    `MailMessageList.tsx`/`MailReadingPane.tsx` rendering actions correctly.
+    Owner: mail + gateway + ui.
+  - History charts for admin overview — hourly number-only snapshots kept 90 days
+    in telemetry, admin-only day/week/90-day route thinned to 200 points, with
+    Day/Week/90-day picker, "no history yet" and "not connected" states — proven by
+    `FEATURE_MAP.md` row 300 and telemetry hourly snapshot tests. Owner: mail +
+    gateway + identity + ui + telemetry.
+  - MailCow logs with filter and redacting — proven by `MAIL_PLATFORM_PLAN.md`
+    and `FEATURE_MAP.md` row 301. Owner: mail + gateway + ui.
+  - One default MailCow connection for the household, set up once by an admin —
+    proven by `services/identity/mail_setup.py` `internal_connection` endpoint,
+    `services/mail/setup_routes.py` `_household` and `_may_link`, and
+    `MailcowConnectionCard.tsx`/`MailcowLink.tsx`. Owner: identity + mail + gateway.
 
 Planned additions: per-user Instagram/Facebook/Threads publishing integrations,
 plus Chamilo ("Chameleon") learning webtool integration for generating lessons/curriculum
