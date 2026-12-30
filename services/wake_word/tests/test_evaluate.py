@@ -358,5 +358,169 @@ class TestStreamingEvaluator:
         assert evaluator.process_frame(0.5) is False  # mean=0.725
 
 
+class TestRealEvaluation:
+    """Tests for non-dry-run evaluation over actual test-split WAVs."""
+
+    def _write_wav(self, path: Path, seconds: float = 1.0, rate: int = 16000) -> None:
+        import wave
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        n = int(seconds * rate)
+        with wave.open(str(path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(rate)
+            wf.writeframes(b"\x00\x00" * n)
+
+    def _make_dataset(self, tmp_path: Path) -> Path:
+        dataset_dir = tmp_path / "dataset"
+        test_dir = dataset_dir / "test"
+        (test_dir / "positive").mkdir(parents=True)
+        (test_dir / "negative").mkdir(parents=True)
+
+        clips = []
+        for i in range(45):
+            name = f"pos_{i}.wav"
+            self._write_wav(test_dir / "positive" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "positive", "style": "normal"})
+        for i in range(5):
+            name = f"child_{i}.wav"
+            self._write_wav(test_dir / "positive" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "positive", "style": "real_child"})
+        for i in range(20):
+            name = f"neg_{i}.wav"
+            self._write_wav(test_dir / "negative" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "negative", "style": "ambient"})
+
+        (test_dir / "manifest.json").write_text(json.dumps({
+            "split": "test",
+            "counts": {"positive": 50, "negative": 20},
+            "clips": clips,
+        }))
+        (dataset_dir / "manifest.yaml").write_text("format: jarvis-wake-dataset\nversion: 1\n")
+        return dataset_dir
+
+    def _make_model(self, tmp_path: Path) -> Path:
+        model = tmp_path / "model.tflite"
+        model.write_bytes(b"\x00\x00\x00\x00TFL3" + b"\x00" * 100)
+        return model
+
+    def test_real_evaluation_uses_scorer_over_test_clips(self, tmp_path: Path):
+        """Non-dry-run evaluation scores actual WAVs and computes metrics."""
+        model = self._make_model(tmp_path)
+        dataset = self._make_dataset(tmp_path)
+        out = tmp_path / "out"
+
+        def scorer(path: Path) -> list[float]:
+            name = path.name
+            if name.startswith("neg_"):
+                return [0.1] * 20
+            if name.startswith("child_2"):
+                return [0.1] * 20
+            return [0.99] * 20
+
+        cfg = EvaluateConfig(
+            model_path=str(model),
+            dataset_dir=str(dataset),
+            output_dir=str(out),
+            cutoff=0.9,
+            window=3,
+            dry_run=False,
+        )
+        report = evaluate_model(cfg, scorer=scorer)
+
+        assert report.positive_total == 50
+        assert report.fr_count == 1
+        assert report.child_total == 5
+        assert report.child_fr_count == 1
+        assert report.child_recall == pytest.approx(0.8)
+        assert report.fa_count == 0
+        assert report.fa_per_hour == pytest.approx(0.0)
+        assert report.ambient_hours_evaluated == pytest.approx(20 / 3600.0)
+        assert report.style_metrics["real_child"]["recall"] == pytest.approx(0.8)
+        assert report.style_metrics["normal"]["recall"] == pytest.approx(1.0)
+        assert report.gate_passed is True
+
+        saved = json.loads((out / "evaluation_report.json").read_text())
+        assert saved["child_recall"] == pytest.approx(0.8)
+        assert saved["positive_total"] == 50
+    def test_real_evaluation_counts_false_accepts_with_holdoff(self, tmp_path: Path):
+        """False accepts are counted as held-off events over negative audio."""
+        model = self._make_model(tmp_path)
+        dataset = self._make_dataset(tmp_path)
+        out = tmp_path / "out"
+
+        def scorer(path: Path) -> list[float]:
+            if path.name.startswith("neg_"):
+                return [0.99] * 5 + [0.0] * 40 + [0.99] * 5 + [0.0] * 10
+            return [0.99] * 20
+
+        cfg = EvaluateConfig(
+            model_path=str(model),
+            dataset_dir=str(dataset),
+            output_dir=str(out),
+            cutoff=0.9,
+            window=3,
+            dry_run=False,
+        )
+        report = evaluate_model(cfg, scorer=scorer)
+
+        assert report.fa_count == 40
+        assert report.ambient_hours_evaluated == pytest.approx(20 / 3600.0)
+        assert report.fa_per_hour == pytest.approx(40 / (20 / 3600.0))
+
+    def test_real_evaluation_requires_scorer_when_no_tflite(self, tmp_path: Path, monkeypatch):
+        """Without dry-run and without a scorer/runtime, evaluation fails honestly."""
+        import services.wake_word.evaluate as ev
+
+        model = self._make_model(tmp_path)
+        dataset = self._make_dataset(tmp_path)
+        out = tmp_path / "out"
+
+        monkeypatch.setattr(ev, "_build_tflite_scorer", lambda _p: None)
+
+        cfg = EvaluateConfig(
+            model_path=str(model),
+            dataset_dir=str(dataset),
+            output_dir=str(out),
+            dry_run=False,
+        )
+        with pytest.raises(RuntimeError, match="Real evaluation requires"):
+            evaluate_model(cfg)
+
+    def test_real_evaluation_gate_fails_without_child_clips(self, tmp_path: Path):
+        """Honest gate fails when there are no child-styled clips in test split."""
+        model = self._make_model(tmp_path)
+        dataset_dir = tmp_path / "dataset"
+        test_dir = dataset_dir / "test"
+        (test_dir / "positive").mkdir(parents=True)
+        (test_dir / "negative").mkdir(parents=True)
+        clips = []
+        for i in range(10):
+            name = f"pos_{i}.wav"
+            self._write_wav(test_dir / "positive" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "positive", "style": "normal"})
+        for i in range(10):
+            name = f"neg_{i}.wav"
+            self._write_wav(test_dir / "negative" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "negative", "style": "ambient"})
+        (test_dir / "manifest.json").write_text(json.dumps({"clips": clips}))
+        (dataset_dir / "manifest.yaml").write_text("format: jarvis-wake-dataset\nversion: 1\n")
+
+        report = evaluate_model(
+            EvaluateConfig(
+                model_path=str(model),
+                dataset_dir=str(dataset_dir),
+                output_dir=str(tmp_path / "out"),
+                gate=True,
+                dry_run=False,
+            ),
+            scorer=lambda _p: [0.99] * 20,
+        )
+        assert report.child_total == 0
+        assert report.gate_passed is False
+        assert any("child" in r.lower() for r in report.gate_reasons)
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

@@ -357,6 +357,11 @@ docker run --gpus all -e TF_GPU_MEMORY_LIMIT=1024 ...
 4. Evaluate held-out positives (per style) and child-shifted at target FA cutoff
 5. Compare with baseline model if provided
 
+Real (non-dry-run) evaluation scores the test-split WAVs with a frame scorer
+(injectable in code, or a TFLite runtime when available) and fails loudly when
+no scorer/runtime is available. `--dry-run` produces mock metrics for wiring
+tests only and is not evidence for a real model.
+
 ### Gating Criteria (Default)
 
 ```python
