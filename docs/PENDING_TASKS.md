@@ -839,47 +839,21 @@ implemented differently). Owner: gateway + workspace_runtime.
 
 ### Fun & delight (gateway + execution + ui)
 
-- Collaborative trivia/quiz nights: **Shipped (2026-12-21):**
-  a scheduled quiz-night mode with teams and a leaderboard card. A game night
-  created with `mode: "quiz"` (or naming teams) plays in teams -- names or a
-  name -> members map, normalized and capped server-side (`handlers/game_nights.py`);
-  any player (organiser or invitee) scores a team (`POST
-  /api/family/game-nights/{id}/score`, negatives correct a slip, zero refused),
-  `POST .../{id}/leaderboard` answers with the Talk standings card (team points
-  best first for a quiz night, RSVP status otherwise), the invite notice and
-  calendar body name the teams, and the UI's game-time sheet schedules them
-  (`FamilyGames.tsx`) with standings and a +1 per team on the card.
-- Choose-your-own-adventure family stories: **Shipped (2026-12-30):** the backend
-  pipeline (`STORY_ADVENTURES`, `start_story`, `apply_story_choice` in
-  `services/execution/handlers/family_games.py`, `story` in `talk.py`
-  `GAME_KINDS`) is proven by `services/execution/tests/test_story_adventures.py`
-  (3 tests pass), and the chat-composer entry point is wired: `'story'` added to
-  `startTalkGame`'s kind in `services/ui/src/services/api.ts`, a `Story` quick
-  action (pink `Book` icon) added to `Composer` quickActions in
-  `services/ui/src/components/chat/ChatPanel.tsx`, proven by
-  `services/ui/src/test/ChatFeatures.test.tsx` ("starts a story from the chat
-  composer", POSTs `game_command: "start"`, `game_kind: "story"`). All 17
-  ChatFeatures tests pass. Owner: ui + gateway.
-- Karaoke / dance party: MA + multi-room audio exist; add a lyrics display +
-  queue mode on the TV stage. Owner: gateway + ui.
-- Joke/riddle library: **Shipped (2026-12-22):** deterministic offline
-  joke/riddle library (`services/gateway/fast_jokes.py`) served by the gateway
-  fast path ("tell me a joke", "tell me a riddle", "make me laugh") ahead of
-  the offline gate, with no model or network dependency.
-- Family awards + shared memories: awards from the stars ledger; a memories
-  page (photos from the gallery share flow) is the bigger piece. Owner: geo +
-  ui.
-- Avatar/character modes: avatars exist; assistant persona modes tracked under
-  kids above. Owner: ui + gateway.
-- Draw & Guess: **Shipped (2026-12-22):** it does not live in the external
-  arcade repo, so it is ported into this repository's Family Games collection
-  as a Talk chat game (`handlers/family_games.py`): one player draws the
-  secret word on paper (or the Family draw canvas) while the room types
-  guesses in chat. The artist rotates through the room's participants, a
-  correct guess scores the guesser and the artist, every three wrong guesses
-  unlock a letter of the word, and each round runs 90 seconds over six
-  rounds. Started from the chat composer's **Draw & guess** action
-  (`game_kind: "draw"`).
+- Karaoke / dance party: TV stage, cast, queue mode, and lyrics display are
+  implemented (`services/ui/src/features/media/components/KaraokeTVStage.tsx`,
+  `KaraokeCastSheet.tsx`, `/tv/karaoke` in `services/ui/src/App.tsx`;
+  gateway routes `/api/karaoke/tvs|cast|queue|lyrics` in
+  `services/gateway/main.py` with tests in
+  `services/gateway/tests/test_arcade_proxy.py`). The lyrics endpoint now makes
+  a best-effort Music Assistant lookup and normalizes returned lyrics; when MA
+  has no lyrics it returns a clear "not available" response and the TV stage
+  shows a readable fallback.
+  Waits for: an external lyrics provider or Music Assistant lyrics support to
+  supply real synced lyrics; no provider/device is configured in this repo.
+  Owner: gateway + ui.
+- Avatar/character modes: avatars exist; assistant persona modes are tracked
+  under Kids & growth (no Fun & delight code change here). Owner: ui + gateway.
+  Waits for: the Kids & growth persona-mode decision/implementation.
 
 ## Deep-dive coverage map
 
@@ -908,6 +882,23 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 - Platform → P2 section above.
 
 ## Recently closed (kept for traceability)
+
+- Fun & delight (gateway + execution + ui) — done points confirmed in code
+  (2026-12-30): collaborative trivia/quiz nights (teams, scoring, leaderboard,
+  `services/execution/handlers/game_nights.py`, `services/ui/src/pages/FamilyGames.tsx`);
+  choose-your-own-adventure family stories (`STORY_ADVENTURES`/`start_story`/
+  `apply_story_choice` in `services/execution/handlers/family_games.py`,
+  `services/execution/tests/test_story_adventures.py`, composer wiring in
+  `services/ui/src/services/api.ts`, `services/ui/src/components/chat/ChatPanel.tsx`,
+  `services/ui/src/test/ChatFeatures.test.tsx`); joke/riddle library
+  (`services/gateway/fast_jokes.py`); Draw & Guess Talk game
+  (`services/execution/handlers/family_games.py`); family awards from the
+  stars ledger plus the shared Memories page/photos/albums/stories/frames
+  (`services/geo/main.py` awards endpoint, `services/geo/tests/test_stars.py`,
+  `services/ui/src/pages/Memories.tsx`, `services/ui/src/components/memories/*`,
+  `services/gateway/tests/test_memories_routes.py`, FEATURE_MAP rows 104-110).
+  Still open: karaoke lyrics need a real lyrics provider (TV stage/queue mode
+  exist), and avatar/persona modes are tracked under Kids & growth.
 
 - Platform (gateway + identity + scripts) — done points closed (2026-12-30,
   verified by running the suites on this branch): unified login/SSO delegated
