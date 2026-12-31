@@ -97,6 +97,34 @@ def test_daily_summary_creation():
     assert summary.average_minutes_per_feature == 30.0
 
 
+def test_daily_summary_sums_varying_durations():
+    """DailySummary totals minutes across entries with different durations."""
+    day_start = datetime(2026, 12, 30, 9, 0, 0, tzinfo=UTC)
+
+    entry1 = WorkEntry(
+        feature="feat_short",
+        description="Short feature",
+        started_at=day_start,
+        finished_at=day_start + timedelta(minutes=30),
+        commits=1,
+        lines_changed=10,
+    )
+    entry2 = WorkEntry(
+        feature="feat_long",
+        description="Long feature",
+        started_at=day_start + timedelta(hours=1),
+        finished_at=day_start + timedelta(hours=1, minutes=45),
+        commits=2,
+        lines_changed=20,
+    )
+
+    summary = DailySummary(date="2026-12-30", entries=[entry1, entry2])
+
+    assert summary.total_minutes == 75.0
+    assert summary.features_finished == 2
+    assert summary.average_minutes_per_feature == 37.5
+
+
 def test_daily_summary_no_features():
     """Test DailySummary with no finished features."""
     started = datetime.now(UTC)
