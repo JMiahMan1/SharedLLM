@@ -160,11 +160,10 @@ def _free_flag(entry: dict[str, Any]) -> bool | None:
     Providers publish the price as a string ("0", "0.0", "0.000000") or as a
     number; anything that is not a zero price is not treated as free here.
 
-    Rule: if an explicit price field parses to a non-zero number, return False
-    so that the classify ``free is False`` branch (ORDINARY, not free) takes
-    precedence over tag/tier strings.
+    Rule: any explicit non-zero price means not free (takes precedence over
+    tags/labels). Only when all explicit price values are zero is it free.
     """
-    # Check explicit price fields first: any non-zero price means not free
+    # Check explicit price fields first: any non-zero price means not free.
     for key in ("price", "prompt_price", "input_price", "cost"):
         if key not in entry:
             continue
@@ -173,31 +172,22 @@ def _free_flag(entry: dict[str, Any]) -> bool | None:
             val = float(str(raw).strip())
         except (TypeError, ValueError):
             continue
-        if val == 0.0:
-            return True
-        # Non-zero explicit price: not free
-        return False
-    # Check pricing dictionary: examine all price fields
+        return val == 0.0
+    # Check pricing dictionary: any non-zero numeric price means not free.
     pricing = entry.get("pricing")
     if isinstance(pricing, dict) and pricing:
         seen = 0
-        all_zero = True
-        for key in ("prompt", "completion"):
-            if key in pricing:
-                seen += 1
-                try:
-                    val = float(str(pricing[key]).strip())
-                except (TypeError, ValueError):
-                    val = None
-                if val is not None:
-                    if val != 0.0:
-                        all_zero = False
-                        # Non-zero price found: not free
-                        return False
-                    # val == 0.0: continue checking
+        for _key, raw in pricing.items():
+            try:
+                val = float(str(raw).strip())
+            except (TypeError, ValueError):
+                continue
+            seen += 1
+            if val != 0.0:
+                return False
         if seen > 0:
-            return all_zero  # True only when every seen price is zero
-        # No pricing fields found that matter; fall through
+            return True
+        # pricing dict present but no parseable numeric prices; fall through
     tag = _text(entry, "tag", "tier").lower()
     if tag in {"free", "free-tier", "free tier"}:
         return None  # tag alone without explicit price info defers to later checks
@@ -245,15 +235,18 @@ def _timestamp(
         return None
 
 
+_FREE_LIMIT_BEFORE_DATE = re.compile(
+    r"\b(?:free|until|through|till|til|ends?|expires?|limited)\b", re.IGNORECASE
+)
+
+
 def _has_free_limit_keyword_before(text: str, pos: int) -> bool:
-    """Return True when a free/limit keyword appears in text[:pos] (same clause)."""
-    segment = text[:pos]
-    # Keywords: free, until, through, till, til, ends?, expires?, limited
-    for kw in (r'\bfree\b', r'\buntil\b', r'\bthrough\b', r'\btill\b', r'\btill\b',
-               r'\bends?\b', r'\bexpires?\b', r'\blimited\b'):
-        if re.search(kw, segment, re.IGNORECASE):
-            return True
-    return False
+    """Return True when a free/limit keyword appears before the date.
+
+    This guards against treating an unrelated date in a description as the
+    free-period end (the date must be in free/limit phrasing).
+    """
+    return bool(_FREE_LIMIT_BEFORE_DATE.search(text[:pos]))
 
 
 def parse_free_until(text: str, *, now: float | None = None) -> tuple[float | None, bool]:
@@ -354,9 +347,9 @@ def classify(entry: dict[str, Any], *, provider: str = "") -> dict[str, Any]:
         free_effective = False
 
     free_until, dated = parse_free_until(description or combined)
-    # An end is only written when the entry stated a date; a limit without a
-    # date leaves free_until empty and free_until_known false, and no date is
-    # ever invented for it.
+    # An end is only written when the entry stated a date in a free/limit context;
+    # a limit without a date leaves free_until empty and free_until_known false.
+    # No date is ever invented for it (per the no-guessing rule).
     if not free_effective:
         free_until, dated = None, False
 
@@ -368,7 +361,7 @@ def classify(entry: dict[str, Any], *, provider: str = "") -> dict[str, Any]:
         "verdict": verdict,
         "free": bool(free_effective),
         "free_until": free_until if dated else None,
-        "free_until_known": bool(dated) or (free_effective and not stated_limit),
+        "free_until_known": bool(dated),
         "evidence": {
             "stealth_marker": stealth_token or ("display name is a code name" if codename else None),
             "limited_marker": limited_token,
@@ -629,6 +622,8 @@ async def identify(
 
 def is_open(record: dict[str, Any], *, now: float | None = None) -> bool:
     """Still free right now (an unknown end counts as open, and is marked as such)."""
+    if not record.get("free"):
+        return False
     stamp = _now() if now is None else now
     free_until = record.get("free_until")
     return free_until is None or float(free_until) > stamp

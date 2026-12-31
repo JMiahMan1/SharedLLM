@@ -75,6 +75,20 @@ class TestClassification:
         assert found["free"] is False
         assert found["free_until"] is None
 
+    def test_nonzero_pricing_in_other_key_means_not_free(self):
+        # Any explicit non-zero price wins (even if prompt/completion are zero).
+        found = sm.classify(
+            _entry(
+                "vendor/mixed",
+                name="Mixed price",
+                description="stealth free model",
+                pricing={"prompt": "0", "completion": "0", "image": "0.01"},
+            ),
+            provider="openrouter",
+        )
+        assert found["free"] is False
+        assert found["verdict"] == sm.VERDICT_ORDINARY
+
     def test_entry_with_nothing_to_read_is_unknown(self):
         found = sm.classify({"id": "vendor/mystery"}, provider="openrouter")
         assert found["verdict"] == sm.VERDICT_UNKNOWN
@@ -115,6 +129,12 @@ class TestFreeUntil:
         parsed = datetime.fromtimestamp(stamp, tz=UTC)
         assert parsed == datetime(2026, 12, 31, 23, 0, tzinfo=UTC)
 
+    def test_date_without_free_limit_phrasing_is_not_used(self):
+        # A date that is not in free/limit phrasing must not be treated as the
+        # free-period end (no guessing).
+        stamp, dated = sm.parse_free_until("Released 2027-01-15, great model")
+        assert (stamp, dated) == (None, False)
+
     def test_no_date_states_no_end(self):
         stamp, dated = sm.parse_free_until("free for a limited time")
         assert (stamp, dated) == (None, False)
@@ -140,7 +160,7 @@ class TestFreeUntil:
         )
         assert found["free"] is True
         assert found["free_until"] is None
-        assert found["free_until_known"] is True
+        assert found["free_until_known"] is False  # no stated end date; per no-guessing rule
 
     def test_classified_end_is_used(self):
         found = sm.classify(
@@ -273,7 +293,11 @@ class TestRecords:
     async def test_summary_counts_open_ended_identified(self, store):
         await sm.observe(
             [
-                _entry("vendor/stealth-open", description="stealth preview"),
+                _entry(
+                    "vendor/stealth-open",
+                    description="stealth preview",
+                    pricing={"prompt": "0", "completion": "0"},
+                ),
                 _entry(
                     "vendor/stealth-closed",
                     description="stealth, free until 2027-01-01T00:00:00Z",
@@ -292,6 +316,17 @@ class TestRecords:
         after = datetime(2027, 1, 2, tzinfo=UTC).timestamp()
         later = sm.summary(records, now=after)
         assert later["ended"] == 1
+
+
+class TestIsOpen:
+    def test_non_free_record_is_not_open(self):
+        assert sm.is_open({"free": False, "free_until": None}) is False
+
+    def test_free_record_with_unknown_end_is_open(self):
+        assert sm.is_open({"free": True, "free_until": None}) is True
+
+    def test_free_record_past_end_is_not_open(self):
+        assert sm.is_open({"free": True, "free_until": 100.0}, now=200.0) is False
 
 
 class TestProviderCatalog:
@@ -390,10 +425,10 @@ class _Req:
 
 
 class TestAdminRefusal:
-    """Verify that stealth-model endpoints reject non-admin callers.
+    """Non-admin callers are refused (admin-only endpoints).
 
-    Follows the repo convention from test_automation_routes.py: patch
-    routes._admin with a raiser and assert 403 per endpoint.
+    Each endpoint is exercised through the route handler with _admin patched to
+    raise 403, matching the route-level refusal style used elsewhere.
     """
 
     async def _non_admin(self, monkeypatch):
@@ -416,44 +451,66 @@ class TestAdminRefusal:
 
     async def test_observe_requires_admin(self, store, monkeypatch):
         await self._non_admin(monkeypatch)
-        client = TestClient(routes.router.app)  # TestClient with the router's app
-        resp = client.post("/api/stealth-models/observe", json={
-            "provider": "openrouter",
-            "entries": [{"id": "vendor/stealth-s", "description": "stealth preview", "pricing": {"prompt": "0", "completion": "0"}}]
-        })
-        assert resp.status_code == 403
+        with pytest.raises(HTTPException) as exc:
+            await routes.observe_stealth_models(
+                _Req({"provider": "openrouter", "entries": [{"id": "v/s", "description": "stealth"}]})
+            )
+        assert exc.value.status_code == 403
 
     async def test_result_requires_admin(self, store, monkeypatch):
         await self._non_admin(monkeypatch)
-        # First create a record via the observe route (which now has _admin raiser)
-        await routes.observe_stealth_models(_Req({
-            "provider": "openrouter",
-            "entries": [{"id": "vendor/stealth-r", "description": "stealth", "pricing": {"prompt": "0", "completion": "0"}}]
-        }))
-        client = TestClient(routes.router.app)
-        resp = client.post("/api/stealth-models/openrouter/vendor/stealth-r/result", json={
-            "work_kind": "development",
-            "result": "tried",
-        })
-        assert resp.status_code == 403
+        with pytest.raises(HTTPException) as exc:
+            await routes.record_stealth_model_result(
+                _Req({"work_kind": sm.WORK_DEVELOPMENT, "result": "tried"}),
+                "openrouter",
+                "vendor/stealth-x",
+            )
+        assert exc.value.status_code == 403
 
     async def test_identify_requires_admin(self, store, monkeypatch):
         await self._non_admin(monkeypatch)
-        # First create a record via the observe route
-        await routes.observe_stealth_models(_Req({
-            "provider": "openrouter",
-            "entries": [{"id": "vendor/stealth-i", "description": "stealth", "pricing": {"prompt": "0", "completion": "0"}}]
-        }))
-        client = TestClient(routes.router.app)
-        resp = client.post("/api/stealth-models/openrouter/vendor/stealth-i/identify", json={
-            "real_model": "vendor/real",
-        })
+        with pytest.raises(HTTPException) as exc:
+            await routes.identify_stealth_model(
+                _Req({"real_model": "vendor/real"}), "openrouter", "vendor/stealth-x"
+            )
+        assert exc.value.status_code == 403
+
+
+class TestMountedSmoke:
+    """Smoke request through the real mounted app (admin gate wired)."""
+
+    def test_list_mounted_requires_admin(self, store, monkeypatch):
+        # Import inside test so collection is cheap and isolated.
+        from fastapi import FastAPI
+
+        from services.gateway.stealth_model_routes import router as stealth_router
+
+        app = FastAPI()
+        # Mirror main.py mounting: include router, then enforce admin via dependency override
+        # by patching the module-level _admin to refuse.
+        async def _raise_403(request):
+            raise HTTPException(status_code=403, detail="Admin only")
+
+        monkeypatch.setattr(routes, "_admin", _raise_403)
+        app.include_router(stealth_router)
+        client = TestClient(app)
+        resp = client.get("/api/stealth-models")
         assert resp.status_code == 403
 
-    async def test_smoke_request_admin_gate(self, store, monkeypatch):
-        """TestClient smoke request: admin gate is wired through main.py include_router."""
-        await self._non_admin(monkeypatch)
-        client = TestClient(routes.router.app)
+    def test_list_mounted_admin_can_read(self, store, monkeypatch):
+        from fastapi import FastAPI
+
+        from services.gateway.stealth_model_routes import router as stealth_router
+
+        async def _ok(request):
+            return "admin"
+
+        monkeypatch.setattr(routes, "_admin", _ok)
+        app = FastAPI()
+        app.include_router(stealth_router)
+        client = TestClient(app)
         resp = client.get("/api/stealth-models")
-        # Without admin privileges, should get 403
-        assert resp.status_code == 403
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "records" in body
+        assert "summary" in body
