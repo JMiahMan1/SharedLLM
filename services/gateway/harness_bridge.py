@@ -1576,6 +1576,21 @@ async def delegate_to_curator(
     clean_harness = str(harness or "").strip().lower()
     if clean_harness in _CURATOR_HARNESSES:
         req_body["harness"] = clean_harness
+
+    # Prior session history for the submitting harness, so the job can move
+    # between harnesses and keep its history. Never added to the submit payload:
+    # Curator's API contract is not widened here.
+    prior_names: list[str] = []
+    if clean_harness in _CURATOR_HARNESSES:
+        try:
+            prior_names = sorted(
+                name
+                for name in read_harness_sessions(clean_harness)
+                if name != "INDEX"
+            )[:10]
+        except Exception:  # history is a convenience, never a hard gate
+            log.debug("[harness_bridge] prior session history unavailable", exc_info=True)
+            prior_names = []
     try:
         with delegation_context(source):
             status, body = await _curator_http("POST", "/api/jobs", payload=req_body)
@@ -1587,7 +1602,10 @@ async def delegate_to_curator(
 
     submitted_id = body.get("job_id") or body.get("id") if isinstance(body, dict) else None
     return _ok(
-        summary=f"Submitted non-private Curator job {submitted_id} ({job_kind}) in {norm_wt}.",
+        summary=(
+            f"Submitted non-private Curator job {submitted_id} ({job_kind}) in {norm_wt}."
+            + (f" {len(prior_names)} prior session(s) for {clean_harness} kept in view." if prior_names else "")
+        ),
         job_id=submitted_id,
         state=body.get("state") if isinstance(body, dict) else "requested",
         jobs_ahead=body.get("jobs_ahead") if isinstance(body, dict) else None,
@@ -1595,6 +1613,9 @@ async def delegate_to_curator(
         workspace_id=workspace_id,
         broker_lease_id=broker_lease.get("lease_id"),
         privacy="dev",
+        harness=clean_harness or None,
+        prior_session_count=len(prior_names),
+        prior_sessions=prior_names,
         delegated_from=source,
     )
 

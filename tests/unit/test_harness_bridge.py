@@ -263,3 +263,71 @@ def test_sessions_is_a_read_only_verb():
     assert not hb.is_read_only_action(
         "DelegateCuratorRequest", {"sub_action": "submit", "brief": "x"}
     )
+
+
+async def test_submit_includes_prior_history_for_harness(tmp_path, monkeypatch):
+    """Submitting a job surfaces the harness's earlier session history.
+
+    Exercises the submission path with a tmp session layout and a stubbed
+    Curator HTTP call, and asserts the success packet carries the prior
+    sessions of the submitting harness.
+    """
+    _make_sessions_dir(
+        tmp_path,
+        "wt-hist",
+        index_text="# History index",
+        sessions={"ses_hist.md": "Harness: opencode\n# Earlier session\n"},
+    )
+    monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+
+    async def fake_curator_http(method, path, *, payload=None, timeout=15.0):
+        assert method == "POST"
+        assert path == "/api/jobs"
+        assert payload["harness"] == "opencode"
+        return 200, {"job_id": "job_123", "state": "queued", "jobs_ahead": 1}
+
+    monkeypatch.setattr(hb, "_curator_http", fake_curator_http)
+    creds = {"user": "curator-tester", "is_admin": True}
+
+    out = json.loads(
+        await hb.delegate_to_curator(
+            "submit",
+            creds,
+            source_harness="chat",
+            worktree="wt-hist",
+            brief="Do the non-private thing.",
+            harness="opencode",
+            is_non_private_confirmed=True,
+        )
+    )
+    assert out["status"] == "SUCCESS"
+    assert out["harness"] == "opencode"
+    assert out["prior_session_count"] == 1
+    assert out["prior_sessions"] == ["ses_hist.md"]
+    assert "prior session" in out["summary"]
+
+
+async def test_submit_without_history_leaves_prior_fields_empty(tmp_path, monkeypatch):
+    """A submitting harness with no sessions reports zero history, not an error."""
+    monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+
+    async def fake_curator_http(method, path, *, payload=None, timeout=15.0):
+        return 200, {"job_id": "job_456", "state": "queued"}
+
+    monkeypatch.setattr(hb, "_curator_http", fake_curator_http)
+    creds = {"user": "curator-tester", "is_admin": True}
+
+    out = json.loads(
+        await hb.delegate_to_curator(
+            "submit",
+            creds,
+            source_harness="chat",
+            worktree="wt-hist",
+            brief="Do the non-private thing.",
+            harness="opencode",
+            is_non_private_confirmed=True,
+        )
+    )
+    assert out["status"] == "SUCCESS"
+    assert out["prior_session_count"] == 0
+    assert out["prior_sessions"] == []
