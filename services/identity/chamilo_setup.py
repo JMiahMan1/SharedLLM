@@ -140,8 +140,8 @@ def build_router(
         import aiohttp
         base = str(conn["url"]).rstrip("/")
         try:
-            async with aiohttp.ClientSession() as client:
-                async with client.get(f"{base}/api/v1/status", timeout=aiohttp.ClientTimeout(total=5.0)) as resp:
+            async with aiohttp.ClientSession() as client, \
+                client.get(f"{base}/api/v1/status", timeout=aiohttp.ClientTimeout(total=5.0)) as resp:
                     if resp.status == 200:
                         return {"configured": True, "ok": True, "message": "The server answered.", "url": conn["url"]}
                     elif resp.status in (401, 403):

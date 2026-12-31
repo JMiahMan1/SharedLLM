@@ -60,7 +60,7 @@ def test_a_household_administrator_may_connect_it_and_nobody_sees_the_secret(hom
 
 
 def test_a_blank_secret_is_kept_only_for_the_same_server_and_sign_in(home):
-    client, _who, engine, _ = home
+    client, _who, _engine, _ = home
     client.put("/api/auth/chamilo/connection", json=FORM)
     assert client.put("/api/auth/chamilo/connection", json={**FORM, "secret": ""}).status_code == 200
     assert client.put("/api/auth/chamilo/connection", json={**FORM, "secret": "", "url": "https://other.example.com"}).status_code == 422
@@ -81,7 +81,7 @@ def test_disconnecting_forgets_it(home):
 def test_connection_url_must_be_https(home):
     client, who, _, _ = home
     who["name"] = "root"
-    
+
     # Test HTTP is rejected
     response = client.put("/api/auth/chamilo/connection", json={**FORM, "url": "http://learn.sumemail.com"})
     assert response.status_code == 422
@@ -91,10 +91,10 @@ def test_connection_url_must_be_https(home):
 def test_connection_requires_secret_when_url_changes(home):
     client, who, _, _ = home
     who["name"] = "root"
-    
+
     # First save
     client.put("/api/auth/chamilo/connection", json=FORM)
-    
+
     # Changing URL without secret should fail
     response = client.put("/api/auth/chamilo/connection", json={**FORM, "secret": "", "url": "https://new.example.com"})
     assert response.status_code == 422
@@ -120,7 +120,7 @@ def test_saved_connection_is_not_given_to_a_child_without_a_login(home):
 def test_status_returns_not_connected_when_no_connection(home):
     client, who, _, _ = home
     who["name"] = "root"
-    
+
     response = client.get("/api/auth/chamilo/connection/status")
     assert response.status_code == 200
     data = response.json()
@@ -131,10 +131,10 @@ def test_status_returns_not_connected_when_no_connection(home):
 def test_parents_can_read_connection_status(home):
     client, who, _, _ = home
     who["name"] = "pat"  # father
-    
+
     # Set up connection first
     client.put("/api/auth/chamilo/connection", json=FORM)
-    
+
     # Parents should be able to read status
     response = client.get("/api/auth/chamilo/connection/status")
     assert response.status_code == 200
