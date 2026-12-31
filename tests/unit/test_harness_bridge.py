@@ -307,6 +307,7 @@ async def test_submit_includes_prior_history_for_harness(tmp_path, monkeypatch):
     assert "prior session" in out["summary"]
 
 
+
 async def test_submit_without_history_leaves_prior_fields_empty(tmp_path, monkeypatch):
     """A submitting harness with no sessions reports zero history, not an error."""
     monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
@@ -331,3 +332,31 @@ async def test_submit_without_history_leaves_prior_fields_empty(tmp_path, monkey
     assert out["status"] == "SUCCESS"
     assert out["prior_session_count"] == 0
     assert out["prior_sessions"] == []
+
+
+async def test_submit_for_new_harnesses(tmp_path, monkeypatch):
+    """Submitting a job for Claude Code, Codex, and Antigravity works."""
+    monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+
+    async def fake_curator_http(method, path, *, payload=None, timeout=15.0):
+        assert method == "POST"
+        assert path == "/api/jobs"
+        return 200, {"job_id": f"job_{payload['harness']}", "state": "queued"}
+
+    monkeypatch.setattr(hb, "_curator_http", fake_curator_http)
+    creds = {"user": "curator-tester", "is_admin": True}
+
+    for harness in ["claude-code", "codex", "antigravity"]:
+        out = json.loads(
+            await hb.delegate_to_curator(
+                "submit",
+                creds,
+                source_harness="chat",
+                worktree="wt-new",
+                brief="Do the non-private thing.",
+                harness=harness,
+                is_non_private_confirmed=True,
+            )
+        )
+        assert out["status"] == "SUCCESS"
+        assert out["harness"] == harness

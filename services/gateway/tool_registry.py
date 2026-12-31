@@ -1371,7 +1371,7 @@ DELEGATION_TOOL_SCHEMAS: tuple[dict, ...] = (
             },
             "harness": {
                 "type": "string",
-                "enum": ["opencode", "pi"],
+                "enum": ["opencode", "pi", "claude-code", "codex", "antigravity"],
                 "description": "Optional Curator harness override (leave unset to use Curator's default routing).",
             },
             "job_id": {
