@@ -265,6 +265,7 @@ from services.gateway.prompts import (
 from services.gateway.redact import redact_url
 from services.gateway.schemas import ResolvedCredentials, StorageIndexRequest, StorageListRequest
 from services.gateway.skylight_scope import ChoreScopeError, resolve_chore_scope
+from services.gateway import stealth_model_routes
 from services.gateway.studio import routes as studio_routes
 from services.gateway.tool_registry import SVC_ALPACA_SD, SVC_EXECUTION, SVC_WORKSPACE, get_tool_schemas, hub_tool_guide, tool_catalog
 from services.gateway.trainer import routes as trainer_routes
@@ -1224,6 +1225,7 @@ app.include_router(admin_fix_plan_routes.router)  # Admin Fix: plan-first workfl
 app.include_router(curator_operator_routes.router)  # Curator Operator: orchestrator chat + tools (admin)
 app.include_router(curator_workspace_routes.router)  # Curator Workspace Artifacts: synced run artifacts + links (admin writes)
 app.include_router(studio_routes.router)  # Workspace Studio: profile, run, preview, assets, deck, game
+app.include_router(stealth_model_routes.router)  # Stealth models: free code-named models, development use only (admin)
 app.include_router(cloud_fallback.router)  # online model for allowlisted public features while the local AI is offline
 app.include_router(calls.router)
 app.include_router(drawing.router)
