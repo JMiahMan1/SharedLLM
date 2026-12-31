@@ -611,6 +611,23 @@ def test_import_fails_without_connection(owner_client, identity):
     assert "not set up" in answer.json()["detail"]
 
 
+def test_import_rejects_empty_password(owner_client, identity, linked_cow):
+    """Import must not attempt a mailbox sign-in with no password."""
+    identity["household"]["may_import"] = True
+    answer = owner_client.post("/mailcow/import", json={"address": USER, "password": ""})
+    assert answer.status_code == 422
+    assert "password" in answer.json()["detail"].lower()
+
+
+def test_five_wrong_passwords_make_a_pause_on_import(owner_client, identity, linked_cow):
+    """The per-address wrong-password pause applies to import too."""
+    identity["household"]["may_import"] = True
+    for _ in range(5):
+        assert owner_client.post("/mailcow/import", json={"address": USER, "password": "wrong-One-1"}).json()["ok"] is False
+    answer = owner_client.post("/mailcow/import", json={"address": USER, "password": PASSWORD})
+    assert answer.status_code == 429
+
+
 def test_create_needs_permission(owner_client, identity, linked_cow):
     """Create fails when may_create is false."""
     identity["household"]["may_create"] = False

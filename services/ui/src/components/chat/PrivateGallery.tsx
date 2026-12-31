@@ -62,7 +62,7 @@ import { CollageEditor } from '../gallery/collage/CollageEditor';
 import type { CollageSaveResult } from '../gallery/collage/CollageEditor';
 import { BelovedVideoStudio } from './BelovedVideoStudio';
 import type { BelovedVideoDestination, BelovedVideoResult } from './BelovedVideoStudio';
-import { readRecord } from '../../lib/beloved/records';
+import { loadBelovedFaceProfiles } from '../../lib/beloved/faceProfiles';
 import { errorText } from './privateChatModel';
 import { noSave, useNearScreen, usePrivatePicture } from './usePrivatePicture';
 
@@ -471,47 +471,42 @@ export default function PrivateGallery({
   // The couple's saved face profiles, opened and shrunk to data URLs only
   // while the studio is open, so their clips can keep faces consistent. The
   // sealed records live in Beloved; the gateway sees the photos only as
-  // base64 inside a job payload, never stored.
+  // base64 inside a job payload, never stored. Loading is tracked separately
+  // so the studio cannot start a clip before the profiles are ready, and the
+  // helper always orders them wife-first for the clip backend.
   const [faceProfiles, setFaceProfiles] = useState<string[][]>([]);
+  const [faceProfilesLoading, setFaceProfilesLoading] = useState(showVideoStudio);
+  const loadFaceProfiles = useCallback(async (): Promise<string[][]> => {
+    const overview = await api.getBeloved(token);
+    return loadBelovedFaceProfiles({
+      overview,
+      openRecord: (sealed) => vault.openRecord(sealed),
+      fetchBlob: (blob) => api.getPrivateBlob(token, blob),
+      pictureUrl: (bytes, mime) => vault.pictureUrl(bytes, mime),
+      revoke: (url) => vault.revoke(url),
+      shrink: (url, side) => thumbnailDataUrl(url, side),
+    });
+  }, [token, vault]);
   useEffect(() => {
     if (!showVideoStudio) return;
     let live = true;
     void (async () => {
+      await Promise.resolve();
+      if (!live) return;
+      setFaceProfilesLoading(true);
       try {
-        const res = await api.getBeloved(token);
-        const newestByWho = new Map<string, { blob: string; mime: string }[]>();
-        const faces = (res.records ?? []).filter((r) => r.kind === 'face').sort((a, b) => b.updated_at - a.updated_at);
-        for (const r of faces) {
-          if (newestByWho.size >= 2) break;
-          const raw = await vault.openRecord(r.sealed).catch(() => null);
-          const record = raw ? readRecord('face', raw) : null;
-          if (record?.b === 'face' && !newestByWho.has(record.who)) {
-            newestByWho.set(record.who, record.photos.map((p) => ({ blob: p.blob, mime: p.mime })));
-          }
-        }
-        const groups: string[][] = [];
-        for (const photos of newestByWho.values()) {
-          const urls: string[] = [];
-          for (const photo of photos.slice(0, 4)) {
-            if (!live) return;
-            const objectUrl = await vault.pictureUrl(await api.getPrivateBlob(token, photo.blob), photo.mime);
-            try {
-              urls.push(await thumbnailDataUrl(objectUrl, 768));
-            } finally {
-              vault.revoke(objectUrl);
-            }
-          }
-          if (urls.length) groups.push(urls);
-        }
+        const groups = await loadFaceProfiles();
         if (live) setFaceProfiles(groups);
       } catch {
         if (live) setFaceProfiles([]);
+      } finally {
+        if (live) setFaceProfilesLoading(false);
       }
     })();
     return () => {
       live = false;
     };
-  }, [showVideoStudio, token, vault]);
+  }, [showVideoStudio, loadFaceProfiles]);
 
   const openCollage = async () => {
     const photos = [...selectedPhotos].sort((a, b) => (a.takenAt ?? a.when) - (b.takenAt ?? b.when)).slice(0, 9);
@@ -595,6 +590,8 @@ export default function PrivateGallery({
       }
       openVideoSession(token, refs);
       setVideoPictures(loaded);
+      setFaceProfiles([]);
+      setFaceProfilesLoading(true);
       setShowVideoStudio(true);
     } catch (error) {
       toast.error(errorText(error, 'Could not open those pictures.'));
@@ -1641,6 +1638,7 @@ export default function PrivateGallery({
           token={token}
           photos={videoPictures}
           faceProfiles={faceProfiles}
+          faceProfilesLoading={faceProfilesLoading}
           onCancel={closeVideoStudio}
           onMake={saveVideoClip}
         />
