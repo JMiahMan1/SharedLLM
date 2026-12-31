@@ -56,4 +56,28 @@ public class PhotoBackupLedgerTest {
         assertEquals("another person's albums are not theirs", PhotoBackupRules.defaultChosen(), PhotoBackup.albums(app));
         assertTrue(PhotoBackup.wifiOnly(app));
     }
+
+    @Test
+    public void onAFamilyMembersOwnPhoneTheirPreferencesAreIsolated() {
+        android.content.Context app = RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences signIn = TokenBridgePlugin.prefs(app);
+        // Alex switches on and chooses their preferences
+        signIn.edit().putString(TokenBridgePlugin.KEY_USERNAME, "Alex").putString(TokenBridgePlugin.KEY_API_KEY, "k").commit();
+        PhotoBackup.switchOn(app, true);
+        PhotoBackup.choose(app, false, false, true, false, java.util.Arrays.asList("Camera", "Vacation"));
+        assertFalse(PhotoBackup.wifiOnly(app));
+        assertFalse(PhotoBackup.chargingOnly(app));
+        assertTrue(PhotoBackup.videosToo(app));
+        assertEquals(java.util.Arrays.asList("Camera", "Vacation"), new java.util ArrayList<>(PhotoBackup.albums(app)));
+        // Alex switches off
+        PhotoBackup.switchOff(app);
+        // Sam signs in (on their own phone)
+        signIn.edit().putString(TokenBridgePlugin.KEY_USERNAME, "Sam").putString(TokenBridgePlugin.KEY_API_KEY, "k").commit();
+        PhotoBackup.switchOn(app, true);
+        // Sam should get default preferences, not Alex's choices
+        assertTrue(PhotoBackup.wifiOnly(app));
+        assertFalse(PhotoBackup.chargingOnly(app));
+        assertFalse(PhotoBackup.videosToo(app));
+        assertEquals(PhotoBackupRules.defaultChosen(), PhotoBackup.albums(app));
+    }
 }
