@@ -81,6 +81,9 @@ ROOM_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 RING_SECONDS = 60
 #: A fingerprint proof is a nonce and a MAC: a few hundred bytes.
 MAX_AUTH_BYTES = 2048
+#: The playful emojis a call reaction may carry (services/ui/src/lib/callReactions.ts).
+#: An allowlist so the relay never carries arbitrary text between devices.
+CALL_REACTIONS = frozenset({"❤️", "💋", "😂", "👏", "🎉"})
 #: How long a confirmed Talk membership is trusted before Talk is asked again.
 MEMBERSHIP_CACHE_SECONDS = 60
 
@@ -478,6 +481,17 @@ class CallHub:
         if not peers:
             return
         await asyncio.gather(*(_send(peer, payload) for peer in peers), return_exceptions=True)
+
+    async def react(self, peer: Peer, emoji: object) -> None:
+        """Toss a playful emoji to everyone else in the room (a call's joy, not signalling).
+
+        Only the allowlisted emojis go; anything else is dropped without a word.
+        """
+        if not isinstance(emoji, str) or emoji not in CALL_REACTIONS:
+            return
+        async with self._lock:
+            peers = [p for p in self._rooms.get(peer.room, {}).values() if p.id != peer.id]
+        await self.broadcast(peers, {"type": "reaction", "from": peer.id, "emoji": emoji})
 
     async def update_state(self, peer: Peer, muted: object, camera: object) -> None:
         peer.muted = bool(muted)
@@ -1058,6 +1072,8 @@ async def calls_websocket(
                 await hub.relay(peer, message)
             elif kind == "state":
                 await hub.update_state(peer, message.get("muted", peer.muted), message.get("camera", peer.camera))
+            elif kind == "react":
+                await hub.react(peer, message.get("emoji"))
             elif kind == "ping":
                 await _send(peer, {"type": "pong"})
     except WebSocketDisconnect:
