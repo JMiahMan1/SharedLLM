@@ -913,9 +913,17 @@ implemented differently). Owner: gateway + workspace_runtime.
   best first for a quiz night, RSVP status otherwise), the invite notice and
   calendar body name the teams, and the UI's game-time sheet schedules them
   (`FamilyGames.tsx`) with standings and a +1 per team on the card.
-- Choose-your-own-adventure family stories: stories pipeline does not exist;
-  start as a Family Games collection entry (the test/publish flow is built).
-  Owner: gateway.
+- Choose-your-own-adventure family stories: **Shipped (2026-12-30):** the backend
+  pipeline (`STORY_ADVENTURES`, `start_story`, `apply_story_choice` in
+  `services/execution/handlers/family_games.py`, `story` in `talk.py`
+  `GAME_KINDS`) is proven by `services/execution/tests/test_story_adventures.py`
+  (3 tests pass), and the chat-composer entry point is wired: `'story'` added to
+  `startTalkGame`'s kind in `services/ui/src/services/api.ts`, a `Story` quick
+  action (pink `Book` icon) added to `Composer` quickActions in
+  `services/ui/src/components/chat/ChatPanel.tsx`, proven by
+  `services/ui/src/test/ChatFeatures.test.tsx` ("starts a story from the chat
+  composer", POSTs `game_command: "start"`, `game_kind: "story"`). All 17
+  ChatFeatures tests pass. Owner: ui + gateway.
 - Karaoke / dance party: MA + multi-room audio exist; add a lyrics display +
   queue mode on the TV stage. Owner: gateway + ui.
 - Joke/riddle library: **Shipped (2026-12-22):** deterministic offline
@@ -1142,3 +1150,15 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   `services/ui/e2e/workspaces/note-improve.spec.ts`,
   `services/ui/e2e/settings/mail-improve.spec.ts`, and FEATURE_MAP.md lines
   331-335 (all five writing-help rows 'Implemented').
+
+- Choose-your-own-adventure family stories shipped (2026-12-30): the backend
+  pipeline (`STORY_ADVENTURES`, `start_story`, `apply_story_choice` in
+  `services/execution/handlers/family_games.py`, `story` in `talk.py`
+  `GAME_KINDS`) is proven by `services/execution/tests/test_story_adventures.py`
+  (3 tests pass), and the chat-composer entry point is wired: `'story'` added to
+  `startTalkGame`'s kind in `services/ui/src/services/api.ts`, a `Story` quick
+  action (pink `Book` icon) added to `Composer` quickActions in
+  `services/ui/src/components/chat/ChatPanel.tsx`, proven by
+  `services/ui/src/test/ChatFeatures.test.tsx` ("starts a story from the chat
+  composer", POSTs `game_command: "start"`, `game_kind: "story"`). All 17
+  ChatFeatures tests pass. Owner: ui + gateway.
