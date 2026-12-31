@@ -297,7 +297,7 @@ export default function NowPlayingSheet({
               <button type="button" onClick={close} aria-label="Close now playing" className={iconButton}>
                 <ChevronDown size={24} />
               </button>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">Playing here</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Playing here</p>
               <Link to="/media" onClick={close} aria-label="Open the Media page" className={iconButton}>
                 <Music size={19} />
               </Link>

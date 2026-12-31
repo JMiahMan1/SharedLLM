@@ -328,7 +328,7 @@ export default function Alarms() {
         <button
           type="button"
           onClick={() => { setFormOpen((v) => !v); setEditing(null); setForm(EMPTY_FORM); }}
-          className="glass-button flex min-h-11 shrink-0 items-center gap-1 px-4 py-3 text-[10px] font-black tracking-widest text-white uppercase"
+          className="glass-button flex min-h-11 shrink-0 items-center gap-1 px-4 py-3 text-xs font-black tracking-widest text-white uppercase"
           data-testid="alarms-new-button"
         >
           {formOpen ? <X className="size-4" aria-hidden /> : <Plus className="size-4" aria-hidden />}
@@ -582,7 +582,7 @@ export default function Alarms() {
               type="button"
               onClick={submit}
               disabled={!form.when.trim() || createMutation.isPending}
-              className="glass-button min-h-11 px-4 py-3 text-[10px] font-black tracking-widest text-white uppercase disabled:opacity-50"
+              className="glass-button min-h-11 px-4 py-3 text-xs font-black tracking-widest text-white uppercase disabled:opacity-50"
               data-testid="alarms-save"
             >
               {editing ? 'Save changes' : form.type === 'alarm' ? 'Set alarm' : `Set ${form.type}`}
@@ -590,7 +590,7 @@ export default function Alarms() {
             <button
               type="button"
               onClick={() => { setFormOpen(false); setEditing(null); setForm(EMPTY_FORM); }}
-              className="glass-button min-h-11 px-4 py-3 text-[10px] font-black tracking-widest text-white uppercase"
+              className="glass-button min-h-11 px-4 py-3 text-xs font-black tracking-widest text-white uppercase"
             >
               Cancel
             </button>

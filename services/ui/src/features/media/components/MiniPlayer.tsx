@@ -36,7 +36,7 @@ export default function MiniPlayer({ onOpen }: { onOpen?: () => void }) {
   const summary = (
     <>
       <p className="truncate text-sm font-medium text-white">{player.mediaTitle}</p>
-      {player.mediaArtist ? <p className="truncate text-[11px] text-slate-400">{player.mediaArtist}</p> : null}
+      {player.mediaArtist ? <p className="truncate text-xs text-slate-400">{player.mediaArtist}</p> : null}
     </>
   );
 

@@ -128,9 +128,9 @@ export function NowPlayingCard({
       {active && isLive && (
         <div className="relative mt-3 flex items-center gap-2 py-2" aria-label="Live stream">
           <span className="h-2.5 w-2.5 rounded-full bg-rose-500 animate-pulse motion-reduce:animate-none" aria-hidden />
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-300">Live</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-rose-300">Live</span>
           <div className="flex-1 h-1.5 rounded-full bg-gradient-to-r from-rose-500/40 via-rose-400/20 to-transparent" />
-          <span className="text-[11px] text-slate-500 font-mono">{formatDuration(position)}</span>
+          <span className="text-xs text-slate-500 font-mono">{formatDuration(position)}</span>
         </div>
       )}
       {active && !isLive && duration <= 0 && (
