@@ -8,6 +8,7 @@ network calls.
 from __future__ import annotations
 
 import os
+import threading
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -18,6 +19,10 @@ from services.workspace_runtime.social_tools import SocialToolError, build_previ
 
 router = APIRouter(prefix="/social", tags=["social"])
 
+# Module-level singleton with lock for thread-safe access
+_gate_instance: SocialPublishGate | None = None
+_gate_lock = threading.Lock()
+
 
 def _gate() -> SocialPublishGate:
     # Secret must come from environment/config; fail fast if missing in real use.
@@ -25,11 +30,12 @@ def _gate() -> SocialPublishGate:
     secret = (os.getenv("SOCIAL_PUBLISH_GATE_SECRET") or "").strip()
     if not secret:
         raise HTTPException(status_code=503, detail="SOCIAL_PUBLISH_GATE_SECRET is not configured")
-    gate = getattr(_gate, "_instance", None)
-    if gate is None or getattr(gate, "secret", None) != secret:
-        gate = SocialPublishGate(secret=secret)
-        _gate._instance = gate  # type: ignore[attr-defined]
-    return gate
+    with _gate_lock:
+        gate = _gate_instance
+        if gate is None or getattr(gate, "secret", None) != secret:
+            gate = SocialPublishGate(secret=secret)
+            globals()["_gate_instance"] = gate
+        return gate
 
 
 class PreviewRequest(BaseModel):

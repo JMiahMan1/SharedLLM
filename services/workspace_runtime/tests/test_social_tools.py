@@ -96,8 +96,7 @@ def test_preview_confirm_gate_endpoint_no_publish_without_confirm(monkeypatch):
     monkeypatch.setenv("SOCIAL_PUBLISH_GATE_SECRET", "test-secret")
     # reset cached gate
     from services.workspace_runtime import social_router
-    if hasattr(social_router._gate, "_instance"):
-        delattr(social_router._gate, "_instance")
+    social_router._gate_instance = None
 
     from fastapi import FastAPI
     app = FastAPI()
