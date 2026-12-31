@@ -1,11 +1,8 @@
-import os
-
 import pytest
 from fastapi.testclient import TestClient
 
 from services.workspace_runtime.social_tools import (
     SocialToolError,
-    build_preview_payload,
     compose_reel,
     make_text_card,
     run_studio_tool,

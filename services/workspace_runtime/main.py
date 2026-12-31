@@ -3805,6 +3805,7 @@ from services.workspace_runtime.git_ops import git_router  # noqa: E402
 app.include_router(git_router)
 
 from services.workspace_runtime.nextcloud_sync import NextcloudSyncError, SyncEngine  # noqa: E402
+from services.workspace_runtime.social_router import router as social_router  # noqa: E402
 from services.workspace_runtime.sync_ops import (  # noqa: E402
     _nextcloud_client,
     background_sync,
@@ -3816,7 +3817,6 @@ from services.workspace_runtime.sync_ops import (  # noqa: E402
 )
 from services.workspace_runtime.transfer_ops import transfer_router  # noqa: E402
 from services.workspace_runtime.upload_ops import upload_router  # noqa: E402
-from services.workspace_runtime.social_router import router as social_router  # noqa: E402
 
 app.include_router(sync_router)
 app.include_router(upload_router)

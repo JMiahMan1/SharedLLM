@@ -6,13 +6,10 @@ has zero live external network calls.
 """
 from __future__ import annotations
 
-import json
-import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
-
-from services.common.social.publish_gate import CONFIRM_WORD, SocialPublishGate
+from typing import Any
 
 
 class SocialToolError(ValueError):

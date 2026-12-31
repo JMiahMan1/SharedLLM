@@ -16,8 +16,9 @@ import hmac
 import json
 import secrets
 import time
-from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
 
 CONFIRM_WORD = "PUBLISH"
 PREVIEW_TTL_SECONDS = 15 * 60

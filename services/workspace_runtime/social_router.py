@@ -10,11 +10,11 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from services.common.social.publish_gate import CONFIRM_WORD, PublishGateError, SocialPublishGate
-from services.workspace_runtime.social_tools import SocialToolError, build_preview_payload, make_text_card, verify_devotional
+from services.workspace_runtime.social_tools import SocialToolError, build_preview_payload, make_text_card
 
 router = APIRouter(prefix="/social", tags=["social"])
 
@@ -28,7 +28,7 @@ def _gate() -> SocialPublishGate:
     gate = getattr(_gate, "_instance", None)
     if gate is None or getattr(gate, "secret", None) != secret:
         gate = SocialPublishGate(secret=secret)
-        setattr(_gate, "_instance", gate)
+        _gate._instance = gate  # type: ignore[attr-defined]
     return gate
 
 

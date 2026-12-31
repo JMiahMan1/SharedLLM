@@ -4,10 +4,11 @@ No live network: a fake transport records requests and returns canned responses.
 Covers single image, carousel, Reel container creation/polling/publish, and
 error handling, plus adapter scaffolding for Facebook and Threads.
 """
+
 import pytest
 
-from services.common.social.instagram import InstagramAPIError, InstagramClient
 from services.common.social.facebook import FacebookPageClient
+from services.common.social.instagram import InstagramAPIError, InstagramClient
 from services.common.social.threads import ThreadsClient
 
 
