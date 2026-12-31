@@ -12,14 +12,6 @@ from services.work_done.tally import (
     record_feature_finished,
 )
 
-__all__ = [
-    "DailySummary",
-    "Tally",
-    "WeeklySummary",
-    "WorkEntry",
-    "record_feature_finished",
-]
-
 
 def test_work_entry_creation():
     """Test that a WorkEntry can be created with all fields."""
