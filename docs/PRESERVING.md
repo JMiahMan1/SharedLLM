@@ -107,6 +107,16 @@ not a published time. Tomatoes, low-acid foods, longer times and everything in t
 An oxymel is equal parts honey and vinegar. A salve is 4 parts infused oil to 1 part beeswax. A reminder to
 strain the jar can be set for 2, 4 or 6 weeks.
 
+## Planning helpers
+
+- **Jars needed for a harvest weight:** pounds of a supported food to the number of pint or quart jars, using
+  USDA Complete Guide / NCHFP quantity estimates. Unknown foods are refused (no guess).
+- **Shelf-life dates:** the catalog quality window for a preservation method, plus an optional packed-date
+  `use_by` date (calendar-month math). Quality guideline, not a safety guarantee.
+- **Blanching guide and timer:** NCHFP blanching time, prep, and cool-in-ice-water note for freezing a
+  vegetable. The timer uses the looked-up minutes (never a browser-supplied time). Vegetables that do not
+  need blanching (for example tomatoes for freezing) return 0 minutes and no timer.
+
 ## Shopping list
 
 Jars, lids, acid and other supplies, by kind. Tap what is missing and add it to the family shopping list.
@@ -128,11 +138,15 @@ Everything is under `/api/garden/preservation` and needs a signed-in person. Ref
 | `POST /strain-reminder` | Reminder when a jar is ready to strain |
 | `POST /brine` | Salt, vinegar and water |
 | `POST /dehydration` | Temperature, time and doneness |
+| `POST /shelf-life` | Quality window and optional packed-date use-by date |
+| `POST /jars-needed` | Jars needed for a harvest weight (USDA yield estimate) |
+| `POST /blanching` | Blanching time and prep for freezing a vegetable |
+| `POST /blanching/start-timer` | Starts the looked-up blanching timer |
 | `GET /supplies` | Supplies by kind |
 
 ## Code
 
 - `services/garden/preservation_tools.py`: the rules; `preservation_combos.json`: the tables with their sources
 - `services/ui/src/components/garden/preserving/`: the screens
-- `tests/unit/test_preservation_tools.py`, `services/garden/tests/test_canning_routes.py` and
-  `services/ui/e2e/layout/garden.spec.ts`: the tests
+- `tests/unit/test_preservation_tools.py`, `services/garden/tests/test_canning_routes.py`,
+  `services/garden/tests/test_preservation_planning_tools.py` and `services/ui/e2e/layout/garden.spec.ts`: the tests

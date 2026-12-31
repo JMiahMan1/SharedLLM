@@ -796,8 +796,7 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   `services/garden/tests/test_plant_experiments_journal.py`). Owner: garden +
   gateway + rag + ui.
 - Preserving tools, second part: log a finished batch into the Put-Up Pantry in
-  one tap, jars needed for a harvest weight, shelf-life dates, blanching timer,
-  and a root-cellar curing tracker. Owner: garden + ui.
+  one tap, and a root-cellar curing tracker. Owner: garden + ui.
 
 ## P2 — platform & fun
 
@@ -930,6 +929,19 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 
 ## Recently closed (kept for traceability)
 
+- Garden Phase 9 preserving planning tools (second part, three points): jars
+  needed for a harvest weight (USDA/NCHFP yield estimates, refuses unknown
+  foods), shelf-life dates (catalog method window with optional packed-date
+  use-by calculation, alias-aware), and a blanching guide plus looked-up
+  blanching timer for freezing vegetables (NCHFP times, refuses unknown
+  vegetables; 0-minute/no-blanch cases handled). Evidence:
+  `services/garden/preservation_tools.py` (shelf_life, jars_needed,
+  blanching_guide + catalog data), `services/garden/preservation_combos.json`
+  (yield_lb_per_jar, blanching_times), `services/garden/main.py` and
+  `services/gateway/garden_routes.py` (endpoints/proxy). Tests:
+  `services/garden/tests/test_preservation_planning_tools.py`. Still open:
+  log a finished batch into the Put-Up Pantry in one tap, and a root-cellar
+  curing tracker.
 - Garden Phase 9 seed vault, seed reviews & price checks, and flavor/health
   backends are implemented and tested (garden + gateway + ui): `seed_packets`,
   `seed_reviews`, `seed_price_checks` tables/schemas and the SSRF-safe

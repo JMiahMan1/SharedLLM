@@ -446,8 +446,11 @@ year-over-year learning**:
      teas, remedies, and preservation staples the family uses most.
 8. **Interactive Canning, Tincture & Long-Term Storage Tools (`services/garden/preservation_tools.py`):**
    shipped on 2026-12-23 as the **Preserve** tab; [PRESERVING.md](PRESERVING.md) says what it does today.
-   Logging into the Put-Up Pantry, batch sizes, shelf-life dates, the blanching timer and the root-cellar
-   curing tracker (garlic, onions, winter squash, potatoes) are still to come.
+   Jars-needed-for-harvest-weight (USDA yield estimates), shelf-life dates (catalog
+   method window + use-by date), and a blanching guide/timer (NCHFP times) are now
+   exposed as catalog-backed calculators/endpoints. Still to come: logging into the
+   Put-Up Pantry in one tap, and the root-cellar curing tracker (garlic, onions,
+   winter squash, potatoes).
    - **Canning Calculators & Guided Step Runner:**
      - **Altitude Adjustment Calculator** (auto-computes extra water-bath minutes or dial/weighted
        pressure PSI from household elevation).

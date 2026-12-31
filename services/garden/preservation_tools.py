@@ -968,6 +968,139 @@ def dehydration_guide(food_type: str) -> DehydrationResult:
         source=source,
     )
 
+# --------------------------------------------------------------------------- shelf-life dates
+
+def shelf_life(method: str, packed_date: str | None = None, food: str = "") -> dict:
+    """Return shelf-life guidance for a preservation method, with an optional use-by date.
+
+    Uses the catalog's per-method `use_by_months` and storage notes (USDA/NCHFP/Ball
+    general guidance). Refuses unknown methods. `packed_date` is ISO YYYY-MM-DD; when
+    given, a recommended use-by date is computed (calendar-month arithmetic, clamped to
+    the last day of the target month).
+    """
+    data = _preservation_catalog()
+    methods = data.get("methods", {})
+    aliases = data.get("method_aliases", {})
+    key = (method or "").strip().lower()
+    key = aliases.get(key, key)
+    if key not in methods:
+        known = ", ".join(sorted(methods.keys()))
+        raise PreservationError(f"Unknown preservation method '{method}'. Must be one of: {known}.")
+    info = methods[key]
+    months = info.get("use_by_months")
+    storage = info.get("storage", "")
+    label = info.get("label", key)
+    use_by_date = None
+    if packed_date:
+        packed_date = packed_date.strip()
+        m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", packed_date)
+        if not m:
+            raise PreservationError(f"packed_date must be ISO YYYY-MM-DD; got '{packed_date}'.")
+        year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if month < 1 or month > 12 or day < 1 or day > 31:
+            raise PreservationError(f"packed_date is not a valid calendar date: '{packed_date}'.")
+        # calendar-month add, clamped to last day of target month
+        import calendar as _cal
+        total_months = (year * 12 + (month - 1)) + int(months or 0)
+        target_year = total_months // 12
+        target_month = total_months % 12 + 1
+        last_day = _cal.monthrange(target_year, target_month)[1]
+        target_day = min(day, last_day)
+        use_by_date = f"{target_year:04d}-{target_month:02d}-{target_day:02d}"
+    source = data.get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP / Ball Blue Book")
+    return {
+        "method": key,
+        "method_label": label,
+        "food": (food or "").strip(),
+        "packed_date": packed_date or None,
+        "use_by_months": months,
+        "use_by_date": use_by_date,
+        "storage": storage,
+        "source": source,
+        "note": "Quality guideline (best quality window), not a safety guarantee. Discard any jar with a bad seal, bulging lid, spurting, mold, or off smell; when in doubt, throw it out.",
+    }
+
+
+# --------------------------------------------------------------------------- jars needed for harvest weight
+
+def jars_needed(food: str, jar_size: str, harvest_weight_lb: float) -> dict:
+    """Estimate jars needed for a harvest weight using USDA/NCHFP yield estimates.
+
+    Data-driven from catalog `yield_lb_per_jar`. Refuses unknown foods or jar sizes
+    and non-positive/invalid weights. Never guesses.
+    """
+    data = _preservation_catalog()
+    tables = data.get("usda_canning_tables", {})
+    valid_jar_sizes = tables.get("jar_sizes", ["pint", "quart"])
+    if jar_size not in valid_jar_sizes:
+        raise PreservationError(f"Invalid jar size '{jar_size}'. Must be one of: {', '.join(valid_jar_sizes)}.")
+    if not math.isfinite(harvest_weight_lb) or harvest_weight_lb <= 0:
+        raise PreservationError(f"Harvest weight must be a positive number of pounds; got {harvest_weight_lb!s}.")
+    if harvest_weight_lb > 5000:
+        raise PreservationError(f"Harvest weight is too large ({harvest_weight_lb!s} lb). Maximum is 5000 lb.")
+
+    yields = data.get("yield_lb_per_jar", {})
+    foods = yields.get("foods", {})
+    food_key = (food or "").strip().lower()
+    if food_key not in foods:
+        known = ", ".join(sorted(foods.keys()))
+        raise PreservationError(
+            f"No USDA/NCHFP yield estimate for food='{food}'. "
+            f"Known foods: {known}. Refusing to estimate."
+        )
+    entry = foods[food_key]
+    lb_per_jar = entry.get(jar_size)
+    if not isinstance(lb_per_jar, (int, float)) or lb_per_jar <= 0:
+        raise PreservationError(f"No {jar_size} yield estimate for food='{food}'. Refusing to estimate.")
+
+    jars = math.ceil(harvest_weight_lb / float(lb_per_jar) - 1e-9)
+    if jars < 1:
+        jars = 1
+    return {
+        "food": food_key,
+        "food_label": entry.get("label", food_key),
+        "jar_size": jar_size,
+        "harvest_weight_lb": round(float(harvest_weight_lb), 3),
+        "lb_per_jar": float(lb_per_jar),
+        "jars_needed": jars,
+        "source": entry.get("source", yields.get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP")),
+        "note": yields.get("note", "Estimate; actual yield varies."),
+    }
+
+
+# --------------------------------------------------------------------------- blanching timer / guide
+
+def blanching_guide(vegetable: str) -> dict:
+    """Return blanching time and prep for freezing a vegetable (NCHFP).
+
+    Data-driven from catalog `blanching_times`. Refuses unknown vegetables.
+    """
+    data = _preservation_catalog()
+    table = data.get("blanching_times", {})
+    vegs = table.get("vegetables", {})
+    key = (vegetable or "").strip().lower()
+    if key not in vegs:
+        known = ", ".join(sorted(vegs.keys()))
+        raise PreservationError(
+            f"No NCHFP blanching time for vegetable='{vegetable}'. "
+            f"Known vegetables: {known}. Refusing to estimate."
+        )
+    entry = vegs[key]
+    minutes = entry.get("minutes")
+    if minutes is None or not isinstance(minutes, (int, float)) or minutes < 0:
+        raise PreservationError(f"No valid blanching time for vegetable='{vegetable}'.")
+    return {
+        "vegetable": key,
+        "label": entry.get("label", key),
+        "minutes": float(minutes),
+        "method": entry.get("method", "boiling_water"),
+        "prep": entry.get("prep", ""),
+        "cooling": "Cool immediately in ice water for the same time as blanching, then drain well." if float(minutes) > 0 else "No ice-water blanching step needed.",
+        "source": entry.get("source", table.get("source", "NCHFP / USDA")),
+        "note": table.get("note", ""),
+    }
+
+
 # --------------------------------------------------------------------------- canning checklist
 
 def _inches(value: float) -> str:
