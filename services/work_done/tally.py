@@ -259,8 +259,9 @@ def record_feature_finished(
     model: str | None = None,
     sent_back: bool = False,
     notes: str = "",
+    tally: Tally | None = None,
 ) -> WorkEntry:
-    """Record a finished feature in the work done tally.
+    """Create a finished-feature WorkEntry and optionally record it in a tally.
 
     Args:
         feature: The feature name/identifier
@@ -272,9 +273,10 @@ def record_feature_finished(
         model: The model that did the work
         sent_back: Whether the work was sent back for revisions
         notes: Additional notes
+        tally: Optional Tally instance to record the entry into
 
     Returns:
-        The recorded WorkEntry
+        The created WorkEntry
     """
     entry = WorkEntry(
         feature=feature,
@@ -287,4 +289,6 @@ def record_feature_finished(
         sent_back=sent_back,
         notes=notes,
     )
+    if tally is not None:
+        tally.add_entry(entry)
     return entry
