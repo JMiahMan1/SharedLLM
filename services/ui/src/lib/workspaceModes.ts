@@ -66,6 +66,7 @@ const KINDS: [WorkspaceMode, RegExp][] = [
   ['pictures', /\.(png|jpe?g|webp|gif|heic)$/i],
   ['code', /\.(py|tsx?|jsx?|go|rs|java|c|cpp|h|sh|sql)$/i],
   ['writing', /\.(docx|odt|md|txt|pdf)$/i],
+  ['games', /\.(html|js|css|gltf|obj|fbx|svg)$/i],
 ];
 
 /**
