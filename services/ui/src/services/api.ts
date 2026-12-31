@@ -8735,6 +8735,11 @@ export const api = {
       output_format?: 'video' | 'gif';
       duration_seconds?: number;
       frames?: number;
+      /** Safe render dimensions chosen by the studio preflight. */
+      size?: string;
+      width?: number;
+      height?: number;
+      seed?: number;
       audio_prompt?: string;
       with_audio?: boolean;
       ephemeral?: boolean;

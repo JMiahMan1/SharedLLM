@@ -15197,6 +15197,15 @@ _VIDEO_JOB_MAX = 50
 _VIDEO_JOB_MIN_SECONDS = 1.0
 _VIDEO_JOB_MAX_SECONDS = 10.0
 _VIDEO_JOB_MAX_IMAGES = 10
+_VIDEO_DEFAULT_FPS = 24
+_VIDEO_DEFAULT_FRAME_COUNT = 49
+#: Keep a draft clip inside the memory of the local GPUs before any model is
+#: loaded. This is frames x width x height; the default-size 10s request
+#: (241 frames at 576x704) is far above it, while a 5s draft or a 10s clip at a
+#: smaller size fits. Tunable for a different host without editing the code.
+_VIDEO_PIXEL_FRAME_BUDGET = int(os.getenv("BELOVED_VIDEO_PIXEL_FRAME_BUDGET", "50000000"))
+_VIDEO_PREFLIGHT_WIDTH = 768
+_VIDEO_PREFLIGHT_HEIGHT = 512
 #: Couple face profiles: at most one group per spouse (2), each holding 1-4
 #: photos, so 8 in all. They travel beside ``ref_images`` as identity references
 #: and are never stored beyond the ephemeral job, logged, or proxied anywhere
@@ -15295,6 +15304,58 @@ def _decode_video_face_profiles(raw_faces: Any) -> tuple[list[list[bytes]] | Non
 # merged on the 8 GB second GPU. q4_k_m remains the faster fallback if a
 # caller explicitly asks for it.
 DEFAULT_BELOVED_VIDEO_MODEL = "ltx-2.5-studio-vivid-int8"
+
+
+def _video_preflight_error(frame_count: int | None, duration: float | None, size_value: str | None) -> str | None:
+    """Check an estimated render no larger than the local GPU budget.
+
+    Runs before a job is queued and names the exact frame count and size, so a
+    couple sees an actionable limit instead of waiting half an hour for a 502.
+    """
+    if frame_count is not None:
+        estimated_frames = frame_count
+    elif duration is not None:
+        estimated_frames = max(1, round(duration * _VIDEO_DEFAULT_FPS) + 1)
+    else:
+        estimated_frames = _VIDEO_DEFAULT_FRAME_COUNT
+    if size_value:
+        width, height = map(int, size_value.split("x", 1))
+    else:
+        width, height = _VIDEO_PREFLIGHT_WIDTH, _VIDEO_PREFLIGHT_HEIGHT
+    pixel_frames = estimated_frames * width * height
+    if pixel_frames <= _VIDEO_PIXEL_FRAME_BUDGET:
+        return None
+    max_frames = max(1, _VIDEO_PIXEL_FRAME_BUDGET // (width * height))
+    return (
+        f"This clip is too long for the local video hardware at {width}x{height}: "
+        f"{estimated_frames} frames would need about {pixel_frames / 1_000_000:.0f} million pixel-frames "
+        f"(safe limit {_VIDEO_PIXEL_FRAME_BUDGET / 1_000_000:.0f} million). "
+        f"Try {max_frames} frames or fewer, a shorter duration, or a smaller size."
+    )
+
+
+def _video_backend_error_message(status: int, body: Any) -> str:
+    """Turn a video backend error into a specific, actionable sentence."""
+    raw: Any = None
+    if isinstance(body, dict):
+        for key in ("message", "detail", "error"):
+            value = body.get(key)
+            if isinstance(value, dict):
+                value = value.get("message") or value.get("detail")
+            if value:
+                raw = value
+                break
+    text = str(raw or "").strip()
+    lowered = text.lower()
+    if any(marker in lowered for marker in ("failed to allocate memory", "out of memory", "cuda malloc", "cudamalloc", "oom")):
+        return "The video render ran out of memory on the local GPUs. Try a shorter clip, a smaller size, or fewer add-ons."
+    if "timed out" in lowered or "timeout" in lowered:
+        return "The video render timed out before it finished. Try a shorter clip or a smaller size."
+    if text and text.lower() not in ("internal server error", "bad gateway"):
+        return text[:500]
+    if status == 502 or status == 503:
+        return "The video backend could not finish the render. Try a shorter clip or a smaller size."
+    return f"The video backend returned HTTP {status}."
 
 
 def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
@@ -15407,6 +15468,35 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
             return None, "seed must be a whole number."
         if not (0 <= seed_value <= 2**32 - 1):
             return None, "seed must be between 0 and 4294967295."
+    size_value = None
+    width_value = None
+    height_value = None
+    if body.get("size") is not None:
+        if body.get("width") is not None or body.get("height") is not None:
+            return None, "Use either size or width/height, not both."
+        raw_size = body.get("size")
+        matching = re.fullmatch(r"(\d{2,4})x(\d{2,4})", raw_size.strip().lower()) if isinstance(raw_size, str) else None
+        if not matching:
+            return None, "size must look like 576x704."
+        width_value, height_value = int(matching.group(1)), int(matching.group(2))
+        size_value = f"{width_value}x{height_value}"
+    elif body.get("width") is not None or body.get("height") is not None:
+        if body.get("width") is None or body.get("height") is None:
+            return None, "width and height must be given together."
+        for key in ("width", "height"):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, int):
+                return None, f"{key} must be a whole number."
+        width_value, height_value = body["width"], body["height"]
+        size_value = f"{width_value}x{height_value}"
+    if size_value is not None:
+        if not (128 <= width_value <= 2048 and 128 <= height_value <= 2048):
+            return None, "size dimensions must be between 128 and 2048."
+        if width_value % 8 or height_value % 8:
+            return None, "size dimensions must be multiples of 8."
+    preflight_error = _video_preflight_error(frame_count, duration, size_value)
+    if preflight_error:
+        return None, preflight_error
 
     audio_prompt = str(body.get("audio_prompt") or "").strip()
     payload: dict[str, Any] = {
@@ -15433,6 +15523,8 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["frames"] = frame_count
     if seed_value is not None:
         payload["seed"] = seed_value
+    if size_value is not None:
+        payload["size"] = size_value
     if audio_prompt:
         payload["audio_prompt"] = audio_prompt
     if body.get("with_audio") is not None:
@@ -15654,6 +15746,7 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
             "duration_seconds": sent.get("duration_seconds"),
             "frames": sent.get("frames"),
             "seed": sent.get("seed"),
+            "size": sent.get("size"),
             "audio_prompt": sent.get("audio_prompt"),
             "with_audio": sent.get("with_audio"),
             "ephemeral": sent.get("ephemeral", True),
@@ -15732,10 +15825,9 @@ async def _run_video_job(job_id: str) -> None:
                 answer = {"status": "FAILURE", "message": error or "GIF conversion failed."}
         job.update(answer)
     else:
-        message = (body or {}).get("message") if isinstance(body, dict) else ""
         job.update({
             "status": "FAILURE",
-            "message": message or f"The video backend returned {status}.",
+            "message": _video_backend_error_message(status, body),
         })
     job["updated_at"] = time.monotonic()
     _purge_video_jobs(time.monotonic())

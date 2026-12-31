@@ -78,6 +78,8 @@ describe('BelovedVideoStudio', () => {
       prompt: 'She waves and laughs',
       output_format: 'video',
       duration_seconds: 8,
+      frames: 193,
+      size: '608x400',
       ephemeral: true,
       finish: 'smooth',
       ref_images: [LAKE, HILL],

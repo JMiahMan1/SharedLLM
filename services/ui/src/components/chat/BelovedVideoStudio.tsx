@@ -14,6 +14,7 @@ import { useBackCloses } from '../../hooks/useBackCloses';
 import { api, type VideoJobResult } from '../../services/api';
 import { fromBase64 } from '../../lib/privateChatCrypto';
 import { readClip } from '../../lib/privateVideoMedia';
+import { prepareVideoRequest } from '../../lib/belovedVideoRequest';
 import {
   clearVideoSession,
   moveVideoPhoto,
@@ -481,9 +482,14 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
       payload.with_audio = true;
       if (audioPrompt.trim()) payload.audio_prompt = audioPrompt.trim();
     }
+    const prepared = prepareVideoRequest(payload);
+    if (!prepared.ok) {
+      setProblemMessage(prepared.message);
+      return;
+    }
 
     if (backed && token) {
-      await startVideoGeneration(token, payload, { outputFormat, withAudio });
+      await startVideoGeneration(token, prepared.payload, { outputFormat, withAudio });
       return;
     }
 
@@ -494,7 +500,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
     setLocalSaveToGallery(false);
     setLocalSendToChat(false);
     try {
-      const job: VideoJobResult = await api.createVideoJob(payload, { signal: controller.signal });
+      const job: VideoJobResult = await api.createVideoJob(prepared.payload, { signal: controller.signal });
       if (controller.signal.aborted) return;
       const jobAddons: BelovedVideoAddon[] = Array.isArray(job.lora_details) && job.lora_details.length > 0
         ? job.lora_details
