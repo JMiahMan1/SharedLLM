@@ -15289,6 +15289,14 @@ def _decode_video_face_profiles(raw_faces: Any) -> tuple[list[list[bytes]] | Non
     return face_profiles, None
 
 
+# Chosen by wedding-photo baselines through Beloved on the current hardware:
+# vivid-int8 keeps both faces sharp and follows expression changes at ~3 min
+# per short draft clip; kova-int8 OOMs once the mandatory FaceSwap LoRA is
+# merged on the 8 GB second GPU. q4_k_m remains the faster fallback if a
+# caller explicitly asks for it.
+DEFAULT_BELOVED_VIDEO_MODEL = "ltx-2.5-studio-vivid-int8"
+
+
 def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
     """Validate a Beloved clip request and keep only the fields execution needs.
 
@@ -15388,6 +15396,17 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         return None, "frames must be a whole number of frames."
     if frame_count is not None and not (1 <= frame_count <= 480):
         return None, "frames must be between 1 and 480."
+    seed_value = None
+    if body.get("seed") is not None:
+        raw_seed = body.get("seed")
+        if isinstance(raw_seed, bool) or not isinstance(raw_seed, (int, str)):
+            return None, "seed must be a whole number."
+        try:
+            seed_value = int(str(raw_seed).strip())
+        except (TypeError, ValueError):
+            return None, "seed must be a whole number."
+        if not (0 <= seed_value <= 2**32 - 1):
+            return None, "seed must be between 0 and 4294967295."
 
     audio_prompt = str(body.get("audio_prompt") or "").strip()
     payload: dict[str, Any] = {
@@ -15412,6 +15431,8 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["duration_seconds"] = duration
     if frame_count is not None:
         payload["frames"] = frame_count
+    if seed_value is not None:
+        payload["seed"] = seed_value
     if audio_prompt:
         payload["audio_prompt"] = audio_prompt
     if body.get("with_audio") is not None:
@@ -15449,8 +15470,12 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
             return None, f"lora can name at most {MAX_SELECTED_LORAS} selections."
         if cleaned_loras:
             payload["lora"] = cleaned_loras
-    if str(body.get("model") or "").strip():
-        payload["model"] = str(body.get("model")).strip()
+    # Beloved clips use the best model that fits the local dual-GPU host with
+    # its mandatory face-swap add-on. Callers may still override `model`
+    # explicitly (the benchmark harness does), but normal UI jobs do not need
+    # to know a model name.
+    explicit_model = str(body.get("model") or "").strip()
+    payload["model"] = explicit_model or DEFAULT_BELOVED_VIDEO_MODEL
     if str(body.get("request_id") or "").strip():
         payload["request_id"] = str(body.get("request_id")).strip()[:128]
     return payload, None
@@ -15579,11 +15604,31 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
         selected_items: list[Any] = []
         selected_details: list[dict[str, Any]] = []
         warnings: list[str] = []
+        face_swap_name = "studio_face_swap_ltx"
         if requested_loras:
             validation = validate_lora_selection(requested_loras, catalog)
             selected_items = validation["items"]
             selected_details = validation["details"]
             warnings.extend(str(item) for item in validation.get("warnings", []) if item)
+            if sent.get("face_profiles") and not any(
+                str(detail.get("name") or "").lower() == face_swap_name
+                for detail in selected_details
+            ):
+                face_swap_entry = next(
+                    (
+                        entry for entry in (catalog or [])
+                        if isinstance(entry, dict)
+                        and str(entry.get("name") or "").strip().lower() == face_swap_name
+                    ),
+                    None,
+                )
+                if face_swap_entry is not None:
+                    canonical = str(face_swap_entry.get("name") or "").strip()
+                    while len(selected_items) >= 3:
+                        selected_items.pop()
+                        selected_details.pop()
+                    selected_items.insert(0, canonical)
+                    selected_details.insert(0, lora_details_for_names(catalog, [canonical])[0])
         else:
             chosen = choose_video_loras(
                 catalog,
@@ -15608,6 +15653,7 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
             "face_profiles": sent.get("face_profiles"),
             "duration_seconds": sent.get("duration_seconds"),
             "frames": sent.get("frames"),
+            "seed": sent.get("seed"),
             "audio_prompt": sent.get("audio_prompt"),
             "with_audio": sent.get("with_audio"),
             "ephemeral": sent.get("ephemeral", True),

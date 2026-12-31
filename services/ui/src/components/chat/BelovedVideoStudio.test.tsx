@@ -133,6 +133,33 @@ describe('BelovedVideoStudio', () => {
     expect(onMake).not.toHaveBeenCalled();
   });
 
+  it('starts a single couple photo from its exact faces by default', async () => {
+    await open([photos[0]]);
+    expect(screen.getByTestId('beloved-video-start-from-photo')).toBeChecked();
+    fireEvent.click(screen.getByTestId('beloved-video-make'));
+    await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+    expect(createVideoJob.mock.calls[0][0]).toMatchObject({
+      mode: 'reference',
+      start_image: LAKE,
+      face_profiles: FACES,
+    });
+    expect(createVideoJob.mock.calls[0][0].ref_images).toBeUndefined();
+  });
+
+  it('can recompose a single couple photo instead of starting from it', async () => {
+    await open([photos[0]]);
+    fireEvent.click(screen.getByTestId('beloved-video-start-from-photo'));
+    expect(screen.getByTestId('beloved-video-start-from-photo')).not.toBeChecked();
+    fireEvent.click(screen.getByTestId('beloved-video-make'));
+    await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+    expect(createVideoJob.mock.calls[0][0]).toMatchObject({
+      mode: 'reference',
+      ref_images: [LAKE],
+      face_profiles: FACES,
+    });
+    expect(createVideoJob.mock.calls[0][0].start_image).toBeUndefined();
+  });
+
   it('sends the keyframes in the order shown', async () => {
     await open();
     fireEvent.click(screen.getByTestId('beloved-video-mode-keyframes'));

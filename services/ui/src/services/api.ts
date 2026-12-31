@@ -8729,6 +8729,8 @@ export const api = {
       mode: 'reference' | 'keyframes';
       prompt: string;
       ref_images?: string[];
+      /** Single couple photo to animate directly, keeping its faces from frame one. */
+      start_image?: string;
       keyframes?: string[];
       output_format?: 'video' | 'gif';
       duration_seconds?: number;
