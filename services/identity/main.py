@@ -13971,6 +13971,10 @@ from services.identity import abs_setup as _abs_setup  # noqa: E402
 
 app.include_router(_abs_setup.build_router(get_session, require_api_key, require_internal, _audit))
 
+# The household's Chamilo LMS connection, saved once by an administrator.
+from services.identity import chamilo_setup as _chamilo_setup  # noqa: E402
+
+app.include_router(_chamilo_setup.build_router(get_session, require_api_key, require_internal, _audit))
 
 # --- Mail accounts (generic IMAP/SMTP, per-user) ---------------------------------
 
