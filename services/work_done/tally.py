@@ -98,7 +98,7 @@ class WeeklySummary:
         self.total_lines = total_lines if total_lines is not None else sum(e.lines_changed for e in entries)
         self.features_finished = features_finished if features_finished is not None else sum(1 for e in entries if e.finished_at is not None)
         self.models_used = models_used if models_used is not None else {
-            m for e in entries for m in (e.model,)
+            e.model for e in entries if e.model is not None
         }
 
     def _monday_of_week(self, dt: datetime) -> str:
