@@ -165,7 +165,7 @@ export default function KaraokeCastSheet({
               <>
                 {webScreens.length > 0 && (
                   <section aria-label="Live page TVs">
-                    <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Live Page (Best Quality)</h3>
+                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Live Page (Best Quality)</h3>
                     <div className="space-y-2">
                       {webScreens.map((screen) => (
                         <div
@@ -208,7 +208,7 @@ export default function KaraokeCastSheet({
 
                 {videoScreens.length > 0 && (
                   <section aria-label="Video Stream TVs">
-                    <h3 className="mb-2 mt-4 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Video Stream (Roku, DLNA)</h3>
+                    <h3 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Video Stream (Roku, DLNA)</h3>
                     <div className="space-y-2">
                       {videoScreens.map((screen) => (
                         <div
@@ -252,7 +252,7 @@ export default function KaraokeCastSheet({
             )}
 
             {screens.length > 0 && (
-              <p className="mt-4 text-center text-[11px] text-slate-500">
+              <p className="mt-4 text-center text-xs text-slate-500">
                 Live page TVs show the interactive karaoke UI. Video stream TVs show a rendered video of the lyrics.
               </p>
             )}

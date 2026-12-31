@@ -442,7 +442,7 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
     const members = [...leaderMembers];
     return (
       <div className="mt-2 space-y-1.5 pl-[52px]" data-testid="group-members">
-        <p className="text-[11px] text-slate-400">Playing in sync with</p>
+        <p className="text-xs text-slate-400">Playing in sync with</p>
         <div className="flex items-center gap-2">
           <Volume2 size={14} className="shrink-0 text-slate-500" aria-hidden />
           {shownGroupVolume !== null ? (
@@ -457,10 +457,10 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
                 aria-label="Group volume"
                 className="h-8 w-full cursor-pointer accent-[var(--site-accent)]"
               />
-              <span className="w-8 shrink-0 text-right text-[11px] tabular-nums text-slate-500">{shownGroupVolume}</span>
+              <span className="w-8 shrink-0 text-right text-xs tabular-nums text-slate-500">{shownGroupVolume}</span>
             </>
           ) : (
-            <span className="min-w-0 flex-1 text-[11px] text-slate-500" aria-label="Group volume unknown">--</span>
+            <span className="min-w-0 flex-1 text-xs text-slate-500" aria-label="Group volume unknown">--</span>
           )}
         </div>
         {members.map((id) => (
@@ -557,7 +557,7 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
               aria-label={`Volume for ${row.name}`}
               className="h-8 w-full cursor-pointer accent-[var(--site-accent)]"
             />
-            <span className="w-8 shrink-0 text-right text-[11px] tabular-nums text-slate-500">{rowVolume}</span>
+            <span className="w-8 shrink-0 text-right text-xs tabular-nums text-slate-500">{rowVolume}</span>
           </div>
         ) : null}
 
@@ -581,7 +581,7 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
   };
 
   const sectionHeading = (label: string) => (
-    <h3 className="mb-2 mt-4 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500 first:mt-0">{label}</h3>
+    <h3 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 first:mt-0">{label}</h3>
   );
 
   return (
@@ -651,13 +651,13 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
                       <Bluetooth size={17} aria-hidden />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[11px] uppercase tracking-[0.14em] text-slate-500">Phone audio</p>
+                      <p className="text-xs uppercase tracking-[0.14em] text-slate-500">Phone audio</p>
                       <p className="truncate text-sm font-medium text-white">{routeLabel(phoneRoute)}</p>
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-xs text-slate-400">
                         The player above is Music Assistant&apos;s. This is Android&apos;s speaker or Bluetooth route.
                       </p>
                       {showAudioDebug && player?.phoneAudio ? (
-                        <p className="mt-1 text-[11px] text-slate-500" data-testid="phone-audio-diagnostics">
+                        <p className="mt-1 text-xs text-slate-500" data-testid="phone-audio-diagnostics">
                           Audio diagnostics: {player.phoneAudio.routeLabel}
                           {' | '}mode {player.phoneAudio.route?.mode ?? 'unknown'}
                           {' | '}ctx {player.phoneAudio.audioContext?.state ?? 'none'}
@@ -723,16 +723,16 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
               ) : null}
 
               {!groupLeader && speakers.length > 0 ? (
-                <p className="mt-3 text-[11px] text-slate-500">
+                <p className="mt-3 text-xs text-slate-500">
                   Play on a Music Assistant speaker to group other speakers with it.
                 </p>
               ) : null}
               {groupLeader && syncable.size === 0 ? (
-                <p className="mt-3 text-[11px] text-slate-500">
+                <p className="mt-3 text-xs text-slate-500">
                   No other speaker can play in sync with {groupLeader.name}.
                 </p>
               ) : groupLeader ? (
-                <p className="mt-3 text-[11px] text-slate-500">
+                <p className="mt-3 text-xs text-slate-500">
                   Only speakers that can play in sync with {groupLeader.name} can join its group.
                 </p>
               ) : null}
