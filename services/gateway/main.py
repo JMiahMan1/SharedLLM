@@ -14737,6 +14737,11 @@ async def sd_image_generate_proxy(request: Request):
     if not await _sd_request_authorized(request):
         return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
     body = await request.json()
+    from services.gateway.studio_assets import forbidden_reason
+
+    reserved = forbidden_reason(body.get("model") if isinstance(body, dict) else None, body.get("lora") if isinstance(body, dict) else None)
+    if reserved:
+        return JSONResponse(status_code=403, content={"status": "ERROR", "message": reserved})
     try:
         base_url = await sd_proxy_base_url()
         local_ai.IMAGES.set_url(base_url)
@@ -15704,7 +15709,8 @@ async def sd_image_models_proxy(request: Request):
         local_ai.IMAGES.check()
         resp = await get_http_client().get(f"{base_url}/v1/images/models")
         local_ai.IMAGES.record_success()
-        return JSONResponse(status_code=resp.status, content=await resp.json())
+        from services.gateway.studio_assets import filter_models_response
+        return JSONResponse(status_code=resp.status, content=filter_models_response(await resp.json()))
     except BackendUnavailable as exc:
         return local_ai.offline_response(exc, message=local_ai.IMAGES_OFFLINE)
     except RuntimeError as exc:

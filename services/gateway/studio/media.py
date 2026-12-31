@@ -149,6 +149,11 @@ async def generate_image(
 
     if not (prompt or "").strip():
         raise MediaError("a prompt is required")
+    from services.gateway.studio_assets import forbidden_reason
+
+    reserved = forbidden_reason(model)
+    if reserved:
+        raise MediaError(reserved)
     try:
         base = await sd_proxy_base_url()
     except RuntimeError as exc:

@@ -789,37 +789,12 @@ existing Nextcloud private calendars need migration.
 
 Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 roadmap):
 
-- Seed packet vault, viability clock, home-saved lineage & retailer importer
-  (`rareseeds.com` & other seed retailers): add `seed_packets` table (with
-  species-based viability decay clock, paper-towel germination test logging,
-  and home-saved seed lineage tracking from parent harvests) plus SSRF-safe
-  `services/garden/seed_retailer.py` extractor for Baker Creek (`rareseeds.com`),
-  configurable major/regional seed retailers, generic JSON-LD/HTML + LLM parser
-  for any custom URL, and paste-text / seed-packet photo fallback (reviewable
-  drafts with germination days/temp, sowing depth, days to maturity, care &
-  harvest tips, flavor profiles, nutrition highlights, and USDA zone ranges).
-  Owner: garden + gateway + ui.
-- Seed reviews & multi-site price check with total landed cost optimizer &
-  pre-season watcher: add `seed_reviews_cache` (grower rating + takeaways for
-  germination, flavor reality, climate/disease notes, and yield/habit kept
-  separate from family ratings) and `seed_price_checks` (cost-per-seed/gram,
-  in-stock status, organic/heirloom parity, shipping thresholds, 1-2 retailer
-  Total Landed Cost cart optimizer, on-demand + optional weekly refresh +
-  pre-season Telemetry alerts for back-in-stock and price drops). Owner:
-  garden + gateway + ui.
-- Flavor profiles, Health Hub & meal-plan garden integration: connect cultivar
-  flavor tags, family taste ratings, and nutrient highlights (`fdc-seed.db`)
-  with Health Hub (`meal_loop`, `veg_servings`, `cook_nights`) and
-  `garden_recipes.py` (flavor-aware harvest recipe suggestions and meal-plan
-  demand feedback for next season's seed list). Owner: garden + gateway +
-  health + ui.
-- Plant experiments & structured learning journal: add `plant_experiments`
-  (trials for new plants, microclimates, timings, companions with hypothesis,
-  control planting, and Grow Again / Skip verdicts) and `plant_journal_entries`
-  (observations, structured metrics, taste tests, automatic Open-Meteo 7-day
-  weather & estimated soil-temp stamping, linked photos) plus year-over-year
-  household learning summaries and opt-in `garden_journal` RAG recall. Owner:
-  garden + gateway + rag + ui.
+- Plant experiments & structured learning journal: year-over-year household
+  learning summaries and the experiments/journal UI screens still need building
+  (CRUD, gateway proxy, `garden_journal` RAG build/query, and best-effort
+  Open-Meteo weather stamping on journal entries are done and tested in
+  `services/garden/tests/test_plant_experiments_journal.py`). Owner: garden +
+  gateway + rag + ui.
 - Preserving tools, second part: log a finished batch into the Put-Up Pantry in
   one tap, jars needed for a harvest weight, shelf-life dates, blanching timer,
   and a root-cellar curing tracker. Owner: garden + ui.
@@ -970,6 +945,31 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   `services/gateway/tests/test_raven_hung_inference.py` and
   `tests/unit/test_benchmark_raven_harness.py` -- all pass. Owner: gateway +
   workspace_runtime.
+- Garden Phase 9 seed vault, seed reviews & price checks, and flavor/health
+  backends are implemented and tested (garden + gateway + ui): `seed_packets`,
+  `seed_reviews`, `seed_price_checks` tables/schemas and the SSRF-safe
+  `services/garden/seed_retailer.py` retailer extractor (Baker Creek /
+  `rareseeds.com`, generic JSON-LD/HTML + LLM parser, paste fallback), the
+  Total Landed Cost cart optimizer and pre-season Telemetry alerts, and the
+  flavor/health summary + nutrient mapping tied to harvest taste ratings.
+  Evidence: `services/garden/models.py`, `services/garden/seed_retailer.py`,
+  `services/garden/seed_price_checks.py`, `services/garden/seed_reviews.py`,
+  `services/garden/flavor_health.py`, `services/garden/main.py` (seed/review/
+  price/flavor routes), `services/gateway/garden_routes.py`. Tests:
+  `services/garden/tests/test_seed_starts.py`,
+  `services/garden/tests/test_seed_starts_review_fixes.py`,
+  `services/garden/tests/test_garden_flavor_health.py`,
+  `services/garden/tests/test_seed_alert_notice.py` (all pass).
+- Garden Phase 9 plant experiments & learning journal are implemented and
+  tested (garden + gateway + rag): `plant_experiments` and
+  `plant_journal_entries` CRUD with access checks, the gateway proxy, the
+  `garden_journal` keyword-index build/query (RAG recall), and best-effort
+  Open-Meteo weather stamping on journal entries (never blocks entry creation).
+  Evidence: `services/garden/models.py` (PlantExperiment/PlantJournalEntry),
+  `services/garden/main.py`, `services/gateway/garden_routes.py`. Tests:
+  `services/garden/tests/test_plant_experiments_journal.py` (9 pass). Still
+  open: year-over-year household learning summaries and the experiments/journal
+  UI screens.
 - Wake-word evaluation made runnable over held-out test WAVs (no silent mock):
   `services/wake_word/evaluate.py` now scores real clips via an injectable
   frame scorer (or TFLite runtime when available), computes FA/hour with
