@@ -676,6 +676,15 @@ def test_two_spouse_face_profiles_add_couple_casting_guard(client, monkeypatch):
     assert "never depict two women kissing" in prompt
     assert "never depict two men kissing" in prompt
     assert "same-sex couple" in prompt
+    composition = seen["json"]["composition_prompt"]
+    assert "share a gentle kiss" in composition
+    assert "<image1> is the main people/scene reference photo." in composition
+    assert "<image2> is the authoritative face reference photo of the wife" in composition
+    assert "<image3> is the authoritative face reference photo of the husband" in composition
+    assert "opposite-sex married couple" in composition
+    assert "Never depict two women kissing." in composition
+    assert "Never depict two men kissing." in composition
+    assert "Never depict a same-sex couple" in composition
 
 
 def test_lora_selections_are_forwarded_for_beloved_video_jobs(client, monkeypatch):

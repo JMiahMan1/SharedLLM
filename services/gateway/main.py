@@ -15267,6 +15267,10 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["keyframes"] = keyframes
     if face_profiles:
         payload["face_profiles"] = face_profiles
+    if mode == "reference" and (ref_images or face_profiles):
+        from services.gateway.video_prompt import build_composition_prompt
+
+        payload["composition_prompt"] = build_composition_prompt(prompt, len(ref_images), len(face_profiles))
     if duration is not None:
         payload["duration_seconds"] = duration
     if frame_count is not None:
@@ -15414,6 +15418,7 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
     wire = {
         "mode": sent.get("mode"),
         "prompt": sent.get("prompt"),
+        "composition_prompt": sent.get("composition_prompt"),
         "ref_images": sent.get("ref_images"),
         "keyframes": sent.get("keyframes"),
         "face_profiles": sent.get("face_profiles"),

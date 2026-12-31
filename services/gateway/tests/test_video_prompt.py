@@ -367,6 +367,18 @@ def test_clean_text_trims_at_sentence_or_word_boundary():
     assert trimmed.endswith("sunlit")
 
 
+def test_build_composition_prompt_contains_couple_guard_and_image_roles():
+    composition = video_prompt.build_composition_prompt("share a gentle kiss", 1, 2)
+    assert "share a gentle kiss" in composition
+    assert "<image1> is the main people/scene reference photo." in composition
+    assert "<image2> is the authoritative face reference photo of the wife" in composition
+    assert "<image3> is the authoritative face reference photo of the husband" in composition
+    assert "opposite-sex married couple" in composition
+    assert "Never depict two women kissing." in composition
+    assert "Never depict two men kissing." in composition
+    assert "Never depict a same-sex couple" in composition
+
+
 @pytest.mark.asyncio
 async def test_multi_photo_reference_mode_instructs_combining_people_and_places():
     """2+ photos in reference mode tell the LLM to combine separate people/places/things into one scene."""
