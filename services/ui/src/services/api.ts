@@ -3164,8 +3164,9 @@ export const api = {
   },
 
   /** "queued": the frame is off and gets the picture when it is on again. */
-  async sendMemoryToFrame(frame: string, photo: MemoryPhotoRef): Promise<{ status: 'sent' | 'queued' }> {
-    return (await apiClient.post(`/api/frames/${frame}/memories`, { source: photo.source, file_id: photo.id }, { timeout: 330_000 })).data;
+  async sendMemoryToFrame(frame: string, photo: MemoryPhotoRef, caption?: string): Promise<{ status: 'sent' | 'queued' }> {
+    const text = caption?.trim();
+    return (await apiClient.post(`/api/frames/${frame}/memories`, { source: photo.source, file_id: photo.id, ...(text ? { caption: text } : {}) }, { timeout: 330_000 })).data;
   },
 
   /** One clip's bytes (the audio element cannot send the API key, so fetch it first). */

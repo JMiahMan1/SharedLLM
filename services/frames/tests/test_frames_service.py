@@ -250,6 +250,10 @@ def test_send_picture_confirmed(frames_app):
     assert listed["last_confirmed"] is True
     assert listed["last_result"]
 
+    cfg = _main_mod.store.config_path(frame_id)
+    saved = json.loads(cfg.read_text())
+    assert saved.get("last_caption") == "Hello"
+
 
 def test_wrong_file_type_rejected(frames_app):
     client, _main_mod, state_file, _data_dir = frames_app

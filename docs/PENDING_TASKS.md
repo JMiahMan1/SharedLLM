@@ -657,8 +657,8 @@ existing Nextcloud private calendars need migration.
   backup in the Android app are done. Still open: a try on the family's own phones.
   Never automatic to the family, and nothing of Beloved.
 - **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
-  Memories. Adding a frame and sending one picture are done. Still open: a whole
-  selection at once, a caption, and a try with the frame in the house.
+  Memories. Adding a frame, sending one picture, sending a whole selection at
+  once, and a caption are done. Still open: a try with the frame in the house.
 
 - **Frame around every page: labels large enough to read** (asked 2026-12-26):
   still open: other frame surfaces (sidebar, banners/dialogs not in the first

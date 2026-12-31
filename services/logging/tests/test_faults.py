@@ -134,3 +134,23 @@ async def test_the_day_is_the_households(r):
     evening = 1_790_000_000 - (1_790_000_000 % DAY) + 3600  # 1:00 UTC is 18:00 the day before in Phoenix
     await happen(r, "Boom", evening - 2 * 3600, evening)
     assert (await faults.listing(r, evening))[0]["count_today"] == 2
+
+
+@pytest.mark.parametrize("message, level, detector", [
+    ("Backup check cannot work inside container", "WARNING", faults._is_fault_backup_keyrotation),
+    ("Key-rotation check cannot work inside container", "WARNING", faults._is_fault_backup_keyrotation),
+    ("Backup check failed: cannot work inside container", "WARNING", faults._is_fault_backup_keyrotation),
+    ("Notice timeout when Talk is slow", "WARNING", faults._is_fault_chat_notice_timeout),
+    ("Chat notice timeout", "WARNING", faults._is_fault_chat_notice_timeout),
+    ("Matter device dropped", "WARNING", faults._is_fault_matter_wiz_drop),
+    ("WiZ device unreachable", "WARNING", faults._is_fault_matter_wiz_drop),
+    ("Offline snapshot took 26 seconds", "WARNING", faults._is_fault_offline_snapshot),
+])
+def test_four_new_fault_types(message, level, detector):
+    """Each of the four fault types is caught at WARNING level, by its own detector:
+    the level is a warning, so is_fault cannot pass via is_error -- the detector is
+    what makes the entry a fault."""
+    entry_dict = {"service": "control_plane", "level": level, "message": message}
+    assert not faults.is_error(entry_dict), f"{message!r} is an error, so the detectors go untested"
+    assert detector(entry_dict), f"{detector.__name__} did not match {message!r}"
+    assert faults.is_fault(entry_dict) is True, f"is_fault({message!r}, {level}) is not True"
