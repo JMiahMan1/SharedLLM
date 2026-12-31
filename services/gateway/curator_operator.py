@@ -972,6 +972,34 @@ async def list_messages(session_id: str, *, limit: int = 50, before_ts: float | 
 # --------------------------------------------------------------------------- #
 
 
+PROMPT_FIT_RESPONSE_RESERVE_TOKENS = 256
+
+
+def estimate_prompt_tokens(messages: list[dict[str, str]]) -> int:
+    """Conservative rough token estimate (no tokenizer dependency).
+
+    Overestimates slightly so a prompt that only borderline-fits on this
+    estimate is not sent to a model whose real context is smaller.
+    """
+    chars = 0
+    for msg in messages:
+        chars += len(str(msg.get("role") or ""))
+        chars += len(str(msg.get("content") or ""))
+        chars += 8
+    return max(1, (chars + 2) // 3)
+
+
+def prompt_fits_model(messages: list[dict[str, str]], context_window: int) -> bool:
+    """Return True when the prompt fits the model context.
+
+    Unknown context (0 or negative) is treated as compatible so discovery gaps
+    do not block a model that may work; known-small contexts are refused.
+    """
+    if context_window <= 0:
+        return True
+    return estimate_prompt_tokens(messages) + PROMPT_FIT_RESPONSE_RESERVE_TOKENS <= context_window
+
+
 async def resolve_models(settings: dict[str, Any], session_id: str = "") -> tuple[ModelCandidate | None, list[ModelCandidate], str]:
     """Discover + select for one session: live list, override, policy, chain."""
     runtime_policy = await load_runtime_policy()
@@ -1038,7 +1066,40 @@ async def run_turn(session_id: str, *, user: str, settings: dict[str, Any], prom
         }
     fallbacks: list[dict[str, Any]] = []
     errors: list[str] = []
+    refused_for_fit: set[str] = set()
     for candidate in chain:
+        if not prompt_fits_model(messages, candidate.context_window):
+            if candidate.name in refused_for_fit:
+                continue
+            refused_for_fit.add(candidate.name)
+            detail = (
+                f"prompt does not fit model context ({estimate_prompt_tokens(messages)} tokens estimated, "
+                f"context_window={candidate.context_window})"
+            )
+            errors.append(f"{candidate.provider}/{candidate.name}: {detail}")
+            fallbacks.append({"model": candidate.name, "provider": candidate.provider, "error": detail, "reason": "prompt_does_not_fit"})
+            _audit(
+                "curator_operator.model_refused",
+                user=user,
+                session_id=session_id,
+                refused_model=candidate.name,
+                refused_provider=candidate.provider,
+                reason="prompt_does_not_fit",
+                estimated_prompt_tokens=estimate_prompt_tokens(messages),
+                context_window=candidate.context_window,
+            )
+            _emit_evaluation(
+                "model_refused",
+                {
+                    "session_id": session_id,
+                    "refused_model": candidate.name,
+                    "provider": candidate.provider,
+                    "reason": "prompt_does_not_fit",
+                    "estimated_prompt_tokens": estimate_prompt_tokens(messages),
+                    "context_window": candidate.context_window,
+                },
+            )
+            continue
         try:
             content = await _generate_with_candidate(candidate, settings, messages)
         except Exception as exc:

@@ -202,3 +202,130 @@ class TestResolveModelsLive:
         await op.set_session_model_override(session["id"], "remote-model", "openai")
         primary, chain, reason = await op.resolve_models(settings, session["id"])
         assert reason == "session_override" and primary.name == "remote-model"
+
+
+class TestPromptFit:
+    def test_estimate_prompt_tokens_positive_and_conservative(self):
+        messages = [{"role": "user", "content": "hello world"}]
+        estimate = op.estimate_prompt_tokens(messages)
+        assert estimate >= 1
+        total_chars = sum(len(m["role"]) + len(m["content"]) for m in messages)
+        assert estimate >= max(1, total_chars // 4)
+
+    def test_prompt_fits_unknown_context(self):
+        messages = [{"role": "user", "content": "x" * 10000}]
+        assert op.prompt_fits_model(messages, 0) is True
+        assert op.prompt_fits_model(messages, -1) is True
+
+    def test_prompt_does_not_fit_small_known_context(self):
+        messages = [{"role": "user", "content": "x" * 20000}]
+        assert op.prompt_fits_model(messages, 1024) is False
+
+    def test_prompt_fits_large_known_context(self):
+        messages = [{"role": "user", "content": "hello"}]
+        assert op.prompt_fits_model(messages, 8192) is True
+
+
+class TestRunTurnPromptFit:
+    async def test_does_not_send_to_model_that_does_not_fit_and_uses_fallback(self, redis_store, monkeypatch: pytest.MonkeyPatch):
+        calls: list[str] = []
+
+        async def fake_http(method: str, url: str, *, payload=None, headers=None, timeout=10.0):
+            if url.endswith("/api/tags"):
+                return 200, {"models": [{"name": "small-model"}, {"name": "big-model"}]}, 1.0
+            if url.endswith("/api/show"):
+                name = (payload or {}).get("name")
+                ctx = 64 if name == "small-model" else 32768
+                return 200, {"capabilities": ["completion", "tools"], "model_info": {"llama.context_length": ctx}}, 1.0
+            raise AssertionError(url)
+
+        class FakeProvider:
+            async def generate(self, model: str, messages: list[dict[str, str]]) -> str:
+                calls.append(model)
+                return f"answer from {model}"
+
+        async def fake_provider(settings, provider_name: str):
+            return FakeProvider()
+
+        monkeypatch.setattr(op, "_http_json", fake_http)
+        monkeypatch.setattr(op.llm_providers, "get_mission_provider", fake_provider)
+
+        session = await op.create_session(user="tester")
+        big_prompt = "word " * 200
+        await op.append_message(session["id"], "user", big_prompt)
+        # Force the unfitting model to be first in the chain so we prove it is
+        # skipped (never sent to) and the fallback is used instead.
+        await op.set_session_model_override(session["id"], "small-model", "local")
+        settings = {"llm_local_url": "http://localhost:11434", "llm_providers": ""}
+        outcome = await op.run_turn(session["id"], user="tester", settings=settings)
+
+        assert outcome["resolved_model"] == "big-model"
+        assert calls == ["big-model"]
+        assert outcome["fallbacks"][0]["model"] == "small-model"
+        assert outcome["fallbacks"][0]["reason"] == "prompt_does_not_fit"
+
+    async def test_does_not_send_to_unfitting_fallback_model(self, redis_store, monkeypatch: pytest.MonkeyPatch):
+        calls: list[str] = []
+
+        async def fake_http(method: str, url: str, *, payload=None, headers=None, timeout=10.0):
+            if url.endswith("/api/tags"):
+                return 200, {"models": [{"name": "big-model"}, {"name": "tiny-model"}]}, 1.0
+            if url.endswith("/api/show"):
+                name = (payload or {}).get("name")
+                ctx = 32768 if name == "big-model" else 64
+                return 200, {"capabilities": ["completion", "tools"], "model_info": {"llama.context_length": ctx}}, 1.0
+            raise AssertionError(url)
+
+        class FakeProvider:
+            async def generate(self, model: str, messages: list[dict[str, str]]) -> str:
+                calls.append(model)
+                if model == "big-model":
+                    raise RuntimeError("big-model unavailable")
+                return f"answer from {model}"
+
+        async def fake_provider(settings, provider_name: str):
+            return FakeProvider()
+
+        monkeypatch.setattr(op, "_http_json", fake_http)
+        monkeypatch.setattr(op.llm_providers, "get_mission_provider", fake_provider)
+
+        session = await op.create_session(user="tester")
+        await op.append_message(session["id"], "user", "word " * 200)
+        # big-model is first (larger context) but fails; tiny-model is the
+        # fallback and must NOT be sent the prompt because it does not fit.
+        settings = {"llm_local_url": "http://localhost:11434", "llm_providers": ""}
+        with pytest.raises(op.AllModelsFailedError) as exc:
+            await op.run_turn(session["id"], user="tester", settings=settings)
+
+        assert calls == ["big-model"]
+        assert "does not fit" in str(exc.value)
+
+    async def test_all_models_do_not_fit_raises_clear_error(self, redis_store, monkeypatch: pytest.MonkeyPatch):
+        calls: list[str] = []
+
+        async def fake_http(method: str, url: str, *, payload=None, headers=None, timeout=10.0):
+            if url.endswith("/api/tags"):
+                return 200, {"models": [{"name": "tiny-model"}]}, 1.0
+            if url.endswith("/api/show"):
+                return 200, {"capabilities": ["completion", "tools"], "model_info": {"llama.context_length": 32}}, 1.0
+            raise AssertionError(url)
+
+        class FakeProvider:
+            async def generate(self, model: str, messages: list[dict[str, str]]) -> str:
+                calls.append(model)
+                return "should not happen"
+
+        async def fake_provider(settings, provider_name: str):
+            return FakeProvider()
+
+        monkeypatch.setattr(op, "_http_json", fake_http)
+        monkeypatch.setattr(op.llm_providers, "get_mission_provider", fake_provider)
+
+        session = await op.create_session(user="tester")
+        await op.append_message(session["id"], "user", "word " * 200)
+        settings = {"llm_local_url": "http://localhost:11434", "llm_providers": ""}
+        with pytest.raises(op.AllModelsFailedError) as exc:
+            await op.run_turn(session["id"], user="tester", settings=settings)
+
+        assert calls == []
+        assert "does not fit" in str(exc.value)
