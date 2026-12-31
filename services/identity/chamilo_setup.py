@@ -98,17 +98,19 @@ def build_router(
         if parts.scheme != "https" or not parts.hostname:
             raise HTTPException(status_code=422, detail="The Chamilo address must start with https://")
         before = _read(session)
-        secret = body.secret.strip()
+        if body.auth == "password" and not body.admin_user.strip():
+            raise HTTPException(status_code=422, detail="Enter the administrator's name")
+        secret = body.secret.strip() if body.auth == "key" else body.secret
         if secret:
             sealed = encrypt(secret)
-        elif before.get(SECRET_KEY) and before.get(URL_KEY, "") == root:
+        elif before.get(SECRET_KEY) and _same_server(before.get(URL_KEY, ""), root) and before.get(AUTH_KEY, "api_key") == body.auth:
             sealed = before[SECRET_KEY]
         else:
-            raise HTTPException(status_code=422, detail="Enter the administrator's API key")
+            raise HTTPException(status_code=422, detail="Enter the administrator's API key or password")
         values = {
             URL_KEY: root,
-            AUTH_KEY: "api_key",
-            USER_KEY: "",
+            AUTH_KEY: body.auth,
+            USER_KEY: body.admin_user.strip() if body.auth == "password" else "",
             SECRET_KEY: sealed,
         }
         for key, value in values.items():
@@ -139,16 +141,56 @@ def build_router(
             return {"configured": False, "ok": False, "message": "Chamilo is not connected yet."}
         import aiohttp
         base = str(conn["url"]).rstrip("/")
+        headers = {"Authorization": f"Bearer {conn['secret']}"}
         try:
-            async with aiohttp.ClientSession() as client, \
-                client.get(f"{base}/api/v1/status", timeout=aiohttp.ClientTimeout(total=5.0)) as resp:
-                    if resp.status == 200:
-                        return {"configured": True, "ok": True, "message": "The server answered.", "url": conn["url"]}
-                    elif resp.status in (401, 403):
-                        return {"configured": True, "ok": False, "message": "Authentication failed with the server.", "url": conn["url"]}
+            async with aiohttp.ClientSession() as client:
+                async with client.get(f"{base}/api/users/me", headers=headers, timeout=aiohttp.ClientTimeout(total=10.0)) as resp:
+                    status = resp.status
+                    try:
+                        data = await resp.json(content_type=None)
+                    except Exception:
+                        data = {}
+                if status == 200:
+                    if isinstance(data, dict):
+                        is_admin = data.get("is_admin") is True or data.get("role") in ("admin", "teacher", "teacher-manager", "course-manager")
                     else:
-                        return {"configured": True, "ok": False, "message": f"The server answered {resp.status}.", "url": conn["url"]}
+                        is_admin = False
+                    if not is_admin:
+                        return {"configured": True, "ok": False, "message": "The saved key no longer belongs to an administrator.", "url": conn["url"]}
+                    return {"configured": True, "ok": True, "message": "The server answers.", "url": conn["url"]}
+                if status in (401, 403):
+                    return {"configured": True, "ok": False, "message": "The saved key is not accepted on that server.", "url": conn["url"]}
+                return {"configured": True, "ok": False, "message": f"The server answered {status}.", "url": conn["url"]}
+        except TimeoutError:
+            return {"configured": True, "ok": False, "message": "The Chamilo server did not answer within the timeout.", "url": conn["url"]}
         except Exception:
             return {"configured": True, "ok": False, "message": "The Chamilo server did not answer.", "url": conn["url"]}
 
+    @router.get("/internal/chamilo/connection/credentials")
+    def connection_credentials(username: str, session: Session = Depends(get_session), _: None = Depends(require_internal)) -> dict[str, Any]:
+        """The connection, and what the gateway must know about this person."""
+        user = session.exec(select(User).where(User.username == username.strip().lower())).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        _manager(user)
+        conn = stored_connection(session)
+        if not conn:
+            return {"configured": False}
+        return {
+            "configured": True,
+            "chamilo_url": conn.get("url", ""),
+            "chamilo_user": conn.get("admin_user", ""),
+            "chamilo_pass": "",
+            "chamilo_api_key": conn.get("secret", ""),
+        }
+
     return router
+
+
+def _same_server(one: str, other: str) -> bool:
+    """Check if two URLs point to the same server (hostname + port)."""
+    parts_one = urlsplit(one)
+    parts_two = urlsplit(other)
+    return (parts_one.hostname or "").lower() == (parts_two.hostname or "").lower() and (
+        parts_one.port or 443
+    ) == (parts_two.port or 443)
