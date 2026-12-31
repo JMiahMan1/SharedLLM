@@ -789,37 +789,12 @@ existing Nextcloud private calendars need migration.
 
 Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 roadmap):
 
-- Seed packet vault, viability clock, home-saved lineage & retailer importer
-  (`rareseeds.com` & other seed retailers): add `seed_packets` table (with
-  species-based viability decay clock, paper-towel germination test logging,
-  and home-saved seed lineage tracking from parent harvests) plus SSRF-safe
-  `services/garden/seed_retailer.py` extractor for Baker Creek (`rareseeds.com`),
-  configurable major/regional seed retailers, generic JSON-LD/HTML + LLM parser
-  for any custom URL, and paste-text / seed-packet photo fallback (reviewable
-  drafts with germination days/temp, sowing depth, days to maturity, care &
-  harvest tips, flavor profiles, nutrition highlights, and USDA zone ranges).
-  Owner: garden + gateway + ui.
-- Seed reviews & multi-site price check with total landed cost optimizer &
-  pre-season watcher: add `seed_reviews_cache` (grower rating + takeaways for
-  germination, flavor reality, climate/disease notes, and yield/habit kept
-  separate from family ratings) and `seed_price_checks` (cost-per-seed/gram,
-  in-stock status, organic/heirloom parity, shipping thresholds, 1-2 retailer
-  Total Landed Cost cart optimizer, on-demand + optional weekly refresh +
-  pre-season Telemetry alerts for back-in-stock and price drops). Owner:
-  garden + gateway + ui.
-- Flavor profiles, Health Hub & meal-plan garden integration: connect cultivar
-  flavor tags, family taste ratings, and nutrient highlights (`fdc-seed.db`)
-  with Health Hub (`meal_loop`, `veg_servings`, `cook_nights`) and
-  `garden_recipes.py` (flavor-aware harvest recipe suggestions and meal-plan
-  demand feedback for next season's seed list). Owner: garden + gateway +
-  health + ui.
-- Plant experiments & structured learning journal: add `plant_experiments`
-  (trials for new plants, microclimates, timings, companions with hypothesis,
-  control planting, and Grow Again / Skip verdicts) and `plant_journal_entries`
-  (observations, structured metrics, taste tests, automatic Open-Meteo 7-day
-  weather & estimated soil-temp stamping, linked photos) plus year-over-year
-  household learning summaries and opt-in `garden_journal` RAG recall. Owner:
-  garden + gateway + rag + ui.
+- Plant experiments & structured learning journal: year-over-year household
+  learning summaries and the experiments/journal UI screens still need building
+  (CRUD, gateway proxy, `garden_journal` RAG build/query, and best-effort
+  Open-Meteo weather stamping on journal entries are done and tested in
+  `services/garden/tests/test_plant_experiments_journal.py`). Owner: garden +
+  gateway + rag + ui.
 - Preserving tools, second part: log a finished batch into the Put-Up Pantry in
   one tap, jars needed for a harvest weight, shelf-life dates, blanching timer,
   and a root-cellar curing tracker. Owner: garden + ui.
@@ -879,16 +854,6 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   signing/update channel, notification privacy, device/MDM model, and offline
   behavior. Owner: desktop shell + ui + gateway + identity + `jarvis-guard` +
   CI.
-
-### Platform & build (Android + ui + CI)
-
-- **Easy Split-APK packaging across apps (`Android + ui + CI`):** Add a
-  standardized Gradle product-flavor / manifest-template mechanism so any
-  Jarvis app (e.g. Beloved, Family Chat, Mail, Media/Books, Kids) can be
-  built, signed, updated (per-app OTA / update endpoint), and installed either
-  as its own standalone Android APK or bundled inside the unified Jarvis APK,
-  sharing core UI/auth/E2EE libraries with isolated `applicationId`, launcher
-  icons, deep links, and notification channels.
 
 ### Raven capability gaps (done 2026-12-21)
 
@@ -973,6 +938,31 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 
 ## Recently closed (kept for traceability)
 
+- Garden Phase 9 seed vault, seed reviews & price checks, and flavor/health
+  backends are implemented and tested (garden + gateway + ui): `seed_packets`,
+  `seed_reviews`, `seed_price_checks` tables/schemas and the SSRF-safe
+  `services/garden/seed_retailer.py` retailer extractor (Baker Creek /
+  `rareseeds.com`, generic JSON-LD/HTML + LLM parser, paste fallback), the
+  Total Landed Cost cart optimizer and pre-season Telemetry alerts, and the
+  flavor/health summary + nutrient mapping tied to harvest taste ratings.
+  Evidence: `services/garden/models.py`, `services/garden/seed_retailer.py`,
+  `services/garden/seed_price_checks.py`, `services/garden/seed_reviews.py`,
+  `services/garden/flavor_health.py`, `services/garden/main.py` (seed/review/
+  price/flavor routes), `services/gateway/garden_routes.py`. Tests:
+  `services/garden/tests/test_seed_starts.py`,
+  `services/garden/tests/test_seed_starts_review_fixes.py`,
+  `services/garden/tests/test_garden_flavor_health.py`,
+  `services/garden/tests/test_seed_alert_notice.py` (all pass).
+- Garden Phase 9 plant experiments & learning journal are implemented and
+  tested (garden + gateway + rag): `plant_experiments` and
+  `plant_journal_entries` CRUD with access checks, the gateway proxy, the
+  `garden_journal` keyword-index build/query (RAG recall), and best-effort
+  Open-Meteo weather stamping on journal entries (never blocks entry creation).
+  Evidence: `services/garden/models.py` (PlantExperiment/PlantJournalEntry),
+  `services/garden/main.py`, `services/gateway/garden_routes.py`. Tests:
+  `services/garden/tests/test_plant_experiments_journal.py` (9 pass). Still
+  open: year-over-year household learning summaries and the experiments/journal
+  UI screens.
 - Wake-word evaluation made runnable over held-out test WAVs (no silent mock):
   `services/wake_word/evaluate.py` now scores real clips via an injectable
   frame scorer (or TFLite runtime when available), computes FA/hour with
@@ -1162,3 +1152,24 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   `services/ui/src/test/ChatFeatures.test.tsx` ("starts a story from the chat
   composer", POSTs `game_command: "start"`, `game_kind: "story"`). All 17
   ChatFeatures tests pass. Owner: ui + gateway.
+- **Platform & build (Android + ui + CI): Easy Split-APK packaging across apps**
+  (2026-12-30): the standardized Gradle product-flavor / manifest-template
+  mechanism is implemented and tested. `services/ui/android/flavors.json` is the
+  single-source registry that `app/build.gradle` reads to register product
+  flavors (dimension `app`); each non-full flavor gets isolated
+  `applicationId` (`.beloved`, `.family`, `.bible`, `.kiosk`), its own name,
+  start route and launcher icon via `src/<slug>/res/values/strings.xml` and
+  `ic_launcher_background.xml`, and a shared deep-link contract
+  (`custom_url_scheme`, `DeepLink.java`); notification channels are
+  package-scoped per `applicationId`. The shared `src/main/AndroidManifest.xml`
+  is the template, with `src/bible/AndroidManifest.xml` as the minimal flavor
+  overlay. Release signing is configured in `app/build.gradle` and CI signs and
+  publishes per flavor (`.github/workflows/android-build.yml`,
+  `scripts/build_android_apk.sh`). Per-app OTA is served by the gateway update
+  endpoint (`/api/app-updates/version?flavor=<slug>`, `POST
+  /api/app-updates/publish` with `flavor`, `services/gateway/apk_manifest.py`),
+  and the full flavor stays the unified Jarvis APK at the legacy URL. Proven by
+  `tests/unit/test_apk_flavor_registry.py` (7 passed),
+  `services/gateway/tests/test_apk_flavor_metadata.py` and
+  `services/gateway/tests/test_apk_version_manifest.py` (22 passed). Owner: ui +
+  Android + CI.

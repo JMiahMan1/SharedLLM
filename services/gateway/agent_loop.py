@@ -12033,6 +12033,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 if lookup_action == "imagegenerationrequest" and isinstance(payload, dict):
                     _img_prompt = payload.get("prompt")
                     _img_model = payload.get("model")
+                    from services.gateway.studio_assets import forbidden_reason
+
+                    _img_reserved = forbidden_reason(_img_model, payload.get("lora"))
                     _img_size = str(payload.get("size") or "512x512")
                     try:
                         _img_n = int(payload.get("n") or 1)
@@ -12043,6 +12046,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     _img_path = str(_img_path_raw) if _img_path_raw is not None else None
                     if not _img_prompt:
                         exec_data = {"status": "ERROR", "message": "ImageGenerationRequest requires a 'prompt'."}
+                    elif _img_reserved:
+                        exec_data = {"status": "ERROR", "message": _img_reserved}
                     else:
                         try:
                             async with shared_http_client() as _c:

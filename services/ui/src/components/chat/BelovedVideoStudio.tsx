@@ -62,6 +62,8 @@ export interface BelovedVideoStudioProps {
    *  per spouse) of 1-4 face photos as data URLs. Absent or empty means the
    *  couple has not saved profiles yet, so nothing face-related shows. */
   faceProfiles?: string[][];
+  /** True while saved face profiles are still opening; keeps Make disabled. */
+  faceProfilesLoading?: boolean;
   /** Called when the person closes the studio without saving the clip. */
   onCancel: () => void;
   /** Receives the finished clip and the chosen destination(s). */
@@ -186,7 +188,7 @@ function Choice({ title, options, value, onChange, testId, disabled }: {
   );
 }
 
-export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMake }: BelovedVideoStudioProps) {
+export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLoading = false, onCancel, onMake }: BelovedVideoStudioProps) {
   const session = useBelovedVideoSession(token);
   const backed = Boolean(token && session);
   // Saved face profiles are used by default; the couple can leave them out of
@@ -294,7 +296,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
   useBackCloses(close);
 
   const photosReady = workingPhotos.length > 0 && workingPhotos.every((photo) => Boolean(photo.url));
-  const canMake = photosReady && prompt.trim().length > 0 && (mode === 'reference' || workingPhotos.length >= 2);
+  const canMake = photosReady && !faceProfilesLoading && prompt.trim().length > 0 && (mode === 'reference' || workingPhotos.length >= 2);
   const modeOptions = [
     { id: 'reference', name: workingPhotos.length >= 2 ? 'Combine into one scene' : 'Recreate this moment' },
     { id: 'keyframes', name: 'Stitch motion across photos', disabled: workingPhotos.length < 2 },
@@ -527,6 +529,11 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
             <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-finish-hint">{finishHint}</p>
             <Choice title="Romance level" options={romanceOptions} value={String(romanceLevel)} onChange={(id) => setRomanceLevel(Number(id) as BelovedVideoRomanceLevel)} testId="beloved-video-romance" />
             <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-romance-hint">{romanceHint}</p>
+            {faceProfilesLoading && (
+              <p className="mt-5 text-xs text-slate-400" role="status" data-testid="beloved-video-faces-loading">
+                Loading saved face photos...
+              </p>
+            )}
             {hasFaces && (
               <section className="mt-5">
                 <h3 className="mb-2 text-sm font-semibold text-rose-100">Our faces</h3>
@@ -553,7 +560,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, onCancel, onMa
                 <button
                   type="button"
                   onClick={() => void suggestPrompt()}
-                  disabled={!photosReady || generating || suggesting}
+                  disabled={!photosReady || faceProfilesLoading || generating || suggesting}
                   data-testid="beloved-video-suggest"
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-semibold text-rose-100 transition hover:bg-white/15 disabled:opacity-40"
                 >
