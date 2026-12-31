@@ -136,17 +136,21 @@ async def test_the_day_is_the_households(r):
     assert (await faults.listing(r, evening))[0]["count_today"] == 2
 
 
-@pytest.mark.parametrize("message, level, expected_fault", [
-    ("Backup check cannot run inside container", "ERROR", True),
-    ("Key-rotation check unavailable: running inside container", "ERROR", True),
-    ("New backup archive cannot be seen", "ERROR", True),
-    ("Notice timeout when Talk is slow", "WARNING", True),
-    ("Chat notice timeout", "WARNING", True),
-    ("Matter device dropped", "WARNING", True),
-    ("WiZ device unreachable", "WARNING", True),
-    ("Offline snapshot took 26 seconds", "WARNING", True),
+@pytest.mark.parametrize("message, level, detector", [
+    ("Backup check cannot work inside container", "WARNING", faults._is_fault_backup_keyrotation),
+    ("Key-rotation check cannot work inside container", "WARNING", faults._is_fault_backup_keyrotation),
+    ("Backup check failed: cannot work inside container", "WARNING", faults._is_fault_backup_keyrotation),
+    ("Notice timeout when Talk is slow", "WARNING", faults._is_fault_chat_notice_timeout),
+    ("Chat notice timeout", "WARNING", faults._is_fault_chat_notice_timeout),
+    ("Matter device dropped", "WARNING", faults._is_fault_matter_wiz_drop),
+    ("WiZ device unreachable", "WARNING", faults._is_fault_matter_wiz_drop),
+    ("Offline snapshot took 26 seconds", "WARNING", faults._is_fault_offline_snapshot),
 ])
-def test_four_new_fault_types(message, level, expected_fault):
+def test_four_new_fault_types(message, level, detector):
+    """Each of the four fault types is caught at WARNING level, by its own detector:
+    the level is a warning, so is_fault cannot pass via is_error -- the detector is
+    what makes the entry a fault."""
     entry_dict = {"service": "control_plane", "level": level, "message": message}
-    result = faults.is_fault(entry_dict)
-    assert result is expected_fault, f"is_fault({message!r}, {level}) = {result}, expected {expected_fault}"
+    assert not faults.is_error(entry_dict), f"{message!r} is an error, so the detectors go untested"
+    assert detector(entry_dict), f"{detector.__name__} did not match {message!r}"
+    assert faults.is_fault(entry_dict) is True, f"is_fault({message!r}, {level}) is not True"
