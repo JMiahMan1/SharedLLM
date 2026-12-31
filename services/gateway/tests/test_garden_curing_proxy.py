@@ -51,6 +51,6 @@ def test_curing_routes_carry_the_real_person(calls, method, suffix):
 @pytest.mark.parametrize("method,suffix", ROUTES)
 def test_curing_routes_need_a_signed_in_person(calls, method, suffix):
     body = {"crop": "Garlic"} if method in ("POST", "PATCH") else None
-    resp = TestClient(app).request(method, BASE + suffix, json=body, headers=headers)
+    resp = TestClient(app).request(method, BASE + suffix, json=body)
     assert resp.status_code == 401
     assert calls == []
