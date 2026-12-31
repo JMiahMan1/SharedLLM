@@ -2474,7 +2474,7 @@ function CallOverlay({
                         onClick={() => sendReaction(reaction.emoji)}
                         disabled={connecting}
                         aria-label={`Send reaction: ${reaction.label}`}
-                        className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.08] text-slate-100 transition hover:bg-white/[0.14] disabled:opacity-40 text-lg"
+                        className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.08] text-slate-100 transition hover:bg-white/[0.14] disabled:opacity-40 text-lg"
                       >
                         {reaction.emoji}
                       </button>
