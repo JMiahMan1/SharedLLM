@@ -73,7 +73,7 @@ test('stories play by themselves, and take hearts and words', async ({ page }, i
   await viewer.getByRole('button', { name: 'Give a heart' }).click();
   await expect(viewer.getByRole('button', { name: 'Take the heart back' })).toContainText('3');
   await viewer.getByRole('button', { name: /What was written/ }).click();
-  await viewer.getByRole('textbox').fill('And the cat sat in the box all day.');
+  await viewer.getByRole('textbox', { name: 'Write something about this photo' }).fill('And the cat sat in the box all day.');
   await viewer.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(viewer.getByText('And the cat sat in the box all day.')).toBeVisible();
   await expect(viewer.getByText('Loved by Molly, Sam and Alex')).toBeVisible();

@@ -5694,8 +5694,8 @@ export const api = {
     return resp.data;
   },
 
-  /** Start a family game in a room: trivia, memory, the Bible quiz, or Draw & Guess. */
-  async startTalkGame(token: string, kind: 'trivia' | 'memory' | 'bible' | 'draw'): Promise<ExecutionResponse> {
+  /** Start a family game in a room: trivia, memory, the Bible quiz, a story, or Draw & Guess. */
+  async startTalkGame(token: string, kind: 'trivia' | 'memory' | 'bible' | 'story' | 'draw'): Promise<ExecutionResponse> {
     const resp = await apiClient.post('/api/communication/talk/game', {
       token,
       game_command: 'start',
