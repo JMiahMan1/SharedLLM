@@ -1832,6 +1832,11 @@ def resolve_tool_call(
         )
 
     if name == TOOL_IMAGE_GENERATE:
+        from services.gateway.studio_assets import forbidden_reason
+
+        _reserved = forbidden_reason(arguments.get("model"))
+        if _reserved:
+            raise ValueError(f"Tool {name}: {_reserved}")
         return ResolvedToolCall(
             method="POST",
             service=SVC_ALPACA_SD,
@@ -1846,6 +1851,11 @@ def resolve_tool_call(
         )
 
     if name == TOOL_IMAGE_EDIT:
+        from services.gateway.studio_assets import forbidden_reason
+
+        _reserved = forbidden_reason(arguments.get("model"))
+        if _reserved:
+            raise ValueError(f"Tool {name}: {_reserved}")
         return ResolvedToolCall(
             method="POST",
             service=SVC_ALPACA_SD,
@@ -1902,7 +1912,7 @@ def resolve_tool_call(
         )
 
     if name == TOOL_LIST_IMAGE_MODELS:
-        return ResolvedToolCall(
+        return ResolvedToolCall(  # model list filtering happens in the gateway route
             method="GET",
             service=SVC_ALPACA_SD,
             path="/v1/images/models",
