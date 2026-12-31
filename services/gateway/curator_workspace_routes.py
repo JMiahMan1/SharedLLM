@@ -825,10 +825,13 @@ async def post_job_verdict(
     verdict_body = str(body.get("body", "") or "").strip()
     head_sha = str(body.get("head_sha", "") or "").strip()
     idempotency_key = str(body.get("idempotency_key", "") or "").strip()
-
-    if verdict in ("send_back", "disapprove") and not verdict_body and not body.get("comments"):
+    comments = body.get("comments")
+    # Ensure send_back/disapprove has a reason: either body or comments
+    if verdict in ("send_back", "disapprove") and not verdict_body and not comments:
         raise HTTPException(status_code=400, detail=f"{verdict} requires a body or comments")
-
+    # Use comments as body when body is empty (rejection reason)
+    if not verdict_body and comments:
+        verdict_body = str(comments)
     payload = {
         "verdict": verdict,
         "body": verdict_body,
