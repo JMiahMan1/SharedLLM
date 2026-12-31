@@ -74,6 +74,10 @@ from services.garden.models import (
     CareLogIn,
     CareRule,
     CareRuleIn,
+    CuringEntry,
+    CuringEntryIn,
+    CuringEntryOut,
+    CuringEntryPatch,
     CustomSpecies,
     GardenPlan,
     GardenPlanIn,
@@ -96,10 +100,6 @@ from services.garden.models import (
     PantryBatchOut,
     PantryBatchPatch,
     PantryBatchUseIn,
-    CuringEntry,
-    CuringEntryIn,
-    CuringEntryOut,
-    CuringEntryPatch,
     PantryGoal,
     PantryGoalIn,
     PantryGoalOut,
@@ -3907,12 +3907,11 @@ def patch_curing_entry(
     start = fields.get("start_date", row.start_date)
     target = fields.get("target_days", row.target_days)
     ready = fields.get("ready_date", row.ready_date)
-    if "start_date" in fields or "target_days" in fields:
-        if "ready_date" not in fields:
-            ready = pantry.compute_ready_date(start, target) or ready
-    if "start_date" in fields and fields["start_date"]:
+    if ("start_date" in fields or "target_days" in fields) and "ready_date" not in fields:
+        ready = pantry.compute_ready_date(start, target) or ready
+    if fields.get("start_date"):
         _validate_iso_date("start_date", fields["start_date"])
-    if "ready_date" in fields and fields["ready_date"]:
+    if fields.get("ready_date"):
         _validate_iso_date("ready_date", fields["ready_date"])
     if "target_days" in fields and fields["target_days"] is not None:
         td = int(fields["target_days"])

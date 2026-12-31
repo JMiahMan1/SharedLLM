@@ -169,7 +169,7 @@ function Guide({ food, altitude, canLog }: { food: Food; altitude: number; canLo
               <div className="mt-3">
                 {!logBatch.data && !logBatch.isError && (
                   <button type="button" className={strong} disabled={logBatch.isPending} onClick={() => logBatch.mutate()}>
-                    {logBatch.isPending ? 'Saving…' : 'Log to pantry'}
+                    {logBatch.isPending ? 'Saving...' : 'Log to pantry'}
                   </button>
                 )}
                 {logBatch.data && <p role="status" className="text-sm text-emerald-300">Added to the Put-Up Pantry.</p>}

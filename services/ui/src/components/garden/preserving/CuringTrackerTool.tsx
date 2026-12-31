@@ -125,7 +125,7 @@ export function CuringTrackerTool({ onBack }: { onBack: () => void }) {
           )}
         </div>
 
-        {view.isPending && <p className="mt-3 text-sm text-slate-300" role="status">Loading…</p>}
+        {view.isPending && <p className="mt-3 text-sm text-slate-300" role="status">Loading...</p>}
         {view.isError && <div className="mt-3"><Problem error={view.error} retry={() => void view.refetch()} /></div>}
 
         {entries.length === 0 && !view.isPending && (
@@ -138,15 +138,15 @@ export function CuringTrackerTool({ onBack }: { onBack: () => void }) {
               <li key={entry.id} className="rounded-xl border border-white/10 bg-white/5 p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <p className="text-base font-medium text-white">{entry.crop}{entry.quantity > 0 ? <span className="text-slate-300"> · {entry.quantity} {entry.unit}</span> : null}</p>
+                    <p className="text-base font-medium text-white">{entry.crop}{entry.quantity > 0 ? <span className="text-slate-300"> - {entry.quantity} {entry.unit}</span> : null}</p>
                     <p className="mt-1 text-sm text-slate-300">
-                      Started {entry.start_date || '—'} · ready {entry.ready_date || '—'}
+                      Started {entry.start_date || '-'} - ready {entry.ready_date || '-'}
                       {typeof entry.days_left === 'number' && entry.status !== 'stored' && entry.status !== 'discarded' && (
-                        <span> · {entry.days_left <= 0 ? 'ready now' : `${entry.days_left} day${entry.days_left === 1 ? '' : 's'} left`}</span>
+                        <span> - {entry.days_left <= 0 ? 'ready now' : `${entry.days_left} day${entry.days_left === 1 ? '' : 's'} left`}</span>
                       )}
                     </p>
                     {(entry.location || entry.conditions) && (
-                      <p className="mt-1 text-sm text-slate-400">{[entry.location, entry.conditions].filter(Boolean).join(' · ')}</p>
+                      <p className="mt-1 text-sm text-slate-400">{[entry.location, entry.conditions].filter(Boolean).join(' - ')}</p>
                     )}
                     {entry.notes && <p className="mt-1 text-sm text-slate-400">{entry.notes}</p>}
                   </div>
@@ -249,7 +249,7 @@ export function CuringTrackerTool({ onBack }: { onBack: () => void }) {
 
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button type="submit" className={strong} disabled={create.isPending || !crop.trim()}>
-              {create.isPending ? 'Saving…' : 'Start tracking'}
+              {create.isPending ? 'Saving...' : 'Start tracking'}
             </button>
             {create.isError && <p className="text-sm text-rose-200" role="alert">{failureText(create.error)}</p>}
           </div>
