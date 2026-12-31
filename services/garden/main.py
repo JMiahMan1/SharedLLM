@@ -74,6 +74,10 @@ from services.garden.models import (
     CareLogIn,
     CareRule,
     CareRuleIn,
+    CuringEntry,
+    CuringEntryIn,
+    CuringEntryOut,
+    CuringEntryPatch,
     CustomSpecies,
     GardenPlan,
     GardenPlanIn,
@@ -3802,6 +3806,142 @@ def delete_pantry_batch(
     row = session.get(PantryBatch, batch_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Pantry batch not found")
+    session.delete(row)
+    session.commit()
+    return JSONResponse(status_code=204, content=None)
+
+
+# --------------------------------------------------------------------------- Root-cellar curing tracker (Preserving tools, part 2)
+
+
+CURING_STATUSES = {"curing", "ready", "stored", "discarded"}
+
+
+def _normalize_curing_status(status: str | None) -> str:
+    value = (status or "curing").strip().lower()
+    if value not in CURING_STATUSES:
+        raise HTTPException(status_code=422, detail=f"status must be one of: {', '.join(sorted(CURING_STATUSES))}")
+    return value
+
+
+def _apply_curing_dates(start_date: str | None, target_days: int | None, ready_date: str | None) -> tuple[str, int, str]:
+    start = (start_date or _today_iso()).strip()
+    _validate_iso_date("start_date", start)
+    days = 14 if target_days is None else int(target_days)
+    if days < 1 or days > 365:
+        raise HTTPException(status_code=422, detail="target_days must be between 1 and 365")
+    ready = (ready_date or "").strip() or pantry.compute_ready_date(start, days)
+    if not ready:
+        raise HTTPException(status_code=422, detail="ready_date could not be computed; provide start_date and target_days")
+    _validate_iso_date("ready_date", ready)
+    return start, days, ready
+
+
+@app.get("/curing")
+def list_curing_entries(
+    request: Request,
+    include_done: bool = Query(False, description="Include stored/discarded entries"),
+    session: Session = Depends(get_session),
+):
+    """Root-cellar curing tracker: what's curing and when it's ready."""
+    _user(request)
+    return pantry.build_curing_view(session, today=clock.today(), include_done=include_done)
+
+
+@app.get("/curing/profiles")
+def list_curing_profiles(request: Request):
+    """Curing profile suggestions (target days and conditions) from the catalog."""
+    _user(request)
+    return {"profiles": pantry.curing_profiles()}
+
+
+@app.post("/curing", status_code=201)
+def create_curing_entry(
+    body: CuringEntryIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Log an item that is curing (adults and admins)."""
+    user = _user(request)
+    _require_admin_or_adult(request)
+    status = _normalize_curing_status(body.status)
+    start_date, target_days, ready_date = _apply_curing_dates(body.start_date, body.target_days, body.ready_date)
+    row = CuringEntry(
+        crop=body.crop.strip(),
+        quantity=body.quantity,
+        unit=body.unit.strip() or "lbs",
+        start_date=start_date,
+        target_days=target_days,
+        ready_date=ready_date,
+        location=body.location,
+        conditions=body.conditions,
+        status=status,
+        notes=body.notes,
+        logged_by=user,
+    )
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    data = CuringEntryOut.model_validate(row).model_dump()
+    data.update(pantry.curing_entry_flags(row, today=clock.today()))
+    return data
+
+
+@app.patch("/curing/{entry_id}")
+def patch_curing_entry(
+    entry_id: str,
+    body: CuringEntryPatch,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Edit a curing entry (adults and admins)."""
+    _user(request)
+    _require_admin_or_adult(request)
+    row = session.get(CuringEntry, entry_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Curing entry not found")
+    fields = body.model_dump(exclude_unset=True)
+    if "status" in fields and fields["status"] is not None:
+        fields["status"] = _normalize_curing_status(fields["status"])
+    # Recompute ready_date when start/target changes unless ready_date was explicitly set.
+    start = fields.get("start_date", row.start_date)
+    target = fields.get("target_days", row.target_days)
+    ready = fields.get("ready_date", row.ready_date)
+    if ("start_date" in fields or "target_days" in fields) and "ready_date" not in fields:
+        ready = pantry.compute_ready_date(start, target) or ready
+    if fields.get("start_date"):
+        _validate_iso_date("start_date", fields["start_date"])
+    if fields.get("ready_date"):
+        _validate_iso_date("ready_date", fields["ready_date"])
+    if "target_days" in fields and fields["target_days"] is not None:
+        td = int(fields["target_days"])
+        if td < 1 or td > 365:
+            raise HTTPException(status_code=422, detail="target_days must be between 1 and 365")
+        fields["target_days"] = td
+    if ready:
+        fields["ready_date"] = ready
+    for key, value in fields.items():
+        setattr(row, key, value)
+    row.updated_at = utcnow()
+    session.commit()
+    session.refresh(row)
+    data = CuringEntryOut.model_validate(row).model_dump()
+    data.update(pantry.curing_entry_flags(row, today=clock.today()))
+    return data
+
+
+@app.delete("/curing/{entry_id}", status_code=204)
+def delete_curing_entry(
+    entry_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Delete a curing entry (adults and admins)."""
+    _user(request)
+    _require_admin_or_adult(request)
+    row = session.get(CuringEntry, entry_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Curing entry not found")
     session.delete(row)
     session.commit()
     return JSONResponse(status_code=204, content=None)

@@ -596,6 +596,77 @@ class PantryBatchPatch(SQLModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class CuringEntry(SQLModel, table=True):
+    """An item curing before long-term root-cellar storage (Preserving tools, part 2).
+
+    Tracks the curing window (garlic/onions drying down, potatoes/sweet potatoes
+    setting skins, winter squash hardening) so the household knows when a crop is
+    ready to move into storage.
+    """
+
+    __tablename__ = "curing_entries"
+
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid4()))
+    crop: str = Field(max_length=120)
+    quantity: float = Field(default=0.0, ge=0)
+    unit: str = Field(default="lbs", max_length=32)  # lbs | kg | heads | bulbs | pieces
+    start_date: str = Field(default="", max_length=10)  # ISO YYYY-MM-DD
+    target_days: int = Field(default=14, ge=1)
+    ready_date: str = Field(default="", max_length=10)  # ISO YYYY-MM-DD
+    location: str | None = Field(default=None, max_length=120)
+    conditions: str | None = Field(default=None, max_length=300)
+    status: str = Field(default="curing", max_length=32)  # curing | ready | stored | discarded
+    notes: str | None = Field(default=None, max_length=1000)
+    logged_by: str | None = Field(default=None, max_length=128)
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
+class CuringEntryIn(SQLModel):
+    crop: str = Field(max_length=120)
+    quantity: float = Field(default=0.0, ge=0)
+    unit: str = Field(default="lbs", max_length=32)
+    start_date: str | None = Field(default=None, max_length=10)
+    target_days: int | None = Field(default=None, ge=1, le=365)
+    ready_date: str | None = Field(default=None, max_length=10)
+    location: str | None = Field(default=None, max_length=120)
+    conditions: str | None = Field(default=None, max_length=300)
+    status: str = Field(default="curing", max_length=32)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class CuringEntryPatch(SQLModel):
+    crop: str | None = Field(default=None, max_length=120)
+    quantity: float | None = Field(default=None, ge=0)
+    unit: str | None = Field(default=None, max_length=32)
+    start_date: str | None = Field(default=None, max_length=10)
+    target_days: int | None = Field(default=None, ge=1, le=365)
+    ready_date: str | None = Field(default=None, max_length=10)
+    location: str | None = Field(default=None, max_length=120)
+    conditions: str | None = Field(default=None, max_length=300)
+    status: str | None = Field(default=None, max_length=32)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class CuringEntryOut(SQLModel):
+    id: str
+    crop: str
+    quantity: float
+    unit: str
+    start_date: str
+    target_days: int
+    ready_date: str
+    location: str | None
+    conditions: str | None
+    status: str
+    notes: str | None
+    logged_by: str | None
+    created_at: str
+    updated_at: str
+    days_left: int | None = None
+    is_ready: bool = False
+
+
 class PlantPhoto(SQLModel, table=True):
     """One photo on a plant's timeline (Phase 7).
 

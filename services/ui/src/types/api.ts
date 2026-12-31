@@ -7090,6 +7090,60 @@ export interface PantryBatchIn {
   notes?: string | null;
 }
 
+/* ---------- Root-cellar curing tracker ---------- */
+
+export interface CuringProfile {
+  key: string;
+  label: string;
+  target_days: number;
+  min_days: number;
+  max_days: number;
+  conditions: string;
+  storage: string;
+}
+
+export interface CuringEntry {
+  id: string;
+  crop: string;
+  quantity: number;
+  unit: string;
+  start_date: string;
+  target_days: number;
+  ready_date: string;
+  location: string | null;
+  conditions: string | null;
+  status: 'curing' | 'ready' | 'stored' | 'discarded';
+  notes: string | null;
+  logged_by: string | null;
+  created_at: string;
+  updated_at: string;
+  days_left: number | null;
+  is_ready: boolean;
+  effective_status?: string;
+}
+
+export interface CuringViewResponse {
+  generated_on: string;
+  include_done: boolean;
+  count: number;
+  ready_count: number;
+  entries: CuringEntry[];
+  profiles: CuringProfile[];
+}
+
+export interface CuringEntryIn {
+  crop: string;
+  quantity: number;
+  unit: string;
+  start_date?: string | null;
+  target_days?: number | null;
+  ready_date?: string | null;
+  location?: string | null;
+  conditions?: string | null;
+  status?: 'curing' | 'ready' | 'stored' | 'discarded';
+  notes?: string | null;
+}
+
 /* ---------- Herbal Batches ---------- */
 
 export interface HerbalBatch {

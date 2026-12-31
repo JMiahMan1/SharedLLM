@@ -120,12 +120,22 @@ function StepRow({ step, request }: { step: ChecklistStepResult; request: Cannin
   );
 }
 
-function Guide({ food, altitude }: { food: Food; altitude: number }) {
+function Guide({ food, altitude, canLog }: { food: Food; altitude: number; canLog: boolean }) {
   const [jar, setJar] = useState<'pint' | 'quart'>('pint');
   const [gauge, setGauge] = useState<'dial' | 'weighted'>('dial');
   const request: CanningChecklistIn = { food: food.key, method: food.method, jar_size: jar, altitude_ft: altitude, gauge_type: gauge };
   const guide = useQuery({ queryKey: ['garden', 'canning-guide', request], queryFn: () => api.gardenCanningChecklist(request), staleTime: Infinity, retry: 1 });
   const data = guide.data;
+  const queryClient = useQueryClient();
+  const logBatch = useMutation({
+    mutationFn: () => api.gardenCreatePantryBatch({
+      label: food.label,
+      method: food.method,
+      qty_initial: 1,
+      unit: jar === 'quart' ? 'quarts' : 'pints',
+    }),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['garden-pantry'] }); },
+  });
   return (
     <>
       <div className={`${card} flex flex-wrap gap-x-8 gap-y-4`}>
@@ -152,6 +162,26 @@ function Guide({ food, altitude }: { food: Food; altitude: number }) {
             </ol>
           </section>
           <Source>{data.source}</Source>
+          {canLog && (
+            <section className={card} aria-label="Log this batch">
+              <h3 className="text-base font-semibold text-white">Done canning?</h3>
+              <p className="mt-1 text-sm text-slate-300">Save this batch to your Put-Up Pantry.</p>
+              <div className="mt-3">
+                {!logBatch.data && !logBatch.isError && (
+                  <button type="button" className={strong} disabled={logBatch.isPending} onClick={() => logBatch.mutate()}>
+                    {logBatch.isPending ? 'Saving...' : 'Log to pantry'}
+                  </button>
+                )}
+                {logBatch.data && <p role="status" className="text-sm text-emerald-300">Added to the Put-Up Pantry.</p>}
+                {logBatch.isError && (
+                  <div role="alert" className="text-sm text-rose-200">
+                    <p>Could not add it to the pantry.</p>
+                    <button type="button" className={`${quiet} mt-2`} onClick={() => logBatch.mutate()}>Try again</button>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
         </>
       )}
     </>
@@ -248,7 +278,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
             <span className="inline-flex items-center gap-1.5"><Mountain size={16} className="text-purple-300" /> For {altitude} feet</span>
             {mayChange && <button type="button" onClick={() => setChanging(true)} className="min-h-11 px-2 text-purple-300 underline underline-offset-4">Change</button>}
           </div>
-          {food === 'estimate' ? <Estimate altitude={altitude} /> : <Guide key={food.key} food={food} altitude={altitude} />}
+          {food === 'estimate' ? <Estimate altitude={altitude} /> : <Guide key={food.key} food={food} altitude={altitude} canLog={isAdult} />}
         </>
       )}
     </section>
