@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
 log = logging.getLogger("work_done.tally")
@@ -53,14 +53,16 @@ class WorkEntry:
 class DailySummary:
     """Summary of work done on a single day."""
 
-    def __init__(self, date: str, entries: list[WorkEntry], total_minutes: float = 0.0,
-                 total_commits: int = 0, total_lines: int = 0, features_finished: int = 0):
+    def __init__(self, date: str, entries: list[WorkEntry], total_minutes: float | None = None,
+                 total_commits: int | None = None, total_lines: int | None = None, features_finished: int | None = None):
         self.date = date
         self.entries = entries
-        self.total_minutes = total_minutes
-        self.total_commits = total_commits
-        self.total_lines = total_lines
-        self.features_finished = features_finished
+        self.total_minutes = total_minutes if total_minutes is not None else max(
+            (e.duration_minutes or 0) for e in entries
+        ) if entries else 0.0
+        self.total_commits = total_commits if total_commits is not None else sum(e.commits for e in entries)
+        self.total_lines = total_lines if total_lines is not None else sum(e.lines_changed for e in entries)
+        self.features_finished = features_finished if features_finished is not None else sum(1 for e in entries if e.finished_at is not None)
 
     @property
     def average_minutes_per_feature(self) -> float:
@@ -84,16 +86,20 @@ class WeeklySummary:
     """Summary of work done in a week (Monday-Sunday)."""
 
     def __init__(self, week_start: str, entries: list[WorkEntry],
-                 total_minutes: float = 0.0, total_commits: int = 0,
-                 total_lines: int = 0, features_finished: int = 0,
+                 total_minutes: float | None = None, total_commits: int | None = None,
+                 total_lines: int | None = None, features_finished: int | None = None,
                  models_used: set | None = None):
         self.week_start = week_start
         self.entries = entries
-        self.total_minutes = total_minutes
-        self.total_commits = total_commits
-        self.total_lines = total_lines
-        self.features_finished = features_finished
-        self.models_used = models_used if models_used is not None else set()
+        self.total_minutes = total_minutes if total_minutes is not None else sum(
+            (e.duration_minutes or 0) for e in entries
+        )
+        self.total_commits = total_commits if total_commits is not None else sum(e.commits for e in entries)
+        self.total_lines = total_lines if total_lines is not None else sum(e.lines_changed for e in entries)
+        self.features_finished = features_finished if features_finished is not None else sum(1 for e in entries if e.finished_at is not None)
+        self.models_used = models_used if models_used is not None else {
+            m for e in entries for m in (e.model,)
+        }
 
     def _monday_of_week(self, dt: datetime) -> str:
         """Get the Monday date string for a given datetime."""
@@ -146,7 +152,7 @@ class Tally:
     def daily_summary(self, date: str | None = None) -> DailySummary:
         """Get a daily summary for a specific date or today."""
         if date is None:
-            date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            date = datetime.now().strftime("%Y-%m-%d")
         entries = self._by_day.get(date, [])
         total_minutes = sum(
             (e.duration_minutes or 0) for e in entries
@@ -166,7 +172,7 @@ class Tally:
     def weekly_summary(self, week_start: str | None = None) -> WeeklySummary:
         """Get a weekly summary for a specific week or current week."""
         if week_start is None:
-            today = datetime.now(timezone.utc)
+            today = datetime.now()
             week_start = self._monday_of_week(today)
         entries = self._by_week.get(week_start, [])
         total_minutes = sum(

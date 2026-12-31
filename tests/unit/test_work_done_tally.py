@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 from services.work_done.tally import (
-    WorkEntry,
     DailySummary,
-    WeeklySummary,
     Tally,
+    WeeklySummary,
+    WorkEntry,
     record_feature_finished,
 )
+
+__all__ = [
+    "DailySummary",
+    "Tally",
+    "WeeklySummary",
+    "WorkEntry",
+    "record_feature_finished",
+]
 
 
 def test_work_entry_creation():
     """Test that a WorkEntry can be created with all fields."""
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     finished = started + timedelta(minutes=30)
     entry = WorkEntry(
         feature="test_feature",
@@ -40,7 +48,7 @@ def test_work_entry_creation():
 
 def test_work_entry_no_finished():
     """Test WorkEntry without finished_at."""
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     entry = WorkEntry(
         feature="ongoing_feature",
         description="An ongoing feature",
@@ -53,10 +61,8 @@ def test_work_entry_no_finished():
 
 def test_daily_summary_creation():
     """Test DailySummary creation and calculations."""
-    from datetime import datetime, timezone, timedelta
-
     # Use a specific date: 2026-12-30 (Thursday)
-    day_start = datetime(2026, 12, 30, 10, 0, 0, tzinfo=timezone.utc)
+    day_start = datetime(2026, 12, 30, 10, 0, 0, tzinfo=UTC)
     day_finished = day_start + timedelta(minutes=30)
 
     entry1 = WorkEntry(
@@ -93,7 +99,7 @@ def test_daily_summary_creation():
 
 def test_daily_summary_no_features():
     """Test DailySummary with no finished features."""
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     entry = WorkEntry(
         feature="ongoing",
         description="Ongoing work",
@@ -111,11 +117,9 @@ def test_daily_summary_no_features():
 
 def test_weekly_summary_creation():
     """Test WeeklySummary creation and calculations."""
-    from datetime import datetime, timezone, timedelta
-
     # Week starting Monday 2026-12-28
-    monday = datetime(2026, 12, 28, 0, 0, 0, tzinfo=timezone.utc)
-    friday = datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+    monday = datetime(2026, 12, 28, 0, 0, 0, tzinfo=UTC)
+    friday = datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)
 
     entry1 = WorkEntry(
         feature="weekly_feat1",
@@ -141,10 +145,6 @@ def test_weekly_summary_creation():
         entries=[entry1, entry2],
     )
     assert summary.week_start == "2026-12-28"
-    # entry1: from Monday to following Friday = ~10 days = 1440 + 60 = 1500 min?
-    # Let me just compute: entry1 spans the whole week, entry2 is within the week
-    # entry1 duration: from monday to friday end = lots of minutes
-    # Actually, let me just check the values are reasonable
     assert summary.total_minutes > 0
     assert summary.total_commits == 8
     assert summary.total_lines == 300
@@ -158,7 +158,7 @@ def test_tally_add_entry():
     """Test Tally adding entries and producing summaries."""
     tally = Tally()
 
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     finished = started + timedelta(minutes=30)
 
     entry1 = WorkEntry(
@@ -203,7 +203,7 @@ def test_tally_feature_finished_notice():
     """Test feature finished notice generation."""
     tally = Tally()
 
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     finished = started + timedelta(minutes=45)
 
     entry = WorkEntry(
@@ -233,7 +233,7 @@ def test_tally_feature_not_found_notice():
 
 def test_record_feature_finished():
     """Test the record_feature_finished convenience function."""
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     finished = started + timedelta(minutes=20)
 
     entry = record_feature_finished(
