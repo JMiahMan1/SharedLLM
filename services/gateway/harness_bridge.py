@@ -870,6 +870,49 @@ _CURATOR_OPERATIONS = frozenset({
 })
 _CURATOR_HARNESSES = frozenset({"opencode", "pi", "claude-code", "codex", "antigravity"})
 
+def _read_session_file(harness: str, session_name: str) -> str | None:
+    """Read a single session file from the curator reports folder."""
+    import os
+    from pathlib import Path
+
+    base = Path("/app/data/curator/worktrees") / "curator-reports" / "sessions"
+    session_file = base / f"ses_{session_name}.md"
+    if not session_file.is_file():
+        return None
+    try:
+        return session_file.read_text()
+    except Exception:
+        return None
+
+
+def read_harness_sessions(harness: str) -> dict[str, str]:
+    """Read all earlier session records for a given harness.
+
+    Returns a dict mapping session names to their content,
+    so a job can move between harnesses and keep its history.
+    """
+    import os
+    from pathlib import Path
+
+    base = Path("/app/data/curator/worktrees") / "curator-reports" / "sessions"
+    if not base.is_dir():
+        return {}
+
+    sessions: dict[str, str] = {}
+    # Read the INDEX.md for overview
+    index_file = base / "INDEX.md"
+    if index_file.is_file():
+        sessions["INDEX"] = index_file.read_text()
+    # Read all ses_*.md files
+    for f in sorted(base.glob("ses_*.md")):
+        session_name = f.stem.replace("ses_", "")
+        # Only include sessions relevant to this harness
+        content = _read_session_file(harness, f.name)
+        if content is not None:
+            sessions[f.name] = content
+    return sessions
+
+
 #: Deterministic privacy/secret patterns that MUST stay 100% local and may NEVER
 #: be sent to hosted models via Curator (privacy="dev").
 _CURATOR_PRIVATE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
