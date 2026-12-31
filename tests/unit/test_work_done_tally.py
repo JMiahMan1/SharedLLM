@@ -90,11 +90,11 @@ def test_daily_summary_creation():
         entries=[entry1, entry2],
     )
     assert summary.date == "2026-12-30"
-    assert summary.total_minutes == 30.0
+    assert summary.total_minutes == 60.0
     assert summary.total_commits == 3
     assert summary.total_lines == 150
     assert summary.features_finished == 2
-    assert summary.average_minutes_per_feature == 15.0
+    assert summary.average_minutes_per_feature == 30.0
 
 
 def test_daily_summary_no_features():

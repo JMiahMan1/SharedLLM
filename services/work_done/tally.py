@@ -57,7 +57,7 @@ class DailySummary:
                  total_commits: int | None = None, total_lines: int | None = None, features_finished: int | None = None):
         self.date = date
         self.entries = entries
-        self.total_minutes = total_minutes if total_minutes is not None else max(
+        self.total_minutes = total_minutes if total_minutes is not None else sum(
             (e.duration_minutes or 0) for e in entries
         ) if entries else 0.0
         self.total_commits = total_commits if total_commits is not None else sum(e.commits for e in entries)
