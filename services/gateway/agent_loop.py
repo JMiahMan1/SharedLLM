@@ -12427,49 +12427,50 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _rk = max(1, min(int(payload.get("limit") or 15), 50))
                         _only = str(payload.get("only") or "").lower()
                         _rid = payload.get("mission_id") or mission_id
-                        if not _rid:
+                        if not _rid and _only not in ("lesson", "lessons"):
                             exec_data = {"status": "ERROR", "message": "RavenRecallRequest requires an active mission_id."}
                         else:
                             _rr = await _get_redis_cmd()
-                            _raw = await _rr.lrange(f"raven:mission:history:{_rid}", -60, -1)
                             _recall_steps: list[dict] = []
-                            _recall_cur: dict | None = None
-                            for _ent in _raw:
-                                try:
-                                    _o = json.loads(_ent)
-                                except Exception:
-                                    continue
-                                _t = _o.get("type")
-                                _d = _o.get("data", "") or ""
-                                if _t == "action":
-                                    if _recall_cur:
-                                        _recall_steps.append(_recall_cur)
-                                    _recall_cur = {"tool": str(_d).replace("Executing Tool: ", "").strip()}
-                                elif _t == "action_payload":
+                            if _rid:
+                                _raw = await _rr.lrange(f"raven:mission:history:{_rid}", -60, -1)
+                                _recall_cur: dict | None = None
+                                for _ent in _raw:
                                     try:
-                                        _p = json.loads(_d)
+                                        _o = json.loads(_ent)
                                     except Exception:
-                                        _p = {}
-                                    if not isinstance(_p, dict):
-                                        _p = {}
-                                    if _recall_cur is None:
-                                        _recall_cur = {}
-                                    if "command" in _p:
-                                        _recall_cur["command"] = _p["command"]
-                                    _fp = _p.get("file_path") or _p.get("path") or _p.get("relative_path")
-                                    if _fp:
-                                        _recall_cur["file"] = _fp
-                                    if "action" in _p:
-                                        _recall_cur["git_action"] = _p["action"]
-                                elif _t in ("result_success", "result_error"):
-                                    if _recall_cur is None:
-                                        _recall_cur = {}
-                                    _recall_cur["status"] = "ERROR" if _t == "result_error" else "SUCCESS"
-                                    _recall_cur["outcome"] = str(_d)[:300]
+                                        continue
+                                    _t = _o.get("type")
+                                    _d = _o.get("data", "") or ""
+                                    if _t == "action":
+                                        if _recall_cur:
+                                            _recall_steps.append(_recall_cur)
+                                        _recall_cur = {"tool": str(_d).replace("Executing Tool: ", "").strip()}
+                                    elif _t == "action_payload":
+                                        try:
+                                            _p = json.loads(_d)
+                                        except Exception:
+                                            _p = {}
+                                        if not isinstance(_p, dict):
+                                            _p = {}
+                                        if _recall_cur is None:
+                                            _recall_cur = {}
+                                        if "command" in _p:
+                                            _recall_cur["command"] = _p["command"]
+                                        _fp = _p.get("file_path") or _p.get("path") or _p.get("relative_path")
+                                        if _fp:
+                                            _recall_cur["file"] = _fp
+                                        if "action" in _p:
+                                            _recall_cur["git_action"] = _p["action"]
+                                    elif _t in ("result_success", "result_error"):
+                                        if _recall_cur is None:
+                                            _recall_cur = {}
+                                        _recall_cur["status"] = "ERROR" if _t == "result_error" else "SUCCESS"
+                                        _recall_cur["outcome"] = str(_d)[:300]
+                                        _recall_steps.append(_recall_cur)
+                                        _recall_cur = None
+                                if _recall_cur:
                                     _recall_steps.append(_recall_cur)
-                                    _recall_cur = None
-                            if _recall_cur:
-                                _recall_steps.append(_recall_cur)
                             if _only == "shell":
                                 _recall_steps = [s for s in _recall_steps if "command" in s or s.get("tool") == "workspaceshellrequest"]
                             elif _only == "failed":
@@ -12490,21 +12491,33 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                         })
                                 except Exception:
                                     pass
-                            _recall_steps = _recall_steps[-_rk:]
-                            _summary = "\n".join(
-                                f"- {s.get('tool', '?')}"
-                                + (f" cmd={s['command']}" if s.get("command") else "")
-                                + (f" file={s['file']}" if s.get("file") else "")
-                                + f" -> {s.get('status', '?')}"
-                                + (f" | {s['outcome']}" if s.get("outcome") else "")
-                                for s in _recall_steps
-                            ) or "(no matching history)"
-                            exec_data = {
-                                "status": "SUCCESS",
-                                "message": f"Last {len(_recall_steps)} mission step(s){(' [' + _only + ']') if _only else ''}:\n{_summary}",
-                                "history": _recall_steps,
-                                "count": len(_recall_steps),
-                            }
+                            if _only in ("lesson", "lessons"):
+                                from services.gateway import curator_lessons as _curator_lessons
+                                _lesson_items = await _curator_lessons.load_lessons_from_redis(_rr)
+                                _lesson_payload = _curator_lessons.lessons_for_raven(_lesson_items, max_items=_rk)
+                                exec_data = {
+                                    "status": "SUCCESS",
+                                    "message": "Review-miss lessons (apply before repeating a miss):\n" + str(_lesson_payload["summary"]),
+                                    "lessons": _lesson_payload["lessons"],
+                                    "count": _lesson_payload["count"],
+                                    "open_count": _lesson_payload["open_count"],
+                                }
+                            else:
+                                _recall_steps = _recall_steps[-_rk:]
+                                _summary = "\n".join(
+                                    f"- {s.get('tool', '?')}"
+                                    + (f" cmd={s['command']}" if s.get("command") else "")
+                                    + (f" file={s['file']}" if s.get("file") else "")
+                                    + f" -> {s.get('status', '?')}"
+                                    + (f" | {s['outcome']}" if s.get("outcome") else "")
+                                    for s in _recall_steps
+                                ) or "(no matching history)"
+                                exec_data = {
+                                    "status": "SUCCESS",
+                                    "message": f"Last {len(_recall_steps)} mission step(s){(' [' + _only + ']') if _only else ''}:\n{_summary}",
+                                    "history": _recall_steps,
+                                    "count": len(_recall_steps),
+                                }
                     except Exception as _e:
                         exec_data = {"status": "ERROR", "message": f"RavenRecallRequest failed: {_e}"}
                     _skip_post = True
