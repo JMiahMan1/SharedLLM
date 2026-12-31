@@ -1834,7 +1834,7 @@ def resolve_tool_call(
     if name == TOOL_IMAGE_GENERATE:
         from services.gateway.studio_assets import forbidden_reason
 
-        _reserved = forbidden_reason(arguments.get("model"))
+        _reserved = forbidden_reason(arguments.get("model"), arguments.get("lora"))
         if _reserved:
             raise ValueError(f"Tool {name}: {_reserved}")
         return ResolvedToolCall(
@@ -1853,7 +1853,7 @@ def resolve_tool_call(
     if name == TOOL_IMAGE_EDIT:
         from services.gateway.studio_assets import forbidden_reason
 
-        _reserved = forbidden_reason(arguments.get("model"))
+        _reserved = forbidden_reason(arguments.get("model"), arguments.get("lora"))
         if _reserved:
             raise ValueError(f"Tool {name}: {_reserved}")
         return ResolvedToolCall(

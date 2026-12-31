@@ -15031,6 +15031,11 @@ def _image_edit_payload(body: dict) -> tuple[dict | None, str | None]:
     """Validate a drawing request and keep only the fields execution accepts."""
     if not str(body.get("image") or "").strip() or not str(body.get("prompt") or "").strip():
         return None, "image and prompt are required."
+    from services.gateway.studio_assets import forbidden_reason
+
+    reserved = forbidden_reason(body.get("model"), body.get("lora"))
+    if reserved:
+        return None, reserved
     return {key: body.get(key) for key in ("image", "prompt", "size", "model", "purpose")}, None
 
 

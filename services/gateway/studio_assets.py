@@ -20,6 +20,11 @@ BELOVED_ONLY_LORAS = frozenset({
     "swift_motion_ltx",
     "sulphur_kissing",
     "private_detail_v1",
+    "studio_face_swap_ltx",
+    "studio_face_motion_ltx",
+    "studio_form_pose_ltx",
+    "studio_finish_fullbody_ltx",
+    "studio_finish_detail_ltx",
 })
 
 
