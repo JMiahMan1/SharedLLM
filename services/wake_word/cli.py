@@ -110,6 +110,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         fa_target_per_hour=args.fa_target_per_hour,
         ambient_hours=args.ambient_hours,
         child_recall_target=args.child_recall_target,
+        require_real_child=getattr(args, "require_real_child", False),
         gate=args.gate,
         dry_run=args.dry_run,
     )
@@ -320,7 +321,8 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--fa-target-per-hour", type=float, default=0.5, help="Target false accepts per hour")
     p_eval.add_argument("--ambient-hours", type=float, default=24.0, help="Hours of ambient audio for FA evaluation")
     p_eval.add_argument("--child-recall-target", type=float, default=0.8, help="Target child recall")
-    p_eval.add_argument("--gate", action="store_true", help="Enforce gating criteria")
+    p_eval.add_argument("--require-real-child", action="store_true", help="Require held-out real child clips as evidence (synthetic-only child data is insufficient)")
+    p_eval.add_argument("--gate", action="store_true", help="Enforce gating criteria (includes real-child evidence requirement)")
     _add_dry_run(p_eval)
     p_eval.set_defaults(func=cmd_evaluate)
 

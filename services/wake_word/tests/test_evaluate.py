@@ -162,6 +162,10 @@ class TestGateChecking:
             fa_per_hour=0.3,
             child_recall=0.85,
             child_total=20,
+            real_child_recall=0.9,
+            real_child_total=10,
+            synthetic_child_recall=0.8,
+            synthetic_child_total=10,
             positive_total=100,
         )
         cfg = EvaluateConfig(
@@ -200,8 +204,8 @@ class TestGateChecking:
         assert passed is False
         assert any("FA/hour" in r for r in reasons)
 
-    def test_gate_fails_on_low_child_recall(self):
-        """Test gate fails when child recall below target."""
+    def test_gate_fails_on_low_real_child_recall(self):
+        """Test gate fails when real held-out child recall is below target."""
         report = EvaluationReport(
             model_path="model.tflite",
             dataset_dir="dataset",
@@ -209,6 +213,12 @@ class TestGateChecking:
             fa_per_hour=0.3,
             child_recall=0.5,
             child_total=20,
+            real_child_recall=0.5,
+            real_child_fr_count=5,
+            real_child_total=10,
+            synthetic_child_recall=0.5,
+            synthetic_child_fr_count=5,
+            synthetic_child_total=10,
             positive_total=100,
         )
         cfg = EvaluateConfig(
@@ -221,7 +231,34 @@ class TestGateChecking:
 
         passed, reasons = _check_gate(report, cfg)
         assert passed is False
-        assert any("Child recall" in r for r in reasons)
+        assert any("Real child recall" in r for r in reasons)
+
+    def test_gate_fails_when_only_synthetic_child_evidence(self):
+        """Synthetic child clips do not satisfy the real-child evidence gate."""
+        report = EvaluationReport(
+            model_path="model.tflite",
+            dataset_dir="dataset",
+            output_dir="output",
+            fa_per_hour=0.3,
+            child_recall=0.9,
+            child_total=20,
+            real_child_total=0,
+            synthetic_child_recall=0.9,
+            synthetic_child_total=20,
+            positive_total=100,
+        )
+        cfg = EvaluateConfig(
+            model_path="model.tflite",
+            dataset_dir="dataset",
+            output_dir="output",
+            child_recall_target=0.8,
+            gate=True,
+        )
+
+        passed, reasons = _check_gate(report, cfg)
+        assert passed is False
+        assert any("insufficient evidence" in r.lower() for r in reasons)
+        assert any("synthetic" in r.lower() for r in reasons)
 
     def test_gate_fails_no_child_data(self):
         """Test gate fails when no child evaluation data."""
@@ -254,6 +291,10 @@ class TestGateChecking:
             fa_per_hour=0.3,
             child_recall=0.85,
             child_total=20,
+            real_child_recall=0.85,
+            real_child_total=10,
+            synthetic_child_recall=0.85,
+            synthetic_child_total=10,
             positive_total=100,
             baseline_fa_per_hour=0.2,  # Baseline better
             baseline_child_recall=0.9,
@@ -520,6 +561,108 @@ class TestRealEvaluation:
         assert report.child_total == 0
         assert report.gate_passed is False
         assert any("child" in r.lower() for r in report.gate_reasons)
+
+    def test_real_child_evidence_is_reported_separately_from_synthetic(self, tmp_path: Path):
+        """An honest evaluation distinguishes held-out real child clips from synthetic ones."""
+        model = self._make_model(tmp_path)
+        dataset_dir = tmp_path / "dataset"
+        test_dir = dataset_dir / "test"
+        (test_dir / "positive").mkdir(parents=True)
+        (test_dir / "negative").mkdir(parents=True)
+        clips = []
+        for i in range(40):
+            name = f"pos_{i}.wav"
+            self._write_wav(test_dir / "positive" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "positive", "style": "normal"})
+        for i in range(8):
+            name = f"real_child_{i}.wav"
+            self._write_wav(test_dir / "positive" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "positive", "style": "real_child"})
+        for i in range(8):
+            name = f"synth_child_{i}.wav"
+            self._write_wav(test_dir / "positive" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "positive", "style": "synthetic_child"})
+        for i in range(10):
+            name = f"neg_{i}.wav"
+            self._write_wav(test_dir / "negative" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "negative", "style": "ambient"})
+        (test_dir / "manifest.json").write_text(json.dumps({"clips": clips}))
+        (dataset_dir / "manifest.yaml").write_text("format: jarvis-wake-dataset\nversion: 1\n")
+
+        def scorer(path: Path) -> list[float]:
+            if path.name.startswith("neg_"):
+                return [0.1] * 20
+            # Miss one real child clip and one synthetic child clip.
+            if path.name in {"real_child_0.wav", "synth_child_0.wav"}:
+                return [0.1] * 20
+            return [0.99] * 20
+
+        report = evaluate_model(
+            EvaluateConfig(
+                model_path=str(model),
+                dataset_dir=str(dataset_dir),
+                output_dir=str(tmp_path / "out"),
+                gate=True,
+                dry_run=False,
+            ),
+            scorer=scorer,
+        )
+
+        assert report.child_total == 16
+        assert report.real_child_total == 8
+        assert report.synthetic_child_total == 8
+        assert report.real_child_fr_count == 1
+        assert report.synthetic_child_fr_count == 1
+        assert report.real_child_recall == pytest.approx(0.875)
+        assert report.synthetic_child_recall == pytest.approx(0.875)
+        # Gate passes because real held-out child evidence exists and meets target.
+        assert report.gate_passed is True
+
+    def test_synthetic_only_child_clips_fail_honest_gate(self, tmp_path: Path):
+        """Synthetic child clips alone must not count as real held-out child evidence."""
+        model = self._make_model(tmp_path)
+        dataset_dir = tmp_path / "dataset"
+        test_dir = dataset_dir / "test"
+        (test_dir / "positive").mkdir(parents=True)
+        (test_dir / "negative").mkdir(parents=True)
+        clips = []
+        for i in range(50):
+            name = f"pos_{i}.wav"
+            self._write_wav(test_dir / "positive" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "positive", "style": "normal"})
+        for i in range(10):
+            name = f"synth_child_{i}.wav"
+            self._write_wav(test_dir / "positive" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "positive", "style": "synthetic_child"})
+        for i in range(10):
+            name = f"neg_{i}.wav"
+            self._write_wav(test_dir / "negative" / name, seconds=1.0)
+            clips.append({"filename": name, "label": "negative", "style": "ambient"})
+        (test_dir / "manifest.json").write_text(json.dumps({"clips": clips}))
+        (dataset_dir / "manifest.yaml").write_text("format: jarvis-wake-dataset\nversion: 1\n")
+
+        def scorer(path: Path) -> list[float]:
+            if path.name.startswith("neg_"):
+                return [0.1] * 20
+            return [0.99] * 20
+
+        report = evaluate_model(
+            EvaluateConfig(
+                model_path=str(model),
+                dataset_dir=str(dataset_dir),
+                output_dir=str(tmp_path / "out"),
+                gate=True,
+                dry_run=False,
+            ),
+            scorer=scorer,
+        )
+
+        assert report.child_total == 10
+        assert report.synthetic_child_total == 10
+        assert report.real_child_total == 0
+        assert report.gate_passed is False
+        assert any("insufficient evidence" in r.lower() for r in report.gate_reasons)
+        assert any("synthetic" in r.lower() for r in report.gate_reasons)
 
 
 if __name__ == "__main__":
