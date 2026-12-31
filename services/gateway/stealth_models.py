@@ -159,34 +159,50 @@ def _free_flag(entry: dict[str, Any]) -> bool | None:
 
     Providers publish the price as a string ("0", "0.0", "0.000000") or as a
     number; anything that is not a zero price is not treated as free here.
+
+    Rule: if an explicit price field parses to a non-zero number, return False
+    so that the classify ``free is False`` branch (ORDINARY, not free) takes
+    precedence over tag/tier strings.
     """
+    # Check explicit price fields first: any non-zero price means not free
     for key in ("price", "prompt_price", "input_price", "cost"):
         if key not in entry:
             continue
         raw = entry.get(key)
         try:
-            if float(str(raw).strip()) == 0.0:
-                return True
+            val = float(str(raw).strip())
         except (TypeError, ValueError):
             continue
+        if val == 0.0:
+            return True
+        # Non-zero explicit price: not free
+        return False
+    # Check pricing dictionary: examine all price fields
     pricing = entry.get("pricing")
     if isinstance(pricing, dict) and pricing:
-        zero = 0
         seen = 0
+        all_zero = True
         for key in ("prompt", "completion"):
             if key in pricing:
                 seen += 1
                 try:
-                    if float(str(pricing[key]).strip()) == 0.0:
-                        zero += 1
+                    val = float(str(pricing[key]).strip())
                 except (TypeError, ValueError):
-                    pass
-        return bool(seen and zero == seen)
+                    val = None
+                if val is not None:
+                    if val != 0.0:
+                        all_zero = False
+                        # Non-zero price found: not free
+                        return False
+                    # val == 0.0: continue checking
+        if seen > 0:
+            return all_zero  # True only when every seen price is zero
+        # No pricing fields found that matter; fall through
     tag = _text(entry, "tag", "tier").lower()
     if tag in {"free", "free-tier", "free tier"}:
-        return True
+        return None  # tag alone without explicit price info defers to later checks
     if entry.get("is_free") is True:
-        return True
+        return None  # is_free=True defers to later checks
     return None
 
 
@@ -229,31 +245,52 @@ def _timestamp(
         return None
 
 
+def _has_free_limit_keyword_before(text: str, pos: int) -> bool:
+    """Return True when a free/limit keyword appears in text[:pos] (same clause)."""
+    segment = text[:pos]
+    # Keywords: free, until, through, till, til, ends?, expires?, limited
+    for kw in (r'\bfree\b', r'\buntil\b', r'\bthrough\b', r'\btill\b', r'\btill\b',
+               r'\bends?\b', r'\bexpires?\b', r'\blimited\b'):
+        if re.search(kw, segment, re.IGNORECASE):
+            return True
+    return False
+
+
 def parse_free_until(text: str, *, now: float | None = None) -> tuple[float | None, bool]:
     """The end of free access stated in ``text``.
 
     Returns ``(timestamp, dated)``: ``dated`` is True when a date was found and
     parsed (the timestamp is then its end), False when the text states nothing
     about an end (both are then None/False).
+
+    Only a date that appears in free/limit phrasing (preceded by one of
+    ``free|until|through|till|til|ends?|expires?|limited`` in the same clause)
+    is accepted; otherwise the text is treated as having no stated end.
     """
     if not text:
         return None, False
+    accepted: list[tuple[float, int]] = []
     for match in _DATE_ISO.finditer(text):
         year, month, day, hour, minute, second, zone = match.groups()
         stamp = _timestamp(year, month, day, hour, minute, second, zone)
-        if stamp is not None:
-            return stamp, True
-    for pattern, order in ((_DATE_MONTH_FIRST, "mdy"), (_DATE_DAY_FIRST, "dmy")):
-        for match in pattern.finditer(text):
-            first, second_value, year, hour, minute, sec, zone = match.groups()
-            month = _month_index(first if order == "mdy" else second_value)
-            day = second_value if order == "mdy" else first
-            if month is None:
-                continue
-            stamp = _timestamp(year, month, day, hour, minute, sec, zone)
-            if stamp is not None:
-                return stamp, True
-    return None, False
+        if stamp is not None and _has_free_limit_keyword_before(text, match.start()):
+            accepted.append((stamp, match.start()))
+    if not accepted:
+        for pattern, order in ((_DATE_MONTH_FIRST, "mdy"), (_DATE_DAY_FIRST, "dmy")):
+            for match in pattern.finditer(text):
+                first, second_value, year, hour, minute, sec, zone = match.groups()
+                month = _month_index(first if order == "mdy" else second_value)
+                day = second_value if order == "mdy" else first
+                if month is None:
+                    continue
+                stamp = _timestamp(year, month, day, hour, minute, sec, zone)
+                if stamp is not None and _has_free_limit_keyword_before(text, match.start()):
+                    accepted.append((stamp, match.start()))
+    if not accepted:
+        return None, False
+    # Return the first accepted date (closest to the start of the free/limit phrase)
+    accepted.sort(key=lambda item: item[1])
+    return accepted[0][0], True
 
 
 def _stated_unknown_end(text: str) -> bool:

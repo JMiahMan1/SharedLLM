@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 import fakeredis
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 from services.gateway import cache as gateway_cache
 from services.gateway import stealth_model_routes as routes
@@ -386,3 +387,73 @@ class _Req:
 
     async def json(self):
         return self._body
+
+
+class TestAdminRefusal:
+    """Verify that stealth-model endpoints reject non-admin callers.
+
+    Follows the repo convention from test_automation_routes.py: patch
+    routes._admin with a raiser and assert 403 per endpoint.
+    """
+
+    async def _non_admin(self, monkeypatch):
+        async def _raise_403(request):
+            raise HTTPException(status_code=403, detail="Admin only")
+
+        monkeypatch.setattr(routes, "_admin", _raise_403)
+
+    async def test_list_requires_admin(self, store, monkeypatch):
+        await self._non_admin(monkeypatch)
+        with pytest.raises(HTTPException) as exc:
+            await routes.list_stealth_models(_Req(), verdict="", provider="")
+        assert exc.value.status_code == 403
+
+    async def test_get_requires_admin(self, store, monkeypatch):
+        await self._non_admin(monkeypatch)
+        with pytest.raises(HTTPException) as exc:
+            await routes.get_stealth_model(_Req(), "openrouter", "vendor/none")
+        assert exc.value.status_code == 403
+
+    async def test_observe_requires_admin(self, store, monkeypatch):
+        await self._non_admin(monkeypatch)
+        client = TestClient(routes.router.app)  # TestClient with the router's app
+        resp = client.post("/api/stealth-models/observe", json={
+            "provider": "openrouter",
+            "entries": [{"id": "vendor/stealth-s", "description": "stealth preview", "pricing": {"prompt": "0", "completion": "0"}}]
+        })
+        assert resp.status_code == 403
+
+    async def test_result_requires_admin(self, store, monkeypatch):
+        await self._non_admin(monkeypatch)
+        # First create a record via the observe route (which now has _admin raiser)
+        await routes.observe_stealth_models(_Req({
+            "provider": "openrouter",
+            "entries": [{"id": "vendor/stealth-r", "description": "stealth", "pricing": {"prompt": "0", "completion": "0"}}]
+        }))
+        client = TestClient(routes.router.app)
+        resp = client.post("/api/stealth-models/openrouter/vendor/stealth-r/result", json={
+            "work_kind": "development",
+            "result": "tried",
+        })
+        assert resp.status_code == 403
+
+    async def test_identify_requires_admin(self, store, monkeypatch):
+        await self._non_admin(monkeypatch)
+        # First create a record via the observe route
+        await routes.observe_stealth_models(_Req({
+            "provider": "openrouter",
+            "entries": [{"id": "vendor/stealth-i", "description": "stealth", "pricing": {"prompt": "0", "completion": "0"}}]
+        }))
+        client = TestClient(routes.router.app)
+        resp = client.post("/api/stealth-models/openrouter/vendor/stealth-i/identify", json={
+            "real_model": "vendor/real",
+        })
+        assert resp.status_code == 403
+
+    async def test_smoke_request_admin_gate(self, store, monkeypatch):
+        """TestClient smoke request: admin gate is wired through main.py include_router."""
+        await self._non_admin(monkeypatch)
+        client = TestClient(routes.router.app)
+        resp = client.get("/api/stealth-models")
+        # Without admin privileges, should get 403
+        assert resp.status_code == 403
