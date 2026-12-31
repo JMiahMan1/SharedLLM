@@ -101,12 +101,6 @@ class WeeklySummary:
             e.model for e in entries if e.model is not None
         }
 
-    def _monday_of_week(self, dt: datetime) -> str:
-        """Get the Monday date string for a given datetime."""
-        days_since_monday = (dt.weekday() - 0) % 7  # 0 = Monday
-        monday = dt - timedelta(days=days_since_monday)
-        return monday.strftime("%Y-%m-%d")
-
     @property
     def average_minutes_per_feature(self) -> float:
         if self.features_finished == 0:
