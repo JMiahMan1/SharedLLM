@@ -235,6 +235,69 @@ def test_reference_mode_needs_at_least_one_photo(client, monkeypatch):
     assert "ref_images" in resp.json()["message"]
 
 
+def test_reference_mode_can_animate_a_start_photo_without_initial_composition(client, monkeypatch):
+    seen = _patch_video_backend(
+        monkeypatch,
+        200,
+        {"status": "SUCCESS", "data": [{"b64_json": "U1RBUlQ="}]},
+    )
+    _do_not_schedule(monkeypatch)
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "hold each other close",
+            "start_image": _png_url(),
+            "face_profiles": _faces(),
+        },
+    )
+    assert started.status_code == 202
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+    assert client.get(f"/api/videos/jobs/{job_id}").json()["status"] == "SUCCESS"
+    wire = seen["json"]
+    assert wire["init_image"] == _TINY_PNG
+    assert "ref_images" not in wire
+    assert "composition_prompt" not in wire
+    assert wire["face_profiles"] == [[_TINY_PNG], [_TINY_PNG]]
+
+
+def test_start_photo_still_requires_both_face_profiles(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "start_image": _png_url()},
+    )
+    assert resp.status_code == 400
+    assert "face_profiles" in resp.json()["message"]
+
+
+def test_start_photo_cannot_be_mixed_with_reference_photos(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "move",
+            "start_image": _png_url(),
+            "ref_images": [_png_url()],
+            "face_profiles": _faces(),
+        },
+    )
+    assert resp.status_code == 400
+    assert "start_image" in resp.json()["message"]
+
+
+def test_start_photo_must_be_a_valid_image(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "start_image": "bad", "face_profiles": _faces()},
+    )
+    assert resp.status_code == 400
+    assert "start photo" in resp.json()["message"]
+
+
 def test_keyframes_mode_stitches_two_or_more_ordered_photos(client, monkeypatch):
     seen = _patch_video_backend(
         monkeypatch,

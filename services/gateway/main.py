@@ -15293,9 +15293,11 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
     """Validate a Beloved clip request and keep only the fields execution needs.
 
     ``mode`` is ``reference`` (1+ photos as style/content references, plus an
-    optional first frame) or ``keyframes`` (2+ photos, in order, stitched into
-    one motion). ``output_format`` is ``video`` (mp4/webm from the backend) or
-    ``gif`` (transcoded here, in memory).
+    optional first frame; or one ``start_image`` photo showing both spouses
+    directly, which is animated without initial reference composition) or
+    ``keyframes`` (2+ photos, in order, stitched into one motion).
+    ``output_format`` is ``video`` (mp4/webm from the backend) or ``gif``
+    (transcoded here, in memory).
     """
     mode = str(body.get("mode") or "").strip().lower()
     if mode not in ("reference", "keyframes"):
@@ -15346,6 +15348,14 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
     keyframes, error = _images("keyframes")
     if error:
         return None, error
+    start_image: bytes | None = None
+    if body.get("start_image") is not None:
+        raw_start = body.get("start_image")
+        if not isinstance(raw_start, str):
+            return None, "start_image must be one base64 image."
+        start_image, error = _video_image_bytes(raw_start)
+        if error:
+            return None, error.replace("A reference photo", "The start photo")
     # Every Beloved scene uses both saved spouse face profiles: exactly two
     # groups, each 1-4 photos, 8 in total. They are forwarded as base64 groups
     # (no filenames, no metadata) and stay in memory only.
@@ -15353,8 +15363,12 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
     if error:
         return None, error
     assert face_profiles is not None
-    if mode == "reference" and not ref_images:
-        return None, "ref_images needs at least one photo in reference mode."
+    if mode == "reference" and start_image is None and not ref_images:
+        return None, "ref_images or start_image needs at least one photo in reference mode."
+    if mode == "keyframes" and start_image is not None:
+        return None, "start_image is only used in reference mode."
+    if mode == "reference" and start_image is not None and ref_images:
+        return None, "Use either start_image or ref_images in reference mode, not both."
     if mode == "keyframes" and len(keyframes) < 2:
         return None, "keyframes needs at least two photos in keyframes mode."
     if mode == "reference" and keyframes:
@@ -15387,8 +15401,10 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["ref_images"] = ref_images
     if keyframes:
         payload["keyframes"] = keyframes
+    if start_image is not None:
+        payload["start_image"] = start_image
     payload["face_profiles"] = face_profiles
-    if mode == "reference":
+    if mode == "reference" and start_image is None:
         from services.gateway.video_prompt import build_composition_prompt
 
         payload["composition_prompt"] = build_composition_prompt(prompt, len(ref_images), len(face_profiles))
@@ -15540,6 +15556,8 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
         sent["keyframes"] = [base64.b64encode(frame).decode("ascii") for frame in sent["keyframes"]]
     if isinstance(sent.get("ref_images"), list):
         sent["ref_images"] = [base64.b64encode(frame).decode("ascii") for frame in sent["ref_images"]]
+    if isinstance(sent.get("start_image"), (bytes, bytearray)):
+        sent["init_image"] = base64.b64encode(bytes(sent["start_image"])).decode("ascii")
     if isinstance(sent.get("face_profiles"), list):
         # Each group goes over as base64 strings only: no filenames, no MIME,
         # nothing identifying beyond the pixels themselves. Never logged.
@@ -15586,6 +15604,7 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
             "composition_prompt": sent.get("composition_prompt"),
             "ref_images": sent.get("ref_images"),
             "keyframes": sent.get("keyframes"),
+            "init_image": sent.get("init_image"),
             "face_profiles": sent.get("face_profiles"),
             "duration_seconds": sent.get("duration_seconds"),
             "frames": sent.get("frames"),
