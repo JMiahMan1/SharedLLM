@@ -3877,6 +3877,26 @@ class DehydrationGuideIn(SQLModel):
     food_type: str
 
 
+class ShelfLifeIn(SQLModel):
+    method: str
+    packed_date: str | None = None
+    food: str = ""
+
+
+class JarsNeededIn(SQLModel):
+    food: str
+    jar_size: str
+    harvest_weight_lb: float
+
+
+class BlanchingGuideIn(SQLModel):
+    vegetable: str
+
+
+class BlanchingTimerIn(SQLModel):
+    vegetable: str
+
+
 @app.post("/preservation/canning/altitude-adjusted")
 def preservation_canning_altitude_adjusted(
     body: CanningAltitudeAdjustedIn,
@@ -4216,6 +4236,71 @@ def preservation_dehydration_guide(
         "preheat_step": result.preheat_step,
         "source": result.source,
     }
+
+
+@app.post("/preservation/shelf-life")
+def preservation_shelf_life(
+    body: ShelfLifeIn,
+    request: Request,
+):
+    """Shelf-life window and optional use-by date for a preservation method (catalog-sourced)."""
+    _user(request)
+    return preservation_tools.shelf_life(
+        method=body.method,
+        packed_date=body.packed_date,
+        food=body.food,
+    )
+
+
+@app.post("/preservation/jars-needed")
+def preservation_jars_needed(
+    body: JarsNeededIn,
+    request: Request,
+):
+    """Estimate jars needed for a harvest weight (USDA/NCHFP yield estimates; refuses unknown foods)."""
+    _user(request)
+    return preservation_tools.jars_needed(
+        food=body.food,
+        jar_size=body.jar_size,
+        harvest_weight_lb=body.harvest_weight_lb,
+    )
+
+
+@app.post("/preservation/blanching")
+def preservation_blanching_guide(
+    body: BlanchingGuideIn,
+    request: Request,
+):
+    """Blanching time and prep for freezing a vegetable (NCHFP; refuses unknown vegetables)."""
+    _user(request)
+    return preservation_tools.blanching_guide(vegetable=body.vegetable)
+
+
+@app.post("/preservation/blanching/start-timer")
+async def preservation_blanching_start_timer(
+    body: BlanchingTimerIn,
+    request: Request,
+):
+    """Start a blanching timer for a vegetable. Minutes are looked up here, never taken from the browser."""
+    user = _user(request)
+    result = preservation_tools.blanching_guide(vegetable=body.vegetable)
+    minutes = result["minutes"]
+    if minutes <= 0:
+        raise preservation_tools.PreservationError(
+            f"{result['label']} does not need a blanching timer ({result['prep']})."
+        )
+    # Format duration: keep halves readable (e.g. 1.5 min -> 90s) using seconds.
+    total_seconds = round(minutes * 60)
+    duration_str = f"{total_seconds}s" if total_seconds % 60 else f"{total_seconds // 60}m"
+    scheduled = await _schedule_timer(
+        user=user,
+        title=f"Blanching: {result['label']}",
+        duration_str=duration_str,
+        url="/garden",
+        role=_role(request),
+        is_admin=_is_admin(request),
+    )
+    return {"scheduled": scheduled, "timer_minutes": minutes, "vegetable": result["vegetable"], "label": result["label"]}
 
 
 @app.get("/preservation/supplies")

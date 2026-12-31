@@ -1194,6 +1194,38 @@ async def garden_dehydration_guide(request: Request):
     return await _call("POST", "/preservation/dehydration", json=body, headers=headers)
 
 
+@router.post("/preservation/shelf-life")
+async def garden_preservation_shelf_life(request: Request):
+    """Shelf-life window and optional use-by date for a preservation method."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/shelf-life", json=body, headers=headers)
+
+
+@router.post("/preservation/jars-needed")
+async def garden_preservation_jars_needed(request: Request):
+    """Estimate jars needed for a harvest weight."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/jars-needed", json=body, headers=headers)
+
+
+@router.post("/preservation/blanching")
+async def garden_preservation_blanching(request: Request):
+    """Blanching time and prep for freezing a vegetable."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/blanching", json=body, headers=headers)
+
+
+@router.post("/preservation/blanching/start-timer")
+async def garden_preservation_blanching_start_timer(request: Request):
+    """Start a blanching timer for a vegetable (minutes looked up server-side)."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/blanching/start-timer", json=body, headers=headers)
+
+
 @router.get("/preservation/supplies")
 async def garden_preservation_supplies(request: Request):
     """Export supplies and tools from the preservation catalog."""
