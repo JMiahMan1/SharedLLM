@@ -353,6 +353,23 @@ describe('BelovedVideoStudio', () => {
       expect(screen.queryByTestId('beloved-video-faces')).not.toBeInTheDocument();
     });
 
+    it('waits for saved face profiles before allowing a clip to start', async () => {
+      const onCancel = vi.fn();
+      const onMake = vi.fn();
+      const view = render(
+        <BelovedVideoStudio photos={photos} faceProfilesLoading onCancel={onCancel} onMake={onMake} />,
+      );
+      fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Move naturally' } });
+      expect(screen.getByTestId('beloved-video-faces-loading')).toBeInTheDocument();
+      expect(screen.getByTestId('beloved-video-make')).toBeDisabled();
+      view.rerender(
+        <BelovedVideoStudio photos={photos} faceProfiles={faces} onCancel={onCancel} onMake={onMake} />,
+      );
+      await waitFor(() => expect(screen.getByTestId('beloved-video-make')).toBeEnabled());
+      expect(screen.queryByTestId('beloved-video-faces-loading')).not.toBeInTheDocument();
+      expect(screen.getByTestId('beloved-video-faces')).toHaveAttribute('aria-pressed', 'true');
+    });
+
     it('uses saved face profiles by default and sends them with the job', async () => {
       await openWithFaces();
       const toggle = screen.getByTestId('beloved-video-faces');
