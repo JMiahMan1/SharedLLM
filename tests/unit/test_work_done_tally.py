@@ -113,6 +113,8 @@ def test_daily_summary_sums_varying_durations():
     summary = DailySummary(date="2026-12-30", entries=[entry1, entry2])
 
     assert summary.total_minutes == 75.0
+    assert summary.total_commits == 3
+    assert summary.total_lines == 30
     assert summary.features_finished == 2
     assert summary.average_minutes_per_feature == 37.5
 
