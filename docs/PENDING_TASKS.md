@@ -890,17 +890,6 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   sharing core UI/auth/E2EE libraries with isolated `applicationId`, launcher
   icons, deep links, and notification channels.
 
-### Raven capability gaps (done 2026-12-21)
-
-(The section `docs/RAVEN_LEARNING_MEMORY.md` points at.) Implemented from
-`docs/RAVEN_HARNESS.md` "Next": waypoint checkpoints with rollback
-(workspace_runtime git waypoint endpoints + agent-loop checkpoint waypoint
-records/rollback helper), hung-inference cancel/retry (timeout-wrapped
-inference with retry), and a harness benchmark
-(`scripts/benchmark_raven_harness.py`, Raven missions vs opencode/kat-coder on
-the same tasks). Job persistence and tiered locks already shipped (ADR 005/010
-implemented differently). Owner: gateway + workspace_runtime.
-
 ### Fun & delight (gateway + execution + ui)
 
 - Collaborative trivia/quiz nights: **Shipped (2026-12-21):**
@@ -965,6 +954,22 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 
 ## Recently closed (kept for traceability)
 
+- Raven capability gaps shipped (2026-12-21): waypoint checkpoints with
+  rollback (`services/gateway/mission_waypoints.py` record/select/checkpoint
+  round-trip; `POST /git/waypoint/create` and `POST /git/waypoint/rollback` in
+  `services/workspace_runtime/git_ops.py`; agent-loop
+  `_rollback_mission_waypoint()` with waypoints persisted in the Redis
+  checkpoint in `services/gateway/agent_loop.py`), hung-inference cancel/retry
+  (`execute_inference_with_kill()` wrapped with
+  `asyncio.wait_for(..., timeout=RAVEN_HUNG_INFERENCE_TIMEOUT_S)` in
+  `services/gateway/agent_loop.py`, default from `RAVEN_HUNG_THRESHOLD` in
+  `services/gateway/config.py`), and a harness benchmark
+  (`scripts/benchmark_raven_harness.py`, Raven missions vs opencode/kat-coder on
+  the same tasks, summary JSON). Tests:
+  `services/gateway/tests/test_mission_waypoints.py`,
+  `services/gateway/tests/test_raven_hung_inference.py` and
+  `tests/unit/test_benchmark_raven_harness.py` -- all pass. Owner: gateway +
+  workspace_runtime.
 - Wake-word evaluation made runnable over held-out test WAVs (no silent mock):
   `services/wake_word/evaluate.py` now scores real clips via an injectable
   frame scorer (or TFLite runtime when available), computes FA/hour with
