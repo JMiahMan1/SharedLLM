@@ -78,10 +78,10 @@ class TestModelResolutionAudit:
         monkeypatch.setattr(op, "_http_json", tags_only)
         session = await op.create_session(user="tester")
         await op.append_message(session["id"], "user", "hello")
-        with pytest.raises(op.AllModelsFailedError):
-            await op.run_turn(session["id"], user="tester", settings=settings)
+        result = await op.run_turn(session["id"], user="tester", settings=settings)
+        assert result["waiting"] is True
         resolution = [f for n, f in audit_log if n == "curator_operator.model_resolution"]
-        assert resolution and resolution[0]["outcome"] == "no_eligible_models"
+        assert resolution and resolution[0]["outcome"] == "waiting_for_models"
 
     async def test_all_models_failed_during_generation_audited(self, redis_store, audit_log, monkeypatch: pytest.MonkeyPatch):
         """When candidates exist but all fail during generation, model_resolution with outcome='all_models_failed' must be emitted."""

@@ -987,11 +987,26 @@ async def run_turn(session_id: str, *, user: str, settings: dict[str, Any], prom
 
     primary, chain, reason = await resolve_models(settings, session_id)
     if primary is None:
-        _audit("curator_operator.model_resolution", user=user, session_id=session_id, outcome="no_eligible_models")
-        raise AllModelsFailedError(
-            "No eligible models available. Check the local model server is running and reachable "
-            "(llm_local_url setting), and review the operator model policy."
+        # No eligible models - this is not an error if the operator is still
+        # starting up or waiting for models to become available. Mark as 'waiting'
+        # rather than 'failed' so the UI shows "working is not stuck".
+        _audit(
+            "curator_operator.model_resolution",
+            user=user,
+            session_id=session_id,
+            outcome="waiting_for_models",
         )
+        _emit_evaluation(
+            "model_waiting", {"session_id": session_id, "outcome": "waiting_for_models"}
+        )
+        return {
+            "message": {"role": "assistant", "content": "Waiting for models to become available..."},
+            "resolved_model": None,
+            "resolved_provider": None,
+            "selection_reason": "waiting_for_models",
+            "fallbacks": [],
+            "waiting": True,
+        }
     fallbacks: list[dict[str, Any]] = []
     errors: list[str] = []
     for candidate in chain:
