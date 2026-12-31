@@ -903,6 +903,36 @@ const Identity = () => {
                 }}
               />
               <IntegrationTile 
+                name="Instagram" 
+                icon={Globe} 
+                color="rose" 
+                userData={fullUser}
+                configKeys={{
+                  "Instagram Account ID": "instagram_account_id",
+                  "Access Token": "instagram_access_token"
+                }}
+              />
+              <IntegrationTile 
+                name="Facebook" 
+                icon={Globe} 
+                color="blue" 
+                userData={fullUser}
+                configKeys={{
+                  "Facebook Page ID": "facebook_page_id",
+                  "Access Token": "facebook_access_token"
+                }}
+              />
+              <IntegrationTile 
+                name="Threads" 
+                icon={Globe} 
+                color="slate" 
+                userData={fullUser}
+                configKeys={{
+                  "Threads User ID": "threads_user_id",
+                  "Access Token": "threads_access_token"
+                }}
+              />
+              <IntegrationTile 
                 name="Skylight" 
                 icon={Calendar} 
                 color="purple" 
