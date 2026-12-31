@@ -7,9 +7,9 @@ product.
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class CallKind(str, Enum):
+class CallKind(StrEnum):
     VOICE = "voice"
     VIDEO = "video"

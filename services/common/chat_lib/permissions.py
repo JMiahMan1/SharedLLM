@@ -7,14 +7,15 @@ never encodes product roles or identities.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Mapping, Protocol, runtime_checkable
+from enum import StrEnum
+from typing import Any, Protocol, runtime_checkable
 
 from services.common.chat_lib.scope import Scope
 
 
-class Permission(str, Enum):
+class Permission(StrEnum):
     """A capability the library can ask a policy about.
 
     Chat comes first. Call and drop-in permissions are named now so the same
@@ -69,11 +70,11 @@ class AccessDecision:
     reason: str = ""
 
     @classmethod
-    def allow(cls, permission: Permission, reason: str = "allowed") -> "AccessDecision":
+    def allow(cls, permission: Permission, reason: str = "allowed") -> AccessDecision:
         return cls(allowed=True, permission=permission, reason=reason)
 
     @classmethod
-    def deny(cls, permission: Permission, reason: str = "denied") -> "AccessDecision":
+    def deny(cls, permission: Permission, reason: str = "denied") -> AccessDecision:
         return cls(allowed=False, permission=permission, reason=reason)
 
 

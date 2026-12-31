@@ -27,7 +27,6 @@ from services.common.chat_lib import (
     assert_separate_scopes,
 )
 
-
 # --- Neutrality ---------------------------------------------------------------
 
 

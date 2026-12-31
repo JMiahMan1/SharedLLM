@@ -6,19 +6,20 @@ purpose: real storage and transport stay in the product that owns the scope.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Mapping
+from enum import StrEnum
+from typing import Any
 
 from services.common.chat_lib.scope import Scope, assert_same_scope
 
 
-class ConversationKind(str, Enum):
+class ConversationKind(StrEnum):
     DIRECT = "direct"
     GROUP = "group"
 
 
-class MessageKind(str, Enum):
+class MessageKind(StrEnum):
     TEXT = "text"
     SYSTEM = "system"
     IMAGE = "image"

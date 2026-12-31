@@ -6,9 +6,9 @@ permission model but is modeled separately so products can grant it explicitly.
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class DropInKind(str, Enum):
+class DropInKind(StrEnum):
     AUDIO = "audio"
     VIDEO = "video"

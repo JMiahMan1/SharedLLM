@@ -7,8 +7,9 @@ address a resource that belongs to a different scope.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Generic, Mapping, TypeVar
+from typing import Any, Generic, TypeVar
 
 from services.common.chat_lib.chat import ConversationRef
 from services.common.chat_lib.permissions import AccessDecision, Actor, Permission, Policy
