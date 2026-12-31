@@ -172,7 +172,6 @@ async def test_redis_round_trip_and_raven_payload():
         RAVEN_LESSONS_REDIS_KEY,
         load_lessons_from_redis,
         record_lesson_to_redis,
-        save_lessons_to_redis,
     )
 
     redis = fakeredis.FakeRedis(decode_responses=True)

@@ -37,9 +37,9 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from services.common import audit as audit_mod
+from services.gateway import curator_lessons as _lessons
 from services.gateway import harness_bridge as _bridge
 from services.gateway import llm_providers, workspace_api
-from services.gateway import curator_lessons as _lessons
 
 log = logging.getLogger(__name__)
 

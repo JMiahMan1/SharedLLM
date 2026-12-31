@@ -30,9 +30,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 LESSONS_SCHEMA_VERSION = 1
 
@@ -125,7 +126,7 @@ class RepairRecord:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any] | None) -> "RepairRecord":
+    def from_dict(cls, data: Mapping[str, Any] | None) -> RepairRecord:
         if not data:
             return cls()
         if not isinstance(data, Mapping):
@@ -185,7 +186,7 @@ class LessonRecord:
         return data
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "LessonRecord":
+    def from_dict(cls, data: Mapping[str, Any]) -> LessonRecord:
         if not isinstance(data, Mapping):
             raise ValueError("lesson record must be an object")
         rec = cls(
@@ -461,7 +462,7 @@ RAVEN_LESSONS_REDIS_KEY = "raven:curator:lessons"
 async def _redis_get(redis, key: str):
     # Support both sync redis clients (project default, via to_thread) and
     # async redis clients (agent_loop uses an async redis seam).
-    get = getattr(redis, "get")
+    get = redis.get
     import asyncio
     import inspect
     if inspect.iscoroutinefunction(get):
@@ -470,7 +471,7 @@ async def _redis_get(redis, key: str):
 
 
 async def _redis_set(redis, key: str, value: str):
-    set_fn = getattr(redis, "set")
+    set_fn = redis.set
     import asyncio
     import inspect
     if inspect.iscoroutinefunction(set_fn):
