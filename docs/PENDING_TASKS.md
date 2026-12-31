@@ -756,8 +756,15 @@ existing Nextcloud private calendars need migration.
   the shared library below): playful touches in chat and calls that fit the
   couple. Done means: designed from real screenshots, and every part can be
   switched on in family chat too.
-- Anniversary/milestone timelines: special-day reminders exist device-side;
-  add a server-side timeline view. Owner: gateway + ui.
+- Anniversary/milestone timelines: **Shipped (2026-12-22, verified 2026-12-30):**
+  server-side CRUD and a server-side timeline view exist (`GET/POST/PUT/DELETE
+  /api/private-chat/chats/{token}/beloved/milestones` in
+  `services/gateway/beloved.py`, store in
+  `services/gateway/beloved_studies.py`, UI timeline at
+  `services/ui/src/components/chat/beloved/MilestonesSection.tsx` wired from
+  `BelovedPage.tsx`/`BelovedSections.tsx`). Evidence:
+  `services/gateway/tests/test_beloved_studies.py` (milestones cases) and
+  `services/ui/src/components/chat/beloved/MilestonesSection.test.tsx`.
 
 ### Kids & guardianship (identity + gateway + agent)
 
@@ -796,8 +803,7 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   `services/garden/tests/test_plant_experiments_journal.py`). Owner: garden +
   gateway + rag + ui.
 - Preserving tools, second part: log a finished batch into the Put-Up Pantry in
-  one tap, jars needed for a harvest weight, shelf-life dates, blanching timer,
-  and a root-cellar curing tracker. Owner: garden + ui.
+  one tap, and a root-cellar curing tracker. Owner: garden + ui.
 
 ## P2 — platform & fun
 
@@ -900,6 +906,15 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   Still open: karaoke lyrics need a real lyrics provider (TV stage/queue mode
   exist), and avatar/persona modes are tracked under Kids & growth.
 
+- Marriage & Beloved anniversary/milestone timeline (gateway + ui): server-side
+  CRUD plus a server-side timeline view for the couple's milestones (sorted,
+  with past/today/upcoming state) confirmed present and tested. Evidence:
+  `services/gateway/beloved.py` (`/milestones` routes),
+  `services/gateway/beloved_studies.py` (milestone store),
+  `services/ui/src/components/chat/beloved/MilestonesSection.tsx` (timeline view),
+  `services/ui/src/components/chat/beloved/BelovedPage.tsx` (wired). Tests:
+  `services/gateway/tests/test_beloved_studies.py`,
+  `services/ui/src/components/chat/beloved/MilestonesSection.test.tsx`.
 - Platform (gateway + identity + scripts) — done points closed (2026-12-30,
   verified by running the suites on this branch): unified login/SSO delegated
   per-service permissions (guest chat-only, guardian-limited) live in
@@ -935,6 +950,19 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   `services/tests/test_credential_sanitization.py` (10)). Still open in the
   item: Windows Jarvis for family PCs (waits for a Windows PC, code-signing
   certificate and a real-PC verification pass).
+- Garden Phase 9 preserving planning tools (second part, three points): jars
+  needed for a harvest weight (USDA/NCHFP yield estimates, refuses unknown
+  foods), shelf-life dates (catalog method window with optional packed-date
+  use-by calculation, alias-aware), and a blanching guide plus looked-up
+  blanching timer for freezing vegetables (NCHFP times, refuses unknown
+  vegetables; 0-minute/no-blanch cases handled). Evidence:
+  `services/garden/preservation_tools.py` (shelf_life, jars_needed,
+  blanching_guide + catalog data), `services/garden/preservation_combos.json`
+  (yield_lb_per_jar, blanching_times), `services/garden/main.py` and
+  `services/gateway/garden_routes.py` (endpoints/proxy). Tests:
+  `services/garden/tests/test_preservation_planning_tools.py`. Still open:
+  log a finished batch into the Put-Up Pantry in one tap, and a root-cellar
+  curing tracker.
 - Garden Phase 9 seed vault, seed reviews & price checks, and flavor/health
   backends are implemented and tested (garden + gateway + ui): `seed_packets`,
   `seed_reviews`, `seed_price_checks` tables/schemas and the SSRF-safe
