@@ -756,8 +756,15 @@ existing Nextcloud private calendars need migration.
   the shared library below): playful touches in chat and calls that fit the
   couple. Done means: designed from real screenshots, and every part can be
   switched on in family chat too.
-- Anniversary/milestone timelines: special-day reminders exist device-side;
-  add a server-side timeline view. Owner: gateway + ui.
+- Anniversary/milestone timelines: **Shipped (2026-12-22, verified 2026-12-30):**
+  server-side CRUD and a server-side timeline view exist (`GET/POST/PUT/DELETE
+  /api/private-chat/chats/{token}/beloved/milestones` in
+  `services/gateway/beloved.py`, store in
+  `services/gateway/beloved_studies.py`, UI timeline at
+  `services/ui/src/components/chat/beloved/MilestonesSection.tsx` wired from
+  `BelovedPage.tsx`/`BelovedSections.tsx`). Evidence:
+  `services/gateway/tests/test_beloved_studies.py` (milestones cases) and
+  `services/ui/src/components/chat/beloved/MilestonesSection.test.tsx`.
 
 ### Kids & guardianship (identity + gateway + agent)
 
@@ -930,6 +937,15 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 
 ## Recently closed (kept for traceability)
 
+- Marriage & Beloved anniversary/milestone timeline (gateway + ui): server-side
+  CRUD plus a server-side timeline view for the couple's milestones (sorted,
+  with past/today/upcoming state) confirmed present and tested. Evidence:
+  `services/gateway/beloved.py` (`/milestones` routes),
+  `services/gateway/beloved_studies.py` (milestone store),
+  `services/ui/src/components/chat/beloved/MilestonesSection.tsx` (timeline view),
+  `services/ui/src/components/chat/beloved/BelovedPage.tsx` (wired). Tests:
+  `services/gateway/tests/test_beloved_studies.py`,
+  `services/ui/src/components/chat/beloved/MilestonesSection.test.tsx`.
 - Garden Phase 9 seed vault, seed reviews & price checks, and flavor/health
   backends are implemented and tested (garden + gateway + ui): `seed_packets`,
   `seed_reviews`, `seed_price_checks` tables/schemas and the SSRF-safe
