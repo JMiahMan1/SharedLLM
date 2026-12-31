@@ -302,6 +302,12 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "malwarebazaar_key_enc", "ALTER TABLE user ADD COLUMN malwarebazaar_key_enc VARCHAR"),
     ("user", "google_books_key_enc", "ALTER TABLE user ADD COLUMN google_books_key_enc VARCHAR"),
     ("user", "book_metadata", "ALTER TABLE user ADD COLUMN book_metadata VARCHAR"),
+    ("user", "instagram_account_id", "ALTER TABLE user ADD COLUMN instagram_account_id VARCHAR"),
+    ("user", "instagram_access_token_enc", "ALTER TABLE user ADD COLUMN instagram_access_token_enc VARCHAR"),
+    ("user", "facebook_page_id", "ALTER TABLE user ADD COLUMN facebook_page_id VARCHAR"),
+    ("user", "facebook_access_token_enc", "ALTER TABLE user ADD COLUMN facebook_access_token_enc VARCHAR"),
+    ("user", "threads_user_id", "ALTER TABLE user ADD COLUMN threads_user_id VARCHAR"),
+    ("user", "threads_access_token_enc", "ALTER TABLE user ADD COLUMN threads_access_token_enc VARCHAR"),
     ("user", "is_test_account", "ALTER TABLE user ADD COLUMN is_test_account BOOLEAN NOT NULL DEFAULT 0"),
     ("apikey", "key_hash", "ALTER TABLE apikey ADD COLUMN key_hash VARCHAR"),
     ("apikey", "key_prefix", "ALTER TABLE apikey ADD COLUMN key_prefix VARCHAR"),
@@ -1651,6 +1657,18 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
         forbidden_branches=[] if household else forbidden_branch_list(user.forbidden_branches),
         huggingface_token=None if household else (
             decrypt(user.huggingface_token_enc) if user.huggingface_token_enc else None
+        ),
+        instagram_account_id=None if household else user.instagram_account_id,
+        instagram_access_token=None if household else (
+            decrypt(user.instagram_access_token_enc) if user.instagram_access_token_enc else None
+        ),
+        facebook_page_id=None if household else user.facebook_page_id,
+        facebook_access_token=None if household else (
+            decrypt(user.facebook_access_token_enc) if user.facebook_access_token_enc else None
+        ),
+        threads_user_id=None if household else user.threads_user_id,
+        threads_access_token=None if household else (
+            decrypt(user.threads_access_token_enc) if user.threads_access_token_enc else None
         ),
         malwarebazaar_key=household_default[abuse_ch.SERVICE][abuse_ch.FIELD],
         book_metadata=book_metadata_for(session, user),
@@ -5774,6 +5792,8 @@ def _test_connection_client(service: str, config: dict):
     Audiobookshelf, Music Assistant, Skylight) keep ``get_client_insecure()``
     for their self-signed certificates (services/common/http.py).
     """
+    if service in ("Instagram", "Facebook", "Threads"):
+        return get_client()
     url = {
         "GitHub": config.get("github_url") or "https://api.github.com",
         "GitLab": config.get("gitlab_url") or "https://gitlab.com",
@@ -5977,6 +5997,62 @@ async def test_connection(req: dict, session: Session = Depends(get_session), ad
                 if resp.status == 200:
                     return {"status": "SUCCESS", "message": "Connected to Music Assistant"}
                 return {"status": "ERROR", "message": f"Music Assistant returned {resp.status}: {(await resp.text())[:100]}"}
+
+            elif service == "Instagram":
+                token = config.get("instagram_access_token")
+                account_id = (config.get("instagram_account_id") or "").strip()
+                if not token:
+                    return {"status": "ERROR", "message": "Instagram access token is required"}
+                # Graph API: verify token by reading the IG user identity. Works for
+                # Instagram Graph (Business/Creator) long-lived tokens.
+                target = account_id or "me"
+                resp = await client.get(
+                    f"https://graph.facebook.com/v20.0/{target}",
+                    params={"fields": "id,username", "access_token": token},
+                    timeout=aiohttp.ClientTimeout(total=8.0),
+                )
+                if resp.status == 200:
+                    data = await resp.json()
+                    name = data.get("username") or data.get("id") or "account"
+                    return {"status": "SUCCESS", "message": f"Connected to Instagram as {name}"}
+                body = (await resp.text())[:160]
+                return {"status": "ERROR", "message": f"Instagram returned {resp.status}: {body}"}
+
+            elif service == "Facebook":
+                token = config.get("facebook_access_token")
+                page_id = (config.get("facebook_page_id") or "").strip()
+                if not token:
+                    return {"status": "ERROR", "message": "Facebook access token is required"}
+                target = page_id or "me"
+                resp = await client.get(
+                    f"https://graph.facebook.com/v20.0/{target}",
+                    params={"fields": "id,name", "access_token": token},
+                    timeout=aiohttp.ClientTimeout(total=8.0),
+                )
+                if resp.status == 200:
+                    data = await resp.json()
+                    name = data.get("name") or data.get("id") or "account"
+                    return {"status": "SUCCESS", "message": f"Connected to Facebook as {name}"}
+                body = (await resp.text())[:160]
+                return {"status": "ERROR", "message": f"Facebook returned {resp.status}: {body}"}
+
+            elif service == "Threads":
+                token = config.get("threads_access_token")
+                user_id = (config.get("threads_user_id") or "").strip()
+                if not token:
+                    return {"status": "ERROR", "message": "Threads access token is required"}
+                target = user_id or "me"
+                resp = await client.get(
+                    f"https://graph.threads.net/v1.0/{target}",
+                    params={"fields": "id,username", "access_token": token},
+                    timeout=aiohttp.ClientTimeout(total=8.0),
+                )
+                if resp.status == 200:
+                    data = await resp.json()
+                    name = data.get("username") or data.get("id") or "account"
+                    return {"status": "SUCCESS", "message": f"Connected to Threads as {name}"}
+                body = (await resp.text())[:160]
+                return {"status": "ERROR", "message": f"Threads returned {resp.status}: {body}"}
 
             return {"status": "ERROR", "message": f"Service {service} not testable yet"}
 
