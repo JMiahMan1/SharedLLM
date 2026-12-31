@@ -307,7 +307,6 @@ async def test_submit_includes_prior_history_for_harness(tmp_path, monkeypatch):
     assert "prior session" in out["summary"]
 
 
-
 async def test_submit_without_history_leaves_prior_fields_empty(tmp_path, monkeypatch):
     """A submitting harness with no sessions reports zero history, not an error."""
     monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
