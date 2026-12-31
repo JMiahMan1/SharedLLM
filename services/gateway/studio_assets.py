@@ -15,7 +15,7 @@ BELOVED_ONLY_MODELS = frozenset({
     "ltx-2.5-studio-vivid-int8",
 })
 BELOVED_ONLY_LORAS = frozenset({
-    "warpedfunbags_i2v_ltxv25",
+    "studio_i2v_motion",
     "her_form_ltx",
     "swift_motion_ltx",
     "sulphur_kissing",

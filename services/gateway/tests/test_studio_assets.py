@@ -12,9 +12,9 @@ def test_beloved_only_models_and_loras_are_recognized_in_common_shapes():
     assert studio_assets.is_beloved_only_model("models/ltx-2.5-studio-vivid-int8.safetensors")
     assert not studio_assets.is_beloved_only_model("ltx-2.5-22b-distilled--q4_k_m")
 
-    assert studio_assets.is_beloved_only_lora("WarpedFunbags_I2V_LTXV25")
+    assert studio_assets.is_beloved_only_lora("studio_i2v_motion")
     assert studio_assets.is_beloved_only_lora("/router-models/companions/lora/Her_Form_LTX.safetensors")
-    assert studio_assets.is_beloved_only_lora('[{"name": "warpedfunbags_i2v_ltxv25", "strength": 0.8}]')
+    assert studio_assets.is_beloved_only_lora('[{"name": "studio_i2v_motion", "strength": 0.8}]')
     assert studio_assets.is_beloved_only_lora("swift_motion_ltx, add_detail")
     assert not studio_assets.is_beloved_only_lora("add_detail, better_human_motion_ltx")
 
@@ -23,7 +23,7 @@ def test_forbidden_reason_keeps_generic_media_allowed():
     assert studio_assets.forbidden_reason(model="ltx-2.5-studio-kova-int8") == (
         "That model is reserved for Beloved."
     )
-    assert studio_assets.forbidden_reason(lora="WarpedFunbags_I2V_LTXV25") == (
+    assert studio_assets.forbidden_reason(lora="studio_i2v_motion") == (
         "That add-on is reserved for Beloved."
     )
     assert studio_assets.forbidden_reason(model="ltx-2.5-22b-distilled--q4_k_m", lora="add_detail") == ""
