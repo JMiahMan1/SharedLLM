@@ -100,7 +100,7 @@ def build_router(
         before = _read(session)
         if body.auth == "password" and not body.admin_user.strip():
             raise HTTPException(status_code=422, detail="Enter the administrator's name")
-        secret = body.secret.strip() if body.auth == "key" else body.secret
+        secret = body.secret.strip() if body.auth == "api_key" else body.secret
         if secret:
             sealed = encrypt(secret)
         elif before.get(SECRET_KEY) and _same_server(before.get(URL_KEY, ""), root) and before.get(AUTH_KEY, "api_key") == body.auth:
@@ -118,9 +118,15 @@ def build_router(
             row.value = value
             session.add(row)
         session.commit()
+        def _values_match(a: str, b: str, k: str) -> bool:
+            """Return True if two stored values match, handling Fernet non-determinism for SECRET_KEY."""
+            if k == "SECRET_KEY":
+                return decrypt(a) == decrypt(b)
+            return a == b
+
         audit(
             request, session, "chamilo.connection.save", "chamilo", actor=user,
-            changes=[{"field": key, "change": "changed"} for key in KEYS if before.get(key, "") != values[key]],
+            changes=[{"field": key, "change": "changed"} for key in KEYS if not _values_match(before.get(key, ""), values.get(key, ""), key)],
         )
         return _public(session)
 
