@@ -8,7 +8,6 @@ model whose price is not zero is never free however the old text reads.
 """
 from __future__ import annotations
 
-import time
 from datetime import UTC, datetime
 
 import fakeredis

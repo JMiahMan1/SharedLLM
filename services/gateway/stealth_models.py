@@ -39,7 +39,7 @@ import json
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass  # noqa: F401
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
@@ -181,9 +181,7 @@ def _free_flag(entry: dict[str, Any]) -> bool | None:
                         zero += 1
                 except (TypeError, ValueError):
                     pass
-        if seen and zero == seen:
-            return True
-        return False
+        return bool(seen and zero == seen)
     tag = _text(entry, "tag", "tier").lower()
     if tag in {"free", "free-tier", "free tier"}:
         return True

@@ -156,6 +156,7 @@ from services.gateway import (
     recipe_images,
     room_presence,
     route_volume,
+    stealth_model_routes,
     todo_routes,
     vacuum_routes,
     voice_hold_music_routes,
@@ -265,7 +266,6 @@ from services.gateway.prompts import (
 from services.gateway.redact import redact_url
 from services.gateway.schemas import ResolvedCredentials, StorageIndexRequest, StorageListRequest
 from services.gateway.skylight_scope import ChoreScopeError, resolve_chore_scope
-from services.gateway import stealth_model_routes
 from services.gateway.studio import routes as studio_routes
 from services.gateway.tool_registry import SVC_ALPACA_SD, SVC_EXECUTION, SVC_WORKSPACE, get_tool_schemas, hub_tool_guide, tool_catalog
 from services.gateway.trainer import routes as trainer_routes
