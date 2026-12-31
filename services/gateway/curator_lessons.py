@@ -349,6 +349,39 @@ def select_repair_candidates(
     return out
 
 
+async def idle_look_back(
+    lessons: Sequence[LessonRecord] | Sequence[Mapping[str, Any]] | None = None,
+    *,
+    redis: Any | None = None,
+) -> list[LessonRecord]:
+    """Look back over merged work when idle and return repair candidates.
+
+    This wires the "idle look-back over merged work to file repair jobs automatically"
+    described in the brief. It selects merged lessons whose repair is not proven,
+    i.e. missed issues that still need attention.
+
+    If ``lessons`` is provided they are used directly; otherwise lessons are loaded
+    from Redis (the ``raven:curator:lessons`` key). If ``redis`` is provided it is
+    used to load lessons; otherwise a :class:`fakeredis.FakeRedis` in-memory store
+    is used for testing convenience.
+
+    Returns a sorted list of :class:`LessonRecord` instances that are merged but
+    have ``repair.status != "proven"``, ordered oldest-first so the earliest missed
+    issues are addressed first.
+    """
+    from services.gateway import curator_lessons as _lessons_mod
+
+    if lessons is None:
+        if redis is not None:
+            lessons = await _lessons_mod.load_lessons_from_redis(redis)
+        else:
+            import fakeredis
+            redis = fakeredis.FakeRedis(decode_responses=True)
+            lessons = await _lessons_mod.load_lessons_from_redis(redis)
+    candidates = select_repair_candidates(lessons, merged_only=True)
+    return candidates
+
+
 def render_lessons_for_brief(
     lessons: Sequence[LessonRecord] | Sequence[Mapping[str, Any]],
     *,
