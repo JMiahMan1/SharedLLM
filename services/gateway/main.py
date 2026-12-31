@@ -15347,7 +15347,10 @@ def _video_backend_error_message(status: int, body: Any) -> str:
                 break
     text = str(raw or "").strip()
     lowered = text.lower()
-    if any(marker in lowered for marker in ("failed to allocate memory", "out of memory", "cuda malloc", "cudamalloc", "oom")):
+    if any(marker in lowered for marker in (
+        "failed to allocate memory", "out of memory", "cuda malloc", "cudamalloc", "oom",
+        "diffusion compute failed",
+    )):
         return "The video render ran out of memory on the local GPUs. Try a shorter clip, a smaller size, or fewer add-ons."
     if "timed out" in lowered or "timeout" in lowered:
         return "The video render timed out before it finished. Try a shorter clip or a smaller size."

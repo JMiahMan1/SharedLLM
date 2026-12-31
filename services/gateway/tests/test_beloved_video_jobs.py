@@ -1008,6 +1008,17 @@ def test_video_backend_errors_are_specific_and_actionable(client, monkeypatch):
     assert "ran out of memory" in oom_view["message"]
     assert "shorter clip" in oom_view["message"]
 
+    _patch_video_backend(monkeypatch, 502, {
+        "code": "generation_failed",
+        "message": "line 113, column 14: diffusion compute failed",
+    })
+    compute = client.post("/api/videos/jobs", json=base)
+    _run_job(compute.json()["job_id"])
+    compute_view = client.get(f"/api/videos/jobs/{compute.json()['job_id']}").json()
+    assert compute_view["status"] == "FAILURE"
+    assert "ran out of memory" in compute_view["message"]
+    assert "smaller size" in compute_view["message"]
+
     _patch_video_backend(monkeypatch, 502, {"detail": "The start photo could not be read."})
     readable = client.post("/api/videos/jobs", json=base)
     _run_job(readable.json()["job_id"])
