@@ -101,7 +101,7 @@ def test_validate_selected_loras_accepts_only_exact_catalog_names():
 def test_format_catalog_for_prompt_uses_live_labels_and_descriptions():
     catalog = video_loras.normalize_lora_catalog({"loras": _CATALOG})
     text = video_loras.format_catalog_for_prompt(catalog)
-    assert "- kiss_addon: Kissing — Gentle couple kissing and embrace motion." in text
+    assert "- kiss_addon: Kissing - Gentle couple kissing and embrace motion." in text
     assert "still_addon" not in text
     assert "wrong_model_addon" not in text
 

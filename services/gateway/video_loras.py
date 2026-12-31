@@ -164,7 +164,7 @@ def format_catalog_for_prompt(catalog: list[dict[str, Any]] | None) -> str:
             continue
         label = str(entry.get("label") or name.replace("_", " ")).strip()
         about = " ".join(str(entry.get("about") or "").split())[:300]
-        lines.append(f"- {name}: {label}" + (f" — {about}" if about else ""))
+        lines.append(f"- {name}: {label}" + (f" - {about}" if about else ""))
     return "\n".join(lines)
 
 

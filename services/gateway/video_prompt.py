@@ -456,7 +456,7 @@ async def suggest_video_prompt(
         "never write same-sex kissing, two women kissing, two men kissing, or a same-sex couple.",
         f"Output format: {output_format}",
         f"Romance level: {level} ({ROMANCE_LEVEL_NAMES[level]})",
-        f"Finish setting: {finish_value} — {video_loras.finish_prompt_hint(finish_value)}",
+        f"Finish setting: {finish_value} - {video_loras.finish_prompt_hint(finish_value)}",
         f"Include audio prompt: {'yes' if with_audio else 'no'}",
         f"Baseline target duration: {fallback_seconds} seconds",
         "Ordered photo descriptions:",
