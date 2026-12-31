@@ -114,6 +114,12 @@ shared/family mailboxes, provider defaults).
 
 ### Recently closed (kept for traceability)
 
+- Curator idle look-back over merged work for file repairs shipped
+  (2026-12-31): wired the idle look-back mechanism in `services/gateway/curator_lessons.py`
+  (`idle_look_back` function uses `select_repair_candidates` to return merged lessons
+  that need repair jobs automatically). Tests: `services/gateway/tests/test_curator_lessons.py`
+  (10 passed). Owner: gateway.
+
 - Social Workspace mode added (`services/ui/src/lib/workspaceModes.ts`,
   `services/workspace_runtime/main.py`, `services/ui/src/lib/workspaceModes.test.ts`)
   (2026-12-29): `social` added to `WORKSPACE_MODES` with label, hint, icon,
@@ -260,8 +266,8 @@ when a real decision is needed, and gets better from what it missed.
 - **Learns from misses** (being built): lessons from reviews go into later
   briefs. Review-miss lessons can be recorded/listed/rendered for briefs and
   recalled by Raven (`only='lessons'`), and a repair is only proven with a
-  failing-before test. Next: wire the idle look-back over merged work to file
-  repair jobs automatically.
+  failing-before test. Wire the idle look-back over merged work to file repair
+  jobs automatically.
 
 ### MDM gaps (control_plane + gateway)
 
