@@ -133,7 +133,7 @@ READ_ONLY_VERB_GATED_ACTIONS: dict[str, frozenset[str]] = {
     }),
     "chorerequest": frozenset({"list", "read", "get", "status", "today"}),
     "timerrequest": frozenset({"list", "read", "get", "status"}),
-    "delegatecuratorrequest": frozenset({"list", "status", "events", "health", "review"}),
+    "delegatecuratorrequest": frozenset({"list", "status", "events", "health", "review", "sessions"}),
     "todolistrequest": frozenset({"list", "lists", "read", "get"}),
     "noterequest": frozenset({"list", "read", "get", "search"}),
     "mealplanrequest": frozenset({"list", "read", "get", "today", "week"}),
@@ -868,8 +868,35 @@ CURATOR_WORKTREE_PREFIX = "/app/data/curator/worktrees"
 _CURATOR_KINDS = frozenset({"backend_agentic", "frontend_ui", "review", "research"})
 _CURATOR_OPERATIONS = frozenset({
     "submit", "status", "list", "events", "health", "review", "message", "continue", "cancel",
+    "sessions",
 })
 _CURATOR_HARNESSES = frozenset({"opencode", "pi", "claude-code", "codex", "antigravity"})
+
+#: A session record may state the harness that wrote it on a leading line,
+#: e.g. ``Harness: codex`` or ``- coding harness: pi``. Plain transcripts
+#: usually carry no marker; those count as shared history for every harness
+#: so a job moving between harnesses keeps its history either way.
+_SESSION_HARNESS_RE = re.compile(
+    r"(?im)^\s*(?:[-*#]\s*)?(?:coding[_ ])?harness\s*[:=]\s*([A-Za-z0-9_-]+)"
+)
+
+
+def _session_harness(filename: str, content_head: str) -> str | None:
+    """Best-effort attribution of a session record to a harness, or None.
+
+    Checks an explicit ``harness: <name>`` marker in the first part of the
+    record, then a ``ses_<harness>_...`` filename convention. ``None`` means
+    the harness is not recorded and the session is shared history.
+    """
+    match = _SESSION_HARNESS_RE.search(content_head[:2000])
+    if match:
+        return match.group(1).strip().lower()
+    lowered = str(filename or "").lower()
+    for name in _CURATOR_HARNESSES:
+        if lowered.startswith(f"ses_{name}_") or lowered.startswith(f"ses_{name}-"):
+            return name
+    return None
+
 
 def _curator_sessions_dirs() -> list[Path]:
     """Every per-worktree ``.curator-reports/sessions`` directory under the prefix.
@@ -889,17 +916,24 @@ def _read_session_file(harness: str, session_filename: str) -> str | None:
 
     ``session_filename`` is the whole filename as it appears in a sessions
     directory -- the ``ses_`` prefix and ``.md`` suffix included. The file is
-    searched for across every per-worktree sessions directory; ``None`` is
-    returned when no such file exists or it cannot be read. (``harness`` is
-    accepted but not yet used for filtering.)
+    searched for across every per-worktree sessions directory. A record that
+    names a different harness (``Harness: <name>`` marker or ``ses_<harness>_``
+    filename) is skipped for ``harness``; records with no harness recorded are
+    shared history and always returned. ``None`` when the file does not exist,
+    cannot be read, or belongs to another harness.
     """
+    wanted = str(harness or "").strip().lower()
     for base in _curator_sessions_dirs():
         session_file: Path = base / session_filename
         if session_file.is_file():
             try:
-                return session_file.read_text()
+                content = session_file.read_text()
             except Exception:
                 return None
+            owner = _session_harness(session_filename, content)
+            if owner is not None and wanted and owner != wanted:
+                return None
+            return content
     return None
 
 
@@ -909,7 +943,9 @@ def read_harness_sessions(harness: str) -> dict[str, str]:
     Returns a dict keyed by ``INDEX`` (the overview file) and by each session
     filename (``ses_*.md``) mapped to its content. Sessions are collected from
     every per-worktree ``.curator-reports/sessions`` directory under
-    ``CURATOR_WORKTREE_PREFIX``; when none exist an empty dict is returned
+    ``CURATOR_WORKTREE_PREFIX``; records attributed to a different harness are
+    filtered out and unattributed records count as shared history for every
+    harness. When no sessions directory exists an empty dict is returned
     (logged at debug level), which is the honest "no history" answer.
     """
     sessions: dict[str, str] = {}
@@ -1190,6 +1226,54 @@ async def delegate_to_curator(
             summary=f"Curator lists {len(filtered)} jobs (showing {len(compact)} most recent).",
             jobs=compact,
             count=len(filtered),
+            delegated_from=source,
+        )
+
+    if op == "sessions":
+        # Local read of earlier session records so a job can move between
+        # harnesses and keep its history (no Curator HTTP call involved).
+        target = str(harness or "").strip().lower()
+        if target not in _CURATOR_HARNESSES:
+            return _failed(
+                "DelegateCuratorRequest sessions needs a 'harness' from "
+                f"{sorted(_CURATOR_HARNESSES)}.",
+                delegated_from=source,
+            )
+        sessions = read_harness_sessions(target)
+        wanted_session = str(session_id or "").strip()
+        if wanted_session:
+            if not re.fullmatch(r"ses_[A-Za-z0-9._-]{1,120}\.md", wanted_session):
+                return _failed(
+                    "DelegateCuratorRequest sessions 'session_id' must be a "
+                    "ses_*.md filename.",
+                    delegated_from=source,
+                )
+            content = sessions.get(wanted_session)
+            if content is None:
+                return _failed(
+                    f"No earlier '{target}' session named {wanted_session} was found.",
+                    delegated_from=source,
+                )
+            return _ok(
+                summary=f"Earlier '{target}' session {wanted_session} ({len(content)} characters).",
+                harness=target,
+                session_id=wanted_session,
+                content=_cap(content, 4000),
+                delegated_from=source,
+            )
+        listing = [
+            {"name": name, "chars": len(text)}
+            for name, text in sessions.items()
+            if name != "INDEX"
+        ]
+        return _ok(
+            summary=(
+                f"Found {len(listing)} earlier '{target}' session(s) across "
+                "curator worktrees."
+            ),
+            harness=target,
+            sessions=listing[:50],
+            index_preview=_cap(sessions.get("INDEX", ""), 240),
             delegated_from=source,
         )
 

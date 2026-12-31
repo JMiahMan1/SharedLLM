@@ -6,6 +6,7 @@ real files -- no assertion sits behind an "if the real path exists" guard.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import services.gateway.harness_bridge as hb
@@ -146,3 +147,119 @@ def test_session_scoping_between_harnesses(tmp_path, monkeypatch):
     assert bob_result["INDEX"] == "# Bob INDEX"
     assert bob_result["ses_bob.md"] == "# Bob session data"
     assert "ses_alice.md" not in bob_result
+
+
+def test_session_from_harness_a_is_filtered_for_harness_b(tmp_path, monkeypatch):
+    """A session recorded for one harness is not returned for another harness.
+
+    Records that state ``Harness: <name>`` are attributed; a codex session
+    is invisible to opencode and vice versa, while unmarked sessions are
+    shared history for both.
+    """
+    _make_sessions_dir(
+        tmp_path,
+        "wt-mixed",
+        sessions={
+            "ses_oc.md": "Harness: opencode\n# OpenCode work.\n",
+            "ses_cx.md": "Harness: codex\n# Codex work.\n",
+            "ses_shared.md": "### user\nNo harness marker here.\n",
+        },
+    )
+    monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+
+    oc = read_harness_sessions("opencode")
+    assert "ses_oc.md" in oc
+    assert "ses_cx.md" not in oc
+    assert "ses_shared.md" in oc
+
+    cx = read_harness_sessions("codex")
+    assert "ses_cx.md" in cx
+    assert "ses_oc.md" not in cx
+    assert "ses_shared.md" in cx
+
+    # _read_session_file honours the harness argument too.
+    assert _read_session_file("opencode", "ses_cx.md") is None
+    assert _read_session_file("codex", "ses_oc.md") is None
+    assert _read_session_file("codex", "ses_shared.md") is not None
+
+
+def test_session_harness_filename_convention(tmp_path, monkeypatch):
+    """A ``ses_<harness>_...`` filename attributes the session without a marker."""
+    _make_sessions_dir(
+        tmp_path,
+        "wt-names",
+        sessions={
+            "ses_claude-code_one.md": "# No marker in the body.\n",
+            "ses_unknown.md": "# Also unattributed.\n",
+        },
+    )
+    monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+
+    cc = read_harness_sessions("claude-code")
+    assert "ses_claude-code_one.md" in cc
+    assert _read_session_file("opencode", "ses_claude-code_one.md") is None
+    # Unattributed sessions remain shared history.
+    assert "ses_unknown.md" in read_harness_sessions("opencode")
+
+
+async def test_curator_sessions_operation_lists_and_reads(tmp_path, monkeypatch):
+    """The 'sessions' curator operation exposes read_harness_sessions to jobs.
+
+    Verifies the wiring end to end: listing returns real session names and
+    content, session_id returns the record, and a bad harness is refused --
+    all against tmp files, with no Curator HTTP involved.
+    """
+    content = "Harness: opencode\n# Earlier OpenCode session.\n"
+    _make_sessions_dir(
+        tmp_path,
+        "wt-hist",
+        index_text="# History index",
+        sessions={"ses_hist.md": content},
+    )
+    monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+    creds = {"user": "curator-tester", "is_admin": False}
+
+    listing = json.loads(
+        await hb.delegate_to_curator(
+            "sessions", creds, source_harness="chat", harness="opencode"
+        )
+    )
+    assert listing["status"] == "SUCCESS"
+    assert listing["harness"] == "opencode"
+    assert {s["name"] for s in listing["sessions"]} == {"ses_hist.md"}
+    assert listing["index_preview"] == "# History index"
+
+    one = json.loads(
+        await hb.delegate_to_curator(
+            "sessions", creds, source_harness="chat",
+            harness="opencode", session_id="ses_hist.md",
+        )
+    )
+    assert one["status"] == "SUCCESS"
+    # _cap() returns the content stripped of surrounding whitespace.
+    assert one["content"] == content.strip()
+
+    bad_harness = json.loads(
+        await hb.delegate_to_curator(
+            "sessions", creds, source_harness="chat", harness="not-a-harness"
+        )
+    )
+    assert bad_harness["status"] == "ERROR"
+
+    bad_session = json.loads(
+        await hb.delegate_to_curator(
+            "sessions", creds, source_harness="chat",
+            harness="opencode", session_id="../../etc/passwd",
+        )
+    )
+    assert bad_session["status"] == "ERROR"
+
+
+def test_sessions_is_a_read_only_verb():
+    """Explorer read-only turns may list sessions but not write anything."""
+    assert hb.is_read_only_action(
+        "DelegateCuratorRequest", {"sub_action": "sessions"}
+    )
+    assert not hb.is_read_only_action(
+        "DelegateCuratorRequest", {"sub_action": "submit", "brief": "x"}
+    )
