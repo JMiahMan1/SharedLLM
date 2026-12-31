@@ -868,7 +868,7 @@ _CURATOR_KINDS = frozenset({"backend_agentic", "frontend_ui", "review", "researc
 _CURATOR_OPERATIONS = frozenset({
     "submit", "status", "list", "events", "health", "review", "message", "continue", "cancel",
 })
-_CURATOR_HARNESSES = frozenset({"opencode", "pi"})
+_CURATOR_HARNESSES = frozenset({"opencode", "pi", "claude-code", "codex", "antigravity"})
 
 #: Deterministic privacy/secret patterns that MUST stay 100% local and may NEVER
 #: be sent to hosted models via Curator (privacy="dev").
