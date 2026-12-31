@@ -11,7 +11,7 @@ import ChatNotify from '../../plugins/chatNotify';
 import { useKeyboardSafeHeight } from '../../lib/useKeyboardSafeHeight';
 import { blobToBase64 } from '../../lib/base64';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Brush, ChevronLeft, Eye, Gamepad2, ImageIcon, Info, Palette, Phone, Plus, Puzzle, Sparkles, Square, Video, X } from 'lucide-react';
+import { Book, BookOpen, Brush, ChevronLeft, Eye, Gamepad2, ImageIcon, Info, Palette, Phone, Plus, Puzzle, Sparkles, Square, Video, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { ExecutionResponse } from '../../types/api';
@@ -557,12 +557,20 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
     }
   };
 
-  // Trivia, Memory, the Bible quiz and Draw & Guess all start the same way;
+  // Trivia, Memory, the Bible quiz, a story and Draw & Guess all start the same way;
   // only the kind differs. They used to be reachable only as a raw API call,
   // so the games existed but nothing in the UI could start two of them.
-  const startGame = async (kind: 'trivia' | 'memory' | 'bible' | 'draw') => {
+  const startGame = async (kind: 'trivia' | 'memory' | 'bible' | 'story' | 'draw') => {
     const label =
-      kind === 'bible' ? 'Bible trivia' : kind === 'memory' ? 'Memory' : kind === 'draw' ? 'Draw & guess' : 'Trivia';
+      kind === 'bible'
+        ? 'Bible trivia'
+        : kind === 'memory'
+        ? 'Memory'
+        : kind === 'story'
+        ? 'Story'
+        : kind === 'draw'
+        ? 'Draw & guess'
+        : 'Trivia';
     if (!activeToken) {
       toast.error('Pick a conversation first');
       return;
@@ -1175,6 +1183,12 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
               label: 'Bible trivia',
               icon: <BookOpen size={14} className="text-amber-300" />,
               onSelect: () => void startGame('bible'),
+            },
+            {
+              key: 'story',
+              label: 'Story',
+              icon: <Book size={14} className="text-pink-300" />,
+              onSelect: () => void startGame('story'),
             },
             {
               key: 'draw-guess',

@@ -46,11 +46,13 @@ describe('family chat features', () => {
   let sent: Array<Record<string, unknown>>;
   let edits: Array<Record<string, unknown>>;
   let files: Array<Record<string, unknown>>;
+  let games: Array<Record<string, unknown>>;
 
   beforeEach(() => {
     sent = [];
     edits = [];
     files = [];
+    games = [];
     if (!URL.createObjectURL) Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:mock', writable: true });
     server.use(
       http.get('/api/communication/talk/conversations', () =>
@@ -77,6 +79,11 @@ describe('family chat features', () => {
       http.post('/api/communication/talk/file', async ({ request }) => {
         files.push((await request.json()) as Record<string, unknown>);
         return HttpResponse.json({ status: 'SUCCESS' });
+      }),
+      http.post('/api/communication/talk/game', async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        games.push(body);
+        return HttpResponse.json({ status: 'SUCCESS', detail: { ...body, started: true } });
       }),
     );
   });
@@ -168,6 +175,15 @@ describe('family chat features', () => {
     renderWithProviders(<Family />);
     const feed = await loadedFeed();
     expect(feed.textContent?.match(/@Jarvis breakfast\?/g)?.length).toBe(2); // the message and its quote
+  });
+
+  it('starts a story from the chat composer', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Family />);
+    await loadedFeed();
+    await user.click(screen.getByRole('button', { name: 'Story' }));
+    await waitFor(() => expect(games.length).toBe(1));
+    expect(games[0]).toMatchObject({ game_command: 'start', game_kind: 'story', token: 'room-home' });
   });
 });
 

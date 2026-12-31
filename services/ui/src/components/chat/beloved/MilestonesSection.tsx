@@ -173,6 +173,8 @@ export function MilestonesSection({ token }: { token: string }) {
   };
 
   const milestones = data?.milestones ?? [];
+  const upcoming = milestones.filter((ms) => !ms.is_past);
+  const past = milestones.filter((ms) => ms.is_past);
 
   if (isLoading) {
     return (
@@ -188,6 +190,80 @@ export function MilestonesSection({ token }: { token: string }) {
       </p>
     );
   }
+
+  const renderMilestone = (ms: BelovedMilestone) => {
+    const badge = countdownParts(ms.days_until);
+    const parsed = parseDay(ms.date);
+    return (
+      <li
+        key={ms.id}
+        className={`flex min-w-0 items-center gap-3 rounded-2xl p-3 ${
+          ms.is_today
+            ? 'border border-rose-400/30 bg-rose-500/15'
+            : ms.is_past
+              ? 'border border-white/5 bg-white/[0.02] opacity-75'
+              : 'border border-rose-300/10 bg-white/[0.04]'
+        }`}
+        data-testid="beloved-milestone"
+      >
+        <span className="flex h-12 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-rose-500/15 px-1 text-center leading-tight text-rose-100">
+          <span className="text-sm font-bold tabular-nums">{badge.value}</span>
+          {badge.unit && <span className="text-xs">{badge.unit}</span>}
+        </span>
+        <span className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="break-words font-semibold text-white">{ms.title}</span>
+            {ms.years != null && ms.years > 0 && (
+              <span className="text-xs text-[var(--site-text-muted)]">({ms.years} {ms.years === 1 ? 'year' : 'years'})</span>
+            )}
+            {typeIcon(ms.type)}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
+            <span className="min-w-0 break-words">
+              {typeLabel(ms.type)} | {parsed ? dayLabel(parsed) : ms.date}
+            </span>
+            {ms.description && (
+              <span className="min-w-0 break-words text-slate-400">&ldquo;{ms.description}&rdquo;</span>
+            )}
+          </div>
+        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => toggleCelebratedMutation.mutate({ id: ms.id, celebrated: !ms.celebrated })}
+            aria-label={ms.celebrated ? `Mark ${ms.title} uncelebrated` : `Mark ${ms.title} celebrated`}
+            aria-pressed={ms.celebrated}
+            disabled={toggleCelebratedMutation.isPending}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl hover:bg-white/10 ${
+              ms.celebrated ? 'text-emerald-400' : 'text-slate-500'
+            }`}
+            data-testid="beloved-milestone-celebrated"
+          >
+            <CheckCircle2 size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => startEdit(ms)}
+            aria-label={`Edit ${ms.title}`}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-white/10"
+            data-testid="beloved-milestone-edit"
+          >
+            <Pencil size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => deleteMutation.mutate(ms.id)}
+            aria-label={`Remove ${ms.title}`}
+            disabled={deleteMutation.isPending}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-white/10"
+            data-testid="beloved-milestone-delete"
+          >
+            <Trash2 size={16} />
+          </button>
+        </div>
+      </li>
+    );
+  };
 
   return (
     <div className="space-y-4" data-testid="beloved-milestones">
@@ -293,86 +369,25 @@ export function MilestonesSection({ token }: { token: string }) {
         </form>
       )}
 
-      <ul className="space-y-2">
-        {milestones.length === 0 && !showForm && !editing && (
-          <li className="py-6 text-center text-sm text-slate-400">
-            No milestones yet. Add your first one above.
-          </li>
-        )}
-        {milestones.map((ms) => {
-          const badge = countdownParts(ms.days_until);
-          const parsed = parseDay(ms.date);
-          return (
-            <li
-              key={ms.id}
-              className={`flex min-w-0 items-center gap-3 rounded-2xl p-3 ${
-                ms.is_today
-                  ? 'border border-rose-400/30 bg-rose-500/15'
-                  : ms.is_past
-                    ? 'border border-white/5 bg-white/[0.02] opacity-75'
-                    : 'border border-rose-300/10 bg-white/[0.04]'
-              }`}
-              data-testid="beloved-milestone"
-            >
-              <span className="flex h-12 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-rose-500/15 px-1 text-center leading-tight text-rose-100">
-                <span className="text-sm font-bold tabular-nums">{badge.value}</span>
-                {badge.unit && <span className="text-xs">{badge.unit}</span>}
-              </span>
-              <span className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="break-words font-semibold text-white">{ms.title}</span>
-                  {ms.years != null && ms.years > 0 && (
-                    <span className="text-xs text-[var(--site-text-muted)]">({ms.years} {ms.years === 1 ? 'year' : 'years'})</span>
-                  )}
-                  {typeIcon(ms.type)}
-                </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
-                  <span className="min-w-0 break-words">
-                    {typeLabel(ms.type)} | {parsed ? dayLabel(parsed) : ms.date}
-                  </span>
-                  {ms.description && (
-                    <span className="min-w-0 break-words text-slate-400">&ldquo;{ms.description}&rdquo;</span>
-                  )}
-                </div>
-              </span>
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => toggleCelebratedMutation.mutate({ id: ms.id, celebrated: !ms.celebrated })}
-                  aria-label={ms.celebrated ? `Mark ${ms.title} uncelebrated` : `Mark ${ms.title} celebrated`}
-                  aria-pressed={ms.celebrated}
-                  disabled={toggleCelebratedMutation.isPending}
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl hover:bg-white/10 ${
-                    ms.celebrated ? 'text-emerald-400' : 'text-slate-500'
-                  }`}
-                  data-testid="beloved-milestone-celebrated"
-                >
-                  <CheckCircle2 size={16} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => startEdit(ms)}
-                  aria-label={`Edit ${ms.title}`}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-white/10"
-                  data-testid="beloved-milestone-edit"
-                >
-                  <Pencil size={16} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => deleteMutation.mutate(ms.id)}
-                  aria-label={`Remove ${ms.title}`}
-                  disabled={deleteMutation.isPending}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-white/10"
-                  data-testid="beloved-milestone-delete"
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      {milestones.length === 0 && !showForm && !editing && (
+        <p className="py-6 text-center text-sm text-slate-400">
+          No milestones yet. Add your first one above.
+        </p>
+      )}
+
+      {upcoming.length > 0 && (
+        <div className="space-y-2" data-testid="beloved-milestones-upcoming">
+          <p className="text-xs font-semibold uppercase tracking-wide text-rose-200/80">Coming up</p>
+          <ul className="space-y-2">{upcoming.map(renderMilestone)}</ul>
+        </div>
+      )}
+
+      {past.length > 0 && (
+        <div className="space-y-2" data-testid="beloved-milestones-past">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Remembered</p>
+          <ul className="space-y-2">{past.map(renderMilestone)}</ul>
+        </div>
+      )}
 
       {milestones.length > 0 && (
         <p className="flex items-start gap-2 text-xs text-slate-400">
