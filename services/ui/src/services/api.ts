@@ -536,6 +536,9 @@ import type {
   PantryBatch,
   PantryBatchIn,
   PantryViewResponse,
+  CuringEntry,
+  CuringEntryIn,
+  CuringViewResponse,
   GardenIdentifyResult,
   GardenDiagnoseResult,
   GardenPhotoList,
@@ -4446,6 +4449,32 @@ export const api = {
 
   async gardenDeletePantryBatch(batchId: string): Promise<void> {
     await apiClient.delete(`/api/garden/pantry-batches/${encodeURIComponent(batchId)}`);
+  },
+
+  // --- Root-cellar curing tracker ---
+
+  async gardenListCuringEntries(params?: { include_done?: boolean }): Promise<CuringViewResponse> {
+    const resp = await apiClient.get('/api/garden/curing', { params });
+    return resp.data;
+  },
+
+  async gardenListCuringProfiles(): Promise<{ profiles: import('../types/api').CuringProfile[] }> {
+    const resp = await apiClient.get('/api/garden/curing/profiles');
+    return resp.data;
+  },
+
+  async gardenCreateCuringEntry(body: CuringEntryIn): Promise<CuringEntry> {
+    const resp = await apiClient.post('/api/garden/curing', body);
+    return resp.data;
+  },
+
+  async gardenPatchCuringEntry(entryId: string, body: Partial<CuringEntryIn>): Promise<CuringEntry> {
+    const resp = await apiClient.patch(`/api/garden/curing/${encodeURIComponent(entryId)}`, body);
+    return resp.data;
+  },
+
+  async gardenDeleteCuringEntry(entryId: string): Promise<void> {
+    await apiClient.delete(`/api/garden/curing/${encodeURIComponent(entryId)}`);
   },
 
   // --- Herbal Batches ---

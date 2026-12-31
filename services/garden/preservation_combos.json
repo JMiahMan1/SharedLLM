@@ -1034,4 +1034,63 @@
       }
     }
   }
+,
+  "curing_profiles": {
+    "garlic": {
+      "label": "Garlic",
+      "target_days": 21,
+      "min_days": 14,
+      "max_days": 28,
+      "conditions": "Warm, dry, airy shade (75-90 F / 24-32 C), out of direct sun",
+      "storage": "Cool, dark, dry spot with airflow"
+    },
+    "onions": {
+      "label": "Onions",
+      "target_days": 14,
+      "min_days": 10,
+      "max_days": 21,
+      "conditions": "Warm, dry, airy shade; spread in a single layer",
+      "storage": "Cool, dark, dry spot with airflow"
+    },
+    "shallots": {
+      "label": "Shallots",
+      "target_days": 14,
+      "min_days": 10,
+      "max_days": 21,
+      "conditions": "Warm, dry, airy shade; spread in a single layer",
+      "storage": "Cool, dark, dry spot with airflow"
+    },
+    "potatoes": {
+      "label": "Potatoes",
+      "target_days": 14,
+      "min_days": 10,
+      "max_days": 14,
+      "conditions": "Cool, dark, humid spot (45-60 F / 7-15 C) with airflow; keep out of light",
+      "storage": "Cool, dark root cellar"
+    },
+    "sweet_potatoes": {
+      "label": "Sweet potatoes",
+      "target_days": 10,
+      "min_days": 7,
+      "max_days": 14,
+      "conditions": "Warm and humid (80-85 F / 27-29 C, high humidity) with airflow",
+      "storage": "Cool, dark spot (not refrigerator-cold)"
+    },
+    "winter_squash": {
+      "label": "Winter squash",
+      "target_days": 10,
+      "min_days": 7,
+      "max_days": 14,
+      "conditions": "Warm, dry, sunny spot (80-85 F / 27-29 C) to harden skins",
+      "storage": "Cool, dry room (50-55 F / 10-13 C)"
+    },
+    "pumpkins": {
+      "label": "Pumpkins",
+      "target_days": 10,
+      "min_days": 7,
+      "max_days": 14,
+      "conditions": "Warm, dry, sunny spot (80-85 F / 27-29 C) to harden skins",
+      "storage": "Cool, dry room (50-55 F / 10-13 C)"
+    }
+  }
 }
