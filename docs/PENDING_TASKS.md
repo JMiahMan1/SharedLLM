@@ -855,16 +855,6 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   behavior. Owner: desktop shell + ui + gateway + identity + `jarvis-guard` +
   CI.
 
-### Platform & build (Android + ui + CI)
-
-- **Easy Split-APK packaging across apps (`Android + ui + CI`):** Add a
-  standardized Gradle product-flavor / manifest-template mechanism so any
-  Jarvis app (e.g. Beloved, Family Chat, Mail, Media/Books, Kids) can be
-  built, signed, updated (per-app OTA / update endpoint), and installed either
-  as its own standalone Android APK or bundled inside the unified Jarvis APK,
-  sharing core UI/auth/E2EE libraries with isolated `applicationId`, launcher
-  icons, deep links, and notification channels.
-
 ### Raven capability gaps (done 2026-12-21)
 
 (The section `docs/RAVEN_LEARNING_MEMORY.md` points at.) Implemented from
@@ -1142,3 +1132,25 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   `services/ui/e2e/workspaces/note-improve.spec.ts`,
   `services/ui/e2e/settings/mail-improve.spec.ts`, and FEATURE_MAP.md lines
   331-335 (all five writing-help rows 'Implemented').
+
+- **Platform & build (Android + ui + CI): Easy Split-APK packaging across apps**
+  (2026-12-30): the standardized Gradle product-flavor / manifest-template
+  mechanism is implemented and tested. `services/ui/android/flavors.json` is the
+  single-source registry that `app/build.gradle` reads to register product
+  flavors (dimension `app`); each non-full flavor gets isolated
+  `applicationId` (`.beloved`, `.family`, `.bible`, `.kiosk`), its own name,
+  start route and launcher icon via `src/<slug>/res/values/strings.xml` and
+  `ic_launcher_background.xml`, and a shared deep-link contract
+  (`custom_url_scheme`, `DeepLink.java`); notification channels are
+  package-scoped per `applicationId`. The shared `src/main/AndroidManifest.xml`
+  is the template, with `src/bible/AndroidManifest.xml` as the minimal flavor
+  overlay. Release signing is configured in `app/build.gradle` and CI signs and
+  publishes per flavor (`.github/workflows/android-build.yml`,
+  `scripts/build_android_apk.sh`). Per-app OTA is served by the gateway update
+  endpoint (`/api/app-updates/version?flavor=<slug>`, `POST
+  /api/app-updates/publish` with `flavor`, `services/gateway/apk_manifest.py`),
+  and the full flavor stays the unified Jarvis APK at the legacy URL. Proven by
+  `tests/unit/test_apk_flavor_registry.py` (7 passed),
+  `services/gateway/tests/test_apk_flavor_metadata.py` and
+  `services/gateway/tests/test_apk_version_manifest.py` (22 passed). Owner: ui +
+  Android + CI.
