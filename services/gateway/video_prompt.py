@@ -122,6 +122,53 @@ _DEFAULT_STITCH_SYSTEM = (
     "romance level, varying camera angle, lighting, or motion."
 )
 
+#: App-side instructions for combining reference photos into one start still.
+_COMPOSITE_STILL_INSTRUCTION = (
+    "One seamless photorealistic candid photograph. Combine the people, places, and details "
+    "from the reference photos into a single moment: {scene}. All referenced people, places, "
+    "and details together in one frame. Exactly two people in the frame and no one else: one "
+    "adult woman (the wife) and one adult man (the husband), a married man and woman of the "
+    "opposite sex. When a scene reference photo and a face reference photo show the same person, "
+    "that person appears once; never add a third person and never duplicate a spouse. Never depict "
+    "two women kissing. Never depict two men kissing. Never depict a same-sex couple; never swap "
+    "their sexes or make both spouses the same sex. The face reference photos are the authoritative likeness for "
+    "each spouse: match their exact faces, not generic ones. Preserve exact faces, hair, body "
+    "proportions, natural anatomy and hands, wardrobe, lighting, and background. No collage, grid, "
+    "split screen, diptych, frame borders, double exposure, morphing, fades, text, watermarks, "
+    "duplicate people, or extra limbs."
+)
+
+
+def _composition_caption(index: int, role: str, spouse: str | None = None) -> str:
+    if role == "face":
+        who = spouse or "a spouse"
+        return (
+            f"<image{index}> is the authoritative face reference photo of {who}; copy this exact "
+            f"face onto {who} in the scene. The wife (adult woman) and the husband (adult man) are "
+            "the only two people in the frame, an opposite-sex married couple; never add a face "
+            "reference as a new person and never depict two women. Never depict two men. Never depict a same-sex couple."
+        )
+    if index == 1:
+        return f"<image{index}> is the main people/scene reference photo."
+    return f"<image{index}> is a place/setting/detail reference photo; use it for setting, wardrobe and lighting only."
+
+
+def build_composition_prompt(prompt: str, ref_count: int, face_group_count: int) -> str:
+    """Build the start-frame composition prompt for the video app's request.
+
+    The app owns this prompt text; Alpaca forwards and applies it verbatim.
+    """
+    scene_desc = (prompt or "").strip() or "all subjects together naturally in the scene"
+    captions: list[str] = []
+    for index in range(1, max(0, int(ref_count)) + 1):
+        captions.append(_composition_caption(index, "scene"))
+    for face_index in range(max(0, int(face_group_count))):
+        spouse = "the wife" if face_index == 0 else "the husband" if face_index == 1 else "a spouse"
+        captions.append(_composition_caption(max(0, int(ref_count)) + face_index + 1, "face", spouse))
+    roles = " ".join(captions)
+    return f"{_COMPOSITE_STILL_INSTRUCTION.format(scene=scene_desc)} Image roles: {roles}."
+
+
 def _read_prompt_overrides(path: str | None = None) -> dict[str, object]:
     """Read server-local prompt overrides, falling back safely to generic defaults."""
     file_path = path or os.getenv("BELOVED_VIDEO_PROMPT_FILE", "/app/data/private_chat/beloved-video-prompt.local.json")

@@ -847,3 +847,141 @@ async def test_proxy_karaoke_cast_shows_stage_on_screen(monkeypatch):
     response = await gw.proxy_karaoke_cast(request)
 
     assert response.status_code == 200
+
+
+def test_normalize_karaoke_lyrics_accepts_plain_text():
+    import services.gateway.main as gw
+
+    lines, synced = gw._normalize_karaoke_lyrics("Hello\nWorld\n")
+    assert synced is False
+    assert lines == [{"time": 0, "text": "Hello"}, {"time": 0, "text": "World"}]
+
+
+def test_normalize_karaoke_lyrics_accepts_timed_lines():
+    import services.gateway.main as gw
+
+    lines, synced = gw._normalize_karaoke_lyrics([
+        {"time": 12.5, "text": "First line"},
+        {"timestamp": 15, "line": "Second line"},
+    ])
+    assert synced is True
+    assert lines == [
+        {"time": 12.5, "text": "First line"},
+        {"time": 15.0, "text": "Second line"},
+    ]
+
+
+def test_normalize_karaoke_lyrics_accepts_wrapped_payload_and_empty():
+    import services.gateway.main as gw
+
+    lines, synced = gw._normalize_karaoke_lyrics({"lyrics": ["A", "B"]})
+    assert synced is False
+    assert lines == [{"time": 0, "text": "A"}, {"time": 0, "text": "B"}]
+    assert gw._normalize_karaoke_lyrics(None) == (None, False)
+    assert gw._normalize_karaoke_lyrics({"lyrics": []}) == (None, False)
+
+
+@pytest.mark.asyncio
+async def test_proxy_karaoke_lyrics_returns_ma_lyrics(monkeypatch):
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock, MagicMock
+
+    import services.gateway.main as gw
+
+    class _Resp:
+        status = 200
+        async def json(self):
+            return {"result": [{"time": 1.0, "text": "Sing along"}]}
+
+    class _Client:
+        async def post(self, url, **kwargs):
+            self.url = url
+            self.kwargs = kwargs
+            return _Resp()
+
+    client = _Client()
+
+    @asynccontextmanager
+    async def fake_shared_client():
+        yield client
+
+    monkeypatch.setattr(gw, "shared_http_client", fake_shared_client)
+    monkeypatch.setattr(gw, "_require_identity_from_request", AsyncMock(return_value={"user": "testuser"}))
+    monkeypatch.setattr(gw, "EXECUTION_SVC", "http://execution:8000")
+    monkeypatch.setattr(gw, "INTERNAL_SECRET", "test-secret")
+
+    request = MagicMock()
+    request.json = AsyncMock(return_value={"track_uri": "spotify:track:xyz"})
+    result = await gw.proxy_karaoke_lyrics(request)
+
+    assert result["success"] is True
+    assert result["synced"] is True
+    assert result["lyrics"] == [{"time": 1.0, "text": "Sing along"}]
+    assert client.url == "http://execution:8000/execute/mass/command"
+    assert client.kwargs["json"]["command"] == "music/lyrics"
+
+
+@pytest.mark.asyncio
+async def test_proxy_karaoke_lyrics_falls_back_when_unavailable(monkeypatch):
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock, MagicMock
+
+    import services.gateway.main as gw
+
+    class _Resp:
+        status = 200
+        async def json(self):
+            return {"result": None}
+
+    class _Client:
+        async def post(self, url, **kwargs):
+            return _Resp()
+
+    @asynccontextmanager
+    async def fake_shared_client():
+        yield _Client()
+
+    monkeypatch.setattr(gw, "shared_http_client", fake_shared_client)
+    monkeypatch.setattr(gw, "_require_identity_from_request", AsyncMock(return_value={"user": "testuser"}))
+    monkeypatch.setattr(gw, "EXECUTION_SVC", "http://execution:8000")
+    monkeypatch.setattr(gw, "INTERNAL_SECRET", "test-secret")
+
+    request = MagicMock()
+    request.json = AsyncMock(return_value={"track_uri": "spotify:track:xyz"})
+    result = await gw.proxy_karaoke_lyrics(request)
+
+    assert result["success"] is True
+    assert result["lyrics"] is None
+    assert result["synced"] is False
+    assert "not available" in result["message"].lower()
+
+
+@pytest.mark.asyncio
+async def test_proxy_karaoke_lyrics_requires_track_uri(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    import services.gateway.main as gw
+
+    monkeypatch.setattr(gw, "_require_identity_from_request", AsyncMock(return_value={"user": "testuser"}))
+    request = MagicMock()
+    request.json = AsyncMock(return_value={})
+
+    with pytest.raises(gw.HTTPException) as exc:
+        await gw.proxy_karaoke_lyrics(request)
+    assert exc.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_proxy_karaoke_queue_requires_queue_id(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    import services.gateway.main as gw
+
+    monkeypatch.setattr(gw, "_require_identity_from_request", AsyncMock(return_value={"user": "testuser"}))
+    request = MagicMock()
+    request.method = "GET"
+    request.json = AsyncMock(return_value={})
+
+    with pytest.raises(gw.HTTPException) as exc:
+        await gw.proxy_karaoke_queue(request, queue_id="")
+    assert exc.value.status_code == 422

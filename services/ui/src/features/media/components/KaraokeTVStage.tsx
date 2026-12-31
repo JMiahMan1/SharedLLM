@@ -69,10 +69,11 @@ export default function KaraokeTVStage() {
   useMediaToken();
 
   const loadLyrics = useCallback(async (uri: string) => {
+    setState(prev => ({ ...prev, lyrics: [], lyricsSynced: false }));
     try {
       const resp = await apiClient.post('/api/karaoke/lyrics', { track_uri: uri }, { timeout: 10_000 });
       const result = resp.data;
-      if (result?.lyrics) {
+      if (result?.lyrics?.length) {
         setState(prev => ({
           ...prev,
           lyrics: result.lyrics,
@@ -455,6 +456,17 @@ export default function KaraokeTVStage() {
                   )}
                 </div>
               </>
+            ) : state.lyrics.length > 0 ? (
+              <div className="w-full max-w-3xl overflow-y-auto px-2 text-center" data-testid="karaoke-unsynced-lyrics">
+                <p className="mb-4 text-sm font-medium uppercase tracking-wide text-sky-300/80">Lyrics</p>
+                <div className="space-y-3">
+                  {state.lyrics.map((line, i) => (
+                    <p key={i} className="text-xl md:text-2xl text-white/85 leading-relaxed">
+                      {line.text}
+                    </p>
+                  ))}
+                </div>
+              </div>
             ) : (
               // No synced lyrics available
               <div className="text-center text-white/60 space-y-4">

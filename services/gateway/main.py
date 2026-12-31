@@ -9627,7 +9627,7 @@ async def proxy_karaoke_queue(request: Request, queue_id: str = ""):
 
 @app.post("/api/karaoke/lyrics")
 async def proxy_karaoke_lyrics(request: Request):
-    """Get lyrics for a track (from Music Assistant or external source)."""
+    """Get lyrics for a track (from Music Assistant when available)."""
     creds = await _require_identity_from_request(request)
     from services.gateway.external_account_guard import is_external_account
     if is_external_account(creds):
@@ -9638,14 +9638,84 @@ async def proxy_karaoke_lyrics(request: Request):
     track_uri = str(body.get("track_uri") or "").strip()
     if not track_uri:
         raise HTTPException(status_code=400, detail="track_uri is required")
-    # Try to get lyrics from MA first (if MA exposes them in the future)
-    # For now, return a placeholder structure
+    user = str(_identity_cred_dict(creds).get("user") or "")
+    # Best-effort: ask Music Assistant for lyrics. MA versions/APIs differ, so
+    # a missing or unsupported lyrics command is reported as unavailable rather
+    # than treated as an error.
+    try:
+        async with shared_http_client() as client:
+            resp = await client.post(
+                f"{EXECUTION_SVC}/execute/mass/command",
+                json={"command": "music/lyrics", "args": {"uri": track_uri, "track_uri": track_uri}},
+                headers={"X-Internal-Secret": INTERNAL_SECRET, "X-User-ID": user},
+                timeout=aiohttp.ClientTimeout(total=15.0),
+            )
+            if resp.status == 200:
+                data = await resp.json()
+                result = data.get("result") if isinstance(data, dict) else None
+                if result is None and isinstance(data, dict):
+                    result = data.get("lyrics")
+                lyrics, synced = _normalize_karaoke_lyrics(result)
+                if lyrics:
+                    return {"success": True, "lyrics": lyrics, "synced": synced}
+    except Exception as exc:
+        log.debug("karaoke lyrics lookup unavailable for %s: %s", track_uri, exc)
     return {
         "success": True,
         "lyrics": None,
         "synced": False,
-        "message": "Lyrics not available from Music Assistant yet. External lyrics provider needed."
+        "message": "Lyrics not available from Music Assistant yet. External lyrics provider needed.",
     }
+
+
+def _normalize_karaoke_lyrics(result: object) -> tuple[list[dict] | None, bool]:
+    """Normalize a Music Assistant lyrics payload into [{time, text}] lines.
+
+    Accepts a plain string, a list of strings, or a list of timed line objects
+    (keys: time/timestamp/start + text/line/lyric). Returns (None, False) when
+    no usable lyrics are present.
+    """
+    if result is None:
+        return None, False
+    if isinstance(result, str):
+        lines = [{"time": 0, "text": line} for line in result.splitlines() if line.strip()]
+        return (lines or None), False
+    if isinstance(result, dict):
+        # Some providers nest the lines under a "lyrics" or "lines" key.
+        for key in ("lyrics", "lines", "value"):
+            if key in result:
+                return _normalize_karaoke_lyrics(result[key])
+        # A single timed line object.
+        if any(k in result for k in ("text", "line", "lyric")):
+            return _normalize_karaoke_lyrics([result])
+        return None, False
+    if not isinstance(result, list):
+        return None, False
+    lines: list[dict] = []
+    synced = False
+    for item in result:
+        if isinstance(item, str):
+            if item.strip():
+                lines.append({"time": 0, "text": item})
+            continue
+        if not isinstance(item, dict):
+            continue
+        text = item.get("text") or item.get("line") or item.get("lyric") or ""
+        if not isinstance(text, str) or not text.strip():
+            continue
+        raw_time = item.get("time", item.get("timestamp", item.get("start")))
+        time_val = 0.0
+        if isinstance(raw_time, (int, float)):
+            time_val = float(raw_time)
+            synced = True
+        elif isinstance(raw_time, str):
+            try:
+                time_val = float(raw_time)
+                synced = True
+            except ValueError:
+                time_val = 0.0
+        lines.append({"time": time_val, "text": text})
+    return (lines or None), synced
 
 
 @app.get("/api/widgets/settings")
@@ -15267,6 +15337,10 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["keyframes"] = keyframes
     if face_profiles:
         payload["face_profiles"] = face_profiles
+    if mode == "reference" and (ref_images or face_profiles):
+        from services.gateway.video_prompt import build_composition_prompt
+
+        payload["composition_prompt"] = build_composition_prompt(prompt, len(ref_images), len(face_profiles))
     if duration is not None:
         payload["duration_seconds"] = duration
     if frame_count is not None:
@@ -15414,6 +15488,7 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
     wire = {
         "mode": sent.get("mode"),
         "prompt": sent.get("prompt"),
+        "composition_prompt": sent.get("composition_prompt"),
         "ref_images": sent.get("ref_images"),
         "keyframes": sent.get("keyframes"),
         "face_profiles": sent.get("face_profiles"),
