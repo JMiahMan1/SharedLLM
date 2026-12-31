@@ -258,8 +258,10 @@ when a real decision is needed, and gets better from what it missed.
   `services/ui` ts/tsx, `ruff check` on changed Python files, and the text-char
   scan on every change. Still open: add more checks when new file kinds need them.
 - **Learns from misses** (being built): lessons from reviews go into later
-  briefs. Next: look back over merged work when idle and repair what was missed,
-  each repair proven by a test that failed before; share the lessons with Raven.
+  briefs. Review-miss lessons can be recorded/listed/rendered for briefs and
+  recalled by Raven (`only='lessons'`), and a repair is only proven with a
+  failing-before test. Next: wire the idle look-back over merged work to file
+  repair jobs automatically.
 
 ### MDM gaps (control_plane + gateway)
 

@@ -37,6 +37,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from services.common import audit as audit_mod
+from services.gateway import curator_lessons as _lessons
 from services.gateway import harness_bridge as _bridge
 from services.gateway import llm_providers, workspace_api
 
@@ -622,6 +623,34 @@ TOOL_SCHEMA: dict[str, ToolSpec] = {
                 "min_context": "Minimum context window (optional).",
                 "require_confirmation": "Comma-separated extra tools to gate (optional).",
             },
+        ),
+        ToolSpec(
+            name="curator.record_lesson",
+            description="Record a review miss as a lesson (idempotent). Lessons feed later briefs and Raven recall.",
+            policy="draft",
+            args={
+                "job_id": "Job id the miss came from.",
+                "miss": "What was missed (concrete).",
+                "lesson": "Actionable lesson to apply in later briefs.",
+                "source": "Origin of the lesson (e.g. review, post-merge, operator).",
+                "workspace_id": "Workspace id (optional).",
+                "evidence": "Short evidence/proof the miss happened (optional).",
+                "severity": "info|warning|error (default error).",
+                "merged": "true if the missed work was merged (enables repair tracking).",
+            },
+            required=("job_id", "miss", "lesson", "source"),
+        ),
+        ToolSpec(
+            name="curator.list_lessons",
+            description="List recorded review-miss lessons (open and proven).",
+            policy="read_only",
+            args={"limit": "Max lessons to return (1-50, default 20)."},
+        ),
+        ToolSpec(
+            name="curator.lessons_for_brief",
+            description="Render recorded lessons as a brief section for later jobs.",
+            policy="read_only",
+            args={"max_items": "Max lessons to include (1-20, default 10)."},
         ),
     )
 }
@@ -1474,6 +1503,51 @@ async def _exec_model_policy_change(args: dict[str, Any], *, user: str) -> tuple
     return "ok", {"policy": policy}
 
 
+async def _exec_record_lesson(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
+    # Required fields are validated by make_lesson (fail fast, no silent defaults).
+    lesson = _lessons.make_lesson(
+        job_id=str(args.get("job_id") or ""),
+        miss=str(args.get("miss") or ""),
+        lesson=str(args.get("lesson") or ""),
+        source=str(args.get("source") or ""),
+        workspace_id=str(args.get("workspace_id") or ""),
+        evidence=str(args.get("evidence") or ""),
+        severity=str(args.get("severity") or "error"),
+        merged=_truthy(args.get("merged")),
+    )
+    lessons = await _lessons.record_lesson_to_redis(_redis(), lesson)
+    return "ok", {
+        "lesson": lesson.to_dict(),
+        "count": len(lessons),
+        "open_count": sum(1 for item in lessons if item.repair.status != "proven"),
+    }
+
+
+async def _exec_list_lessons(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
+    limit = max(1, min(50, _int_value(args.get("limit", 20), 20)))
+    lessons = await _lessons.load_lessons_from_redis(_redis())
+    items = [item.to_dict() for item in lessons[:limit]]
+    return "ok", {
+        "lessons": items,
+        "count": len(items),
+        "total": len(lessons),
+        "open_count": sum(1 for item in lessons if item.repair.status != "proven"),
+    }
+
+
+async def _exec_lessons_for_brief(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
+    max_items = max(1, min(20, _int_value(args.get("max_items", 10), 10)))
+    lessons = await _lessons.load_lessons_from_redis(_redis())
+    section = _lessons.render_lessons_for_brief(lessons, max_items=max_items)
+    raven = _lessons.lessons_for_raven(lessons, max_items=max_items)
+    return "ok", {
+        "brief_section": section,
+        "lesson_count": len(lessons),
+        "open_count": raven["open_count"],
+        "raven_summary": raven["summary"],
+    }
+
+
 _EXECUTORS: dict[str, Callable[[dict[str, Any], Any], Awaitable[tuple[str, dict[str, Any]]]]] = {
     "curator.list_jobs": _exec_list_jobs,
     "curator.inspect_job": _exec_inspect_job,
@@ -1492,6 +1566,9 @@ _EXECUTORS: dict[str, Callable[[dict[str, Any], Any], Awaitable[tuple[str, dict[
     "curator.cancel_job": _exec_cancel_job,
     "curator.capacity_change": _exec_capacity_change,
     "curator.model_policy_change": _exec_model_policy_change,
+    "curator.record_lesson": _exec_record_lesson,
+    "curator.list_lessons": _exec_list_lessons,
+    "curator.lessons_for_brief": _exec_lessons_for_brief,
 }
 
 assert set(_EXECUTORS) == TOOL_NAMES, "every tool needs exactly one executor"
