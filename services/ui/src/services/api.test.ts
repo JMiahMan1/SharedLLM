@@ -185,4 +185,23 @@ describe('api service', () => {
       signal: undefined,
     });
   });
+
+  it('getChatLinkPreview should call the family chat link preview endpoint', async () => {
+    const mockPreview = { url: 'https://example.com/', title: 'Example', kind: 'link' };
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { preview: mockPreview } } as AxiosResponse);
+
+    const result = await api.getChatLinkPreview('room-abc', 'https://example.com/');
+    expect(apiClient.post).toHaveBeenCalledWith('/api/chat/rooms/room-abc/link-preview', { url: 'https://example.com/' }, { signal: undefined, timeout: 20_000 });
+    expect(result).toEqual(mockPreview);
+  });
+
+  it('getChatLinkPreview should forward an abort signal', async () => {
+    const mockPreview = { url: 'https://example.com/', title: 'Example', kind: 'link' };
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { preview: mockPreview } } as AxiosResponse);
+    const controller = new AbortController();
+
+    const result = await api.getChatLinkPreview('room-abc', 'https://example.com/', controller.signal);
+    expect(apiClient.post).toHaveBeenCalledWith('/api/chat/rooms/room-abc/link-preview', { url: 'https://example.com/' }, { signal: controller.signal, timeout: 20_000 });
+    expect(result).toEqual(mockPreview);
+  });
 });
