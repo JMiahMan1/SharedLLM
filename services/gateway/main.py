@@ -156,6 +156,7 @@ from services.gateway import (
     recipe_images,
     room_presence,
     route_volume,
+    stealth_model_routes,
     todo_routes,
     vacuum_routes,
     voice_hold_music_routes,
@@ -1224,6 +1225,7 @@ app.include_router(admin_fix_plan_routes.router)  # Admin Fix: plan-first workfl
 app.include_router(curator_operator_routes.router)  # Curator Operator: orchestrator chat + tools (admin)
 app.include_router(curator_workspace_routes.router)  # Curator Workspace Artifacts: synced run artifacts + links (admin writes)
 app.include_router(studio_routes.router)  # Workspace Studio: profile, run, preview, assets, deck, game
+app.include_router(stealth_model_routes.router)  # Stealth models: free code-named models, development use only (admin)
 app.include_router(cloud_fallback.router)  # online model for allowlisted public features while the local AI is offline
 app.include_router(calls.router)
 app.include_router(drawing.router)
