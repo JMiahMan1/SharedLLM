@@ -12,6 +12,7 @@ network. Production callers pass an aiohttp ClientSession (or any object with
 """
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -23,13 +24,18 @@ class GraphTransport(Protocol):
     async def get(self, url: str, *, params: Any = None, timeout: Any = None): ...
 
 
-class InstagramAPIError(RuntimeError):
-    """Raised when the Graph API returns an error or an unexpected response."""
+class GraphAPIError(RuntimeError):
+    """Base class for Graph API errors from any platform."""
 
     def __init__(self, message: str, *, status: int | None = None, payload: Any = None):
         super().__init__(message)
         self.status = status
         self.payload = payload
+
+
+class InstagramAPIError(GraphAPIError):
+    """Raised when the Graph API returns an error or an unexpected response."""
+    pass
 
 
 @dataclass
@@ -169,7 +175,7 @@ class InstagramClient:
         return PublishResult(container_id=container, published_id=published, kind="carousel")
 
     async def publish_reel(self, *, video_url: str, caption: str = "", share_to_feed: bool = True,
-                           poll: callable | None = None) -> PublishResult:
+                           poll: Callable[[InstagramClient, str], Awaitable[dict[str, Any]]] | None = None) -> PublishResult:
         """Create a Reel container, optionally poll until ready, then publish.
 
         `poll` is an async callable (client, container_id) -> status dict. The

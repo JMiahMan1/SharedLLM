@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .instagram import GraphTransport, InstagramAPIError
+from .instagram import GraphAPIError, GraphTransport
 
 GRAPH_API_BASE = "https://graph.facebook.com/v20.0"
 
@@ -27,12 +27,12 @@ class FacebookPageClient:
     async def _json(self, resp) -> dict[str, Any]:
         data = await resp.json()
         if not isinstance(data, dict):
-            raise InstagramAPIError("Graph API returned a non-object JSON payload", status=getattr(resp, "status", None), payload=data)
+            raise GraphAPIError("Graph API returned a non-object JSON payload", status=getattr(resp, "status", None), payload=data)
         status = getattr(resp, "status", 200)
         if status >= 400 or "error" in data:
             err = data.get("error") if isinstance(data.get("error"), dict) else {}
             msg = err.get("message") or f"Graph API error (HTTP {status})"
-            raise InstagramAPIError(msg, status=status, payload=data)
+            raise GraphAPIError(msg, status=status, payload=data)
         return data
 
     async def publish_text(self, *, message: str) -> dict[str, Any]:

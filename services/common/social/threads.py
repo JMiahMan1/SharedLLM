@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .instagram import GraphTransport, InstagramAPIError
+from .instagram import GraphAPIError, GraphTransport
 
 THREADS_API_BASE = "https://graph.threads.net/v1.0"
 
@@ -26,12 +26,12 @@ class ThreadsClient:
     async def _json(self, resp) -> dict[str, Any]:
         data = await resp.json()
         if not isinstance(data, dict):
-            raise InstagramAPIError("Threads API returned a non-object JSON payload", status=getattr(resp, "status", None), payload=data)
+            raise GraphAPIError("Threads API returned a non-object JSON payload", status=getattr(resp, "status", None), payload=data)
         status = getattr(resp, "status", 200)
         if status >= 400 or "error" in data:
             err = data.get("error") if isinstance(data.get("error"), dict) else {}
             msg = err.get("message") or f"Threads API error (HTTP {status})"
-            raise InstagramAPIError(msg, status=status, payload=data)
+            raise GraphAPIError(msg, status=status, payload=data)
         return data
 
     async def create_text_container(self, *, text: str) -> str:
@@ -44,7 +44,7 @@ class ThreadsClient:
         payload = await self._json(resp)
         container_id = payload.get("id")
         if not container_id:
-            raise InstagramAPIError("Threads API did not return a container id", payload=payload)
+            raise GraphAPIError("Threads API did not return a container id", payload=payload)
         return str(container_id)
 
     async def publish_container(self, container_id: str) -> str:
@@ -57,5 +57,5 @@ class ThreadsClient:
         payload = await self._json(resp)
         published_id = payload.get("id")
         if not published_id:
-            raise InstagramAPIError("Threads API did not return a published id", payload=payload)
+            raise GraphAPIError("Threads API did not return a published id", payload=payload)
         return str(published_id)
