@@ -2,13 +2,19 @@
 
 ## Status
 
-Proposed, not implemented (reviewed 2026-10-15). None of the modules named
-below exist (`services/common/logging_config.py`, `services/gateway/sanitizer.py`),
-and no `X-Request-ID` header is propagated. Redaction today is per call site:
-`sanitize_for_llm()` in `services/gateway/agent_loop.py` (tool results fed back
-to the model), `redact_url()` in `services/gateway/redact.py` (secrets in query
-strings before logging) and `_redact_secrets()` in
-`services/workspace_runtime/main.py` (response bodies).
+Adopted — implemented and verified (updated 2026-12-30). The modules exist:
+`services/common/logging_config.py` (JSON log formatter, request/job/user
+contextvars, `normalize_request_id`) and `services/common/sanitizer.py`
+(central `REDACTED` marker and `SECRET_KEY_TOKENS` map; note the sanitizer
+landed in `services/common/` rather than `services/gateway/` as first
+sketched). The Gateway propagates/generates `X-Request-ID` on every response
+(`services/gateway/main.py` request middleware, ~line 2958). Covered by
+`services/common/tests/test_central_log.py`, `test_log_redaction.py` and
+`test_logging_utils.py`. Legacy per-call-site redaction still exists where it
+predates the ADR: `sanitize_for_llm()` in `services/gateway/agent_loop.py`
+(tool results fed back to the model), `redact_url()` in
+`services/gateway/redact.py` (secrets in query strings before logging) and
+`_redact_secrets()` in `services/workspace_runtime/main.py` (response bodies).
 
 ## Context
 
