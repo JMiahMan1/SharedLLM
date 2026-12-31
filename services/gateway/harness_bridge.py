@@ -872,7 +872,6 @@ _CURATOR_HARNESSES = frozenset({"opencode", "pi", "claude-code", "codex", "antig
 
 def _read_session_file(harness: str, session_name: str) -> str | None:
     """Read a single session file from the curator reports folder."""
-    import os
     from pathlib import Path
 
     base = Path("/app/data/curator/worktrees") / "curator-reports" / "sessions"
@@ -891,7 +890,6 @@ def read_harness_sessions(harness: str) -> dict[str, str]:
     Returns a dict mapping session names to their content,
     so a job can move between harnesses and keep its history.
     """
-    import os
     from pathlib import Path
 
     base = Path("/app/data/curator/worktrees") / "curator-reports" / "sessions"
@@ -905,8 +903,7 @@ def read_harness_sessions(harness: str) -> dict[str, str]:
         sessions["INDEX"] = index_file.read_text()
     # Read all ses_*.md files
     for f in sorted(base.glob("ses_*.md")):
-        session_name = f.stem.replace("ses_", "")
-        # Only include sessions relevant to this harness
+                # Only include sessions relevant to this harness
         content = _read_session_file(harness, f.name)
         if content is not None:
             sessions[f.name] = content
