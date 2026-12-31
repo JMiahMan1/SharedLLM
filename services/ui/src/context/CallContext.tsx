@@ -28,6 +28,13 @@ import {
   storeDeviceDropIn,
 } from '../lib/callSettings';
 import { getDeviceKey } from '../lib/deviceRegistration';
+import { CALL_REACTIONS, isCallReaction } from '../lib/callReactions';
+
+const FLOAT_REACTION_CSS = `
+@keyframes float-up {
+  0% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-80px); opacity: 0; }
+}`;
 import { listenForDropIn, nativeDropInStatus, reportDropInEnded, reportDropInJoined } from '../lib/dropIn';
 import { DROP_IN_PREROLL_MS, playCallBanner, playCallRing, playDropInAlert } from '../lib/callSounds';
 import UserAvatar from '../components/UserAvatar';
@@ -177,6 +184,12 @@ function worseQuality(a: ConnectionQuality, b: ConnectionQuality): ConnectionQua
   return qualityRank(b.level) > qualityRank(a.level) ? b : a;
 }
 
+/** A playful emoji tossed in the live call, floating up over the stage for a moment. */
+export interface CallReaction {
+  id: number;
+  emoji: string;
+}
+
 interface CallContextValue {
   call: CallInfo | null;
   peers: CallPeer[];
@@ -184,6 +197,10 @@ interface CallContextValue {
   activeCalls: ActiveCall[];
   muted: boolean;
   cameraOn: boolean;
+  /** The reactions floating in the current call, newest last. */
+  reactions: CallReaction[];
+  /** Toss a playful emoji to the others in the call (it floats here too). */
+  sendReaction: (emoji: string) => void;
   /** Available camera inputs (populated when camera is on / devices can be enumerated). */
   videoDevices: VideoInputDevice[];
   /** The active camera device id, when known. */
@@ -214,6 +231,8 @@ export const callFallback: CallContextValue = {
   activeCalls: [],
   muted: false,
   cameraOn: false,
+  reactions: [],
+  sendReaction: () => {},
   videoDevices: [],
   activeVideoDeviceId: null,
   connectionQuality: UNKNOWN_CONNECTION_QUALITY,
@@ -293,6 +312,8 @@ interface CallEvents {
   onEnded: (message: string, problem?: CallProblem) => void;
   onDeclined?: (name: string) => void;
   onPeerLeft?: (reason: 'hangup' | 'lost' | 'unknown', peerName: string) => void;
+  /** Someone in the call tossed a playful emoji. */
+  onReaction?: (emoji: string) => void;
 }
 
 /**
@@ -858,6 +879,10 @@ export class CallSession {
       this.events.onDeclined?.(typeof message.name === 'string' && message.name ? message.name : 'Someone');
       return;
     }
+    if (type === 'reaction') {
+      if (isCallReaction(message.emoji)) this.events.onReaction?.(message.emoji);
+      return;
+    }
     const from = signalSender(message);
     if (!from) return;
 
@@ -1343,6 +1368,12 @@ export class CallSession {
 
   private sendState(): void {
     this.send({ type: 'state', muted: this.muted, camera: this.camera });
+  }
+
+  /** Toss a playful emoji to the others in the call (the relay only passes the known ones). */
+  sendReaction(emoji: string): void {
+    if (!isCallReaction(emoji)) return;
+    this.send({ type: 'react', emoji });
   }
 
   private send(payload: Record<string, unknown>): void {
@@ -2536,6 +2567,25 @@ export function CallProvider({ children }: { children: ReactNode }) {
   /** The name of the last peer when we became alone, for "Reconnecting to <name>". */
   const lastPeerNameRef = useRef<string>('');
   const [now, setNow] = useState(() => Date.now());
+  /** The playful emojis floating in the current call (theirs and mine). */
+  const [reactions, setReactions] = useState<CallReaction[]>([]);
+  const reactionId = useRef(0);
+
+  /** Add one floating reaction and take it away when its moment is over. */
+  const floatReaction = useCallback((emoji: string) => {
+    reactionId.current += 1;
+    const id = reactionId.current;
+    setReactions((current) => [...current.slice(-5), { id, emoji }]);
+    window.setTimeout(() => {
+      setReactions((current) => current.filter((item) => item.id !== id));
+    }, 2600);
+  }, []);
+
+  /** Toss a playful emoji: it floats here and the relay carries it to the others. */
+  const sendReaction = useCallback((emoji: string) => {
+    sessionRef.current?.sendReaction(emoji);
+    if (sessionRef.current) floatReaction(emoji);
+  }, [floatReaction]);
 
   // An automatic app update restarts the app: never in the middle of a call.
   useEffect(() => {
@@ -2819,6 +2869,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
       onPeerLeft: (reason, peerName) => {
         lastPeerLeftReasonRef.current = reason;
         if (peerName) lastPeerNameRef.current = peerName;
+      },
+      onReaction: (emoji) => {
+        if (sessionRef.current === session) floatReaction(emoji);
       },
     }, { private: privateRoom, callKey });
     sessionRef.current = session;
@@ -3152,6 +3205,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     activeCalls,
     muted,
     cameraOn,
+    reactions,
+    sendReaction,
     videoDevices,
     activeVideoDeviceId,
     connectionQuality,
@@ -3161,10 +3216,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
     toggleCamera,
     switchCamera,
     selectCamera,
-  }), [call, peers, localStream, activeCalls, muted, cameraOn, videoDevices, activeVideoDeviceId, connectionQuality, startCall, endCall, toggleMute, toggleCamera, switchCamera, selectCamera]);
+  }), [call, peers, localStream, activeCalls, muted, cameraOn, reactions, sendReaction, videoDevices, activeVideoDeviceId, connectionQuality, startCall, endCall, toggleMute, toggleCamera, switchCamera, selectCamera]);
 
   return (
-    <CallContext.Provider value={value}>
+    <>
+      <style>{FLOAT_REACTION_CSS}</style>
+      <CallContext.Provider value={value}>
       {children}
       {incomingCall && typeof document !== 'undefined' && createPortal(
         <IncomingCall
@@ -3229,9 +3286,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
           onOpenChat={call.problem === 'locked' ? () => openPrivateChat() : undefined}
           reconnecting={alone && (lastPeerLeftReasonRef.current === 'lost' || lastPeerLeftReasonRef.current === 'unknown')}
           reconnectingName={lastPeerNameRef.current}
+          reactions={reactions}
+          sendReaction={sendReaction}
         />,
         document.body,
       )}
     </CallContext.Provider>
+    </>
   );
 }
