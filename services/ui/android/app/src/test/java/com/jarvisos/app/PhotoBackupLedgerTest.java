@@ -58,7 +58,7 @@ public class PhotoBackupLedgerTest {
     }
 
     @Test
-    public void onAFamilyMembersOwnPhoneTheirPreferencesAreIsolated() {
+    public void userPreferencesAreResetWhenAnotherUserSwitchesOn() {
         android.content.Context app = RuntimeEnvironment.getApplication();
         android.content.SharedPreferences signIn = TokenBridgePlugin.prefs(app);
         // Alex switches on and chooses their preferences
@@ -68,10 +68,10 @@ public class PhotoBackupLedgerTest {
         assertFalse(PhotoBackup.wifiOnly(app));
         assertFalse(PhotoBackup.chargingOnly(app));
         assertTrue(PhotoBackup.videosToo(app));
-        assertEquals(java.util.Arrays.asList("Camera", "Vacation"), new java.util ArrayList<>(PhotoBackup.albums(app)));
+        assertEquals(java.util.Arrays.asList("Camera", "Vacation"), new java.util.ArrayList<>(PhotoBackup.albums(app)));
         // Alex switches off
         PhotoBackup.switchOff(app);
-        // Sam signs in (on their own phone)
+        // Sam signs in (simulating using their own phone or a shared tablet)
         signIn.edit().putString(TokenBridgePlugin.KEY_USERNAME, "Sam").putString(TokenBridgePlugin.KEY_API_KEY, "k").commit();
         PhotoBackup.switchOn(app, true);
         // Sam should get default preferences, not Alex's choices
