@@ -28,7 +28,7 @@ import {
   storeDeviceDropIn,
 } from '../lib/callSettings';
 import { getDeviceKey } from '../lib/deviceRegistration';
-import { isCallReaction } from '../lib/callReactions';
+import { CALL_REACTIONS, isCallReaction } from '../lib/callReactions';
 
 const FLOAT_REACTION_CSS = `
 @keyframes float-up {
@@ -2134,6 +2134,19 @@ function CallOverlay({
             ) : (
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950" />
             )}
+            {/* Floating reactions layer: renders emojis from the reactions array */}
+            <div className="absolute inset-0 pointer-events-none">
+              {reactions.map((r) => (
+                <span
+                  key={r.id}
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-3xl animate-float-up pointer-events-none"
+                  style={{ animationDelay: `${r.id % 300}ms` }}
+                >
+                  {r.emoji}
+                </span>
+              ))}
+            </div>
+            <style>{`@keyframes float-up { 0% { transform: translateY(0) scale(1); opacity: 1; } 100% { transform: translateY(-80px) scale(1.2); opacity: 0; } }`}</style>
           </div>
         )}
 
@@ -2450,6 +2463,23 @@ function CallOverlay({
                   >
                     <SwitchCamera size={20} />
                   </button>
+                )}
+                {/* Reaction picker: row of emoji buttons for playful touches */}
+                {!connecting && (
+                  <div className="flex items-center gap-1">
+                    {CALL_REACTIONS.map((reaction) => (
+                      <button
+                        key={reaction.emoji}
+                        type="button"
+                        onClick={() => sendReaction(reaction.emoji)}
+                        disabled={connecting}
+                        aria-label={`Send reaction: ${reaction.label}`}
+                        className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.08] text-slate-100 transition hover:bg-white/[0.14] disabled:opacity-40 text-lg"
+                      >
+                        {reaction.emoji}
+                      </button>
+                    ))}
+                  </div>
                 )}
                 <button
                   type="button"

@@ -79,8 +79,6 @@ describe('CallSession.reaction relay', () => {
     close() {}
   }
 
-  let reactionHandler: ((emoji: string) => void) | null = null;
-
   beforeEach(() => {
     FakeSocket.last = null;
     vi.stubGlobal('WebSocket', FakeSocket as unknown as typeof WebSocket);
@@ -94,7 +92,6 @@ describe('CallSession.reaction relay', () => {
     } else {
       Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue(stream), enumerateDevices: vi.fn().mockResolvedValue([]) } });
     }
-    reactionHandler = null;
   });
 
   afterEach(() => {
