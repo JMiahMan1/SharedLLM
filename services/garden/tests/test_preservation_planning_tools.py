@@ -5,6 +5,8 @@ instead of guessing. Food-safety relevant: no invented times or yields.
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel
@@ -114,6 +116,37 @@ def test_shelf_life_rejects_unknown_method_and_bad_date(client):
     assert "ISO YYYY-MM-DD" in bad_date.json()["detail"]
 
 
+def test_shelf_life_no_quality_window_does_not_compute_use_by(client, monkeypatch):
+    # A method with no catalog use_by_months must not invent a use-by date.
+    import services.garden.preservation_tools as pt
+
+    real = pt._preservation_catalog()
+
+    def fake_catalog():
+        data = json.loads(json.dumps(real))
+        data["methods"]["test_no_window"] = {
+            "label": "Test no window",
+            "acidity": None,
+            "use_by_months": None,
+            "storage": "Cool shelf",
+            "supplies": [],
+        }
+        return data
+
+    monkeypatch.setattr(pt, "_preservation_catalog", fake_catalog)
+    r = client.post(
+        "/preservation/shelf-life",
+        headers=HEADERS,
+        json={"method": "test_no_window", "packed_date": "2026-07-15"},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["use_by_months"] is None
+    assert body["use_by_date"] is None
+    assert "use_by_date_note" in body
+    assert "cannot be computed" in body["use_by_date_note"].lower()
+
+
 # --------------------------------------------------------------------------- jars needed
 
 def test_jars_needed_computes_from_usda_yield(client):
@@ -205,3 +238,17 @@ def test_blanching_start_timer_uses_looked_up_minutes(client, timers):
     no_timer = client.post("/preservation/blanching/start-timer", headers=HEADERS, json={"vegetable": "tomatoes"})
     assert no_timer.status_code == 422
     assert "does not need a blanching timer" in no_timer.json()["detail"]
+
+
+def test_new_preservation_endpoints_require_user(client):
+    # Auth guard: missing X-User-Id is rejected (internal secret is present).
+    secret_only = {"X-Internal-Secret": INTERNAL_SECRET}
+    cases = [
+        ("/preservation/shelf-life", {"method": "freezing"}),
+        ("/preservation/jars-needed", {"food": "green_beans", "jar_size": "quart", "harvest_weight_lb": 1}),
+        ("/preservation/blanching", {"vegetable": "green_beans"}),
+        ("/preservation/blanching/start-timer", {"vegetable": "green_beans"}),
+    ]
+    for path, payload in cases:
+        r = client.post(path, headers=secret_only, json=payload)
+        assert r.status_code == 401, (path, r.status_code, r.text)

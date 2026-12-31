@@ -975,8 +975,10 @@ def shelf_life(method: str, packed_date: str | None = None, food: str = "") -> d
 
     Uses the catalog's per-method `use_by_months` and storage notes (USDA/NCHFP/Ball
     general guidance). Refuses unknown methods. `packed_date` is ISO YYYY-MM-DD; when
-    given, a recommended use-by date is computed (calendar-month arithmetic, clamped to
-    the last day of the target month).
+    given and the method has a positive quality window, a recommended use-by date is
+    computed (calendar-month arithmetic, clamped to the last day of the target month).
+    If the method has no catalog quality window, `use_by_date` is null and
+    `use_by_date_note` explains why.
     """
     data = _preservation_catalog()
     methods = data.get("methods", {})
@@ -991,6 +993,7 @@ def shelf_life(method: str, packed_date: str | None = None, food: str = "") -> d
     storage = info.get("storage", "")
     label = info.get("label", key)
     use_by_date = None
+    use_by_date_note = None
     if packed_date:
         packed_date = packed_date.strip()
         m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", packed_date)
@@ -999,16 +1002,19 @@ def shelf_life(method: str, packed_date: str | None = None, food: str = "") -> d
         year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
         if month < 1 or month > 12 or day < 1 or day > 31:
             raise PreservationError(f"packed_date is not a valid calendar date: '{packed_date}'.")
-        # calendar-month add, clamped to last day of target month
-        import calendar as _cal
-        total_months = (year * 12 + (month - 1)) + int(months or 0)
-        target_year = total_months // 12
-        target_month = total_months % 12 + 1
-        last_day = _cal.monthrange(target_year, target_month)[1]
-        target_day = min(day, last_day)
-        use_by_date = f"{target_year:04d}-{target_month:02d}-{target_day:02d}"
+        if isinstance(months, (int, float)) and months > 0:
+            # calendar-month add, clamped to last day of target month
+            import calendar as _cal
+            total_months = (year * 12 + (month - 1)) + int(months)
+            target_year = total_months // 12
+            target_month = total_months % 12 + 1
+            last_day = _cal.monthrange(target_year, target_month)[1]
+            target_day = min(day, last_day)
+            use_by_date = f"{target_year:04d}-{target_month:02d}-{target_day:02d}"
+        else:
+            use_by_date_note = "No catalog quality window (use_by_months) for this method, so a use-by date cannot be computed."
     source = data.get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP / Ball Blue Book")
-    return {
+    result = {
         "method": key,
         "method_label": label,
         "food": (food or "").strip(),
@@ -1019,6 +1025,9 @@ def shelf_life(method: str, packed_date: str | None = None, food: str = "") -> d
         "source": source,
         "note": "Quality guideline (best quality window), not a safety guarantee. Discard any jar with a bad seal, bulging lid, spurting, mold, or off smell; when in doubt, throw it out.",
     }
+    if use_by_date_note:
+        result["use_by_date_note"] = use_by_date_note
+    return result
 
 
 # --------------------------------------------------------------------------- jars needed for harvest weight

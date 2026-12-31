@@ -833,205 +833,205 @@
     }
   ],
 
-    "yield_lb_per_jar": {
-        "source": "USDA Complete Guide to Home Canning (2015) / NCHFP quantity estimates (average lb raw food per jar)",
-        "note": "Estimates vary by produce size, trim, and packing style. Use as a planning guide; actual yield may differ.",
-        "foods": {
-            "apple_sauce": {
-                "label": "Applesauce",
-                "pint": 1.5,
-                "quart": 3.0,
-                "source": "USDA: ~13.5 lb per 9-pint load (1.5 lb/pint), ~21 lb per 7-quart load (3 lb/quart)"
-            },
-            "sliced_apples_hot": {
-                "label": "Apples (sliced, hot pack)",
-                "pint": 1.25,
-                "quart": 2.75,
-                "source": "USDA: ~12.25 lb per 9-pint load (1.36 lb/pint), ~19 lb per 7-quart load (2.71 lb/quart); rounded to planning values"
-            },
-            "peaches_halved_sliced": {
-                "label": "Peaches (halved/sliced)",
-                "pint": 1.25,
-                "quart": 2.5,
-                "source": "USDA: ~11 lb per 9-pint load (1.22 lb/pint), ~17.5 lb per 7-quart load (2.5 lb/quart)"
-            },
-            "peaches_raw_halved_sliced": {
-                "label": "Peaches (raw halved/sliced)",
-                "pint": 1.25,
-                "quart": 2.5,
-                "source": "USDA: ~11 lb per 9-pint load (1.22 lb/pint), ~17.5 lb per 7-quart load (2.5 lb/quart)"
-            },
-            "pears_halved": {
-                "label": "Pears (halved)",
-                "pint": 1.1,
-                "quart": 2.3,
-                "source": "USDA: ~10 lb per 9-pint load (1.11 lb/pint), ~16 lb per 7-quart load (2.29 lb/quart)"
-            },
-            "whole_berries_hot": {
-                "label": "Berries (whole, hot pack)",
-                "pint": 0.75,
-                "quart": 1.5,
-                "source": "USDA: ~6-8 lb per 9-pint load, ~9-12 lb per 7-quart load; planning estimate"
-            },
-            "whole_berries_raw": {
-                "label": "Berries (whole, raw pack)",
-                "pint": 0.75,
-                "quart": 1.5,
-                "source": "USDA: ~6-8 lb per 9-pint load, ~9-12 lb per 7-quart load; planning estimate"
-            },
-            "tomato_whole_halved_packed_in_water": {
-                "label": "Tomatoes (whole/halved, packed in water)",
-                "pint": 1.5,
-                "quart": 3.0,
-                "source": "USDA: ~13 lb per 9-pint load (1.44 lb/pint), ~21 lb per 7-quart load (3 lb/quart)"
-            },
-            "tomato_crushed": {
-                "label": "Tomatoes (crushed, hot pack)",
-                "pint": 1.6,
-                "quart": 3.25,
-                "source": "USDA: ~14 lb per 9-pint load (1.56 lb/pint), ~22-24 lb per 7-quart load (~3.3 lb/quart)"
-            },
-            "tomato_sauce": {
-                "label": "Tomato sauce (hot pack)",
-                "pint": 2.5,
-                "quart": 5.0,
-                "source": "USDA: sauce yield varies by reduction; ~5 lb tomatoes per quart of thin sauce is a common planning estimate (NCHFP). Actual yield depends on thickness."
-            },
-            "green_beans": {
-                "label": "Green beans",
-                "pint": 1.0,
-                "quart": 2.0,
-                "source": "USDA: ~9 lb per 9-pint load (1 lb/pint), ~14 lb per 7-quart load (2 lb/quart)"
-            },
-            "carrots": {
-                "label": "Carrots (sliced/diced)",
-                "pint": 1.25,
-                "quart": 2.5,
-                "source": "USDA: ~11 lb per 9-pint load (1.22 lb/pint), ~17.5 lb per 7-quart load (2.5 lb/quart)"
-            },
-            "corn_whole_kernel": {
-                "label": "Corn (whole kernel)",
-                "pint": 2.25,
-                "quart": 4.5,
-                "source": "USDA: ~20 lb in husk per 9-pint load (2.22 lb/pint), ~31.5 lb per 7-quart load (4.5 lb/quart)"
-            },
-            "potatoes": {
-                "label": "Potatoes (white, cubed/whole small)",
-                "pint": 1.4,
-                "quart": 2.9,
-                "source": "USDA: ~12.5 lb per 9-pint load (1.39 lb/pint), ~20 lb per 7-quart load (2.86 lb/quart)"
-            }
-        }
-    },
-    "blanching_times": {
-        "source": "NCHFP 'Freezing Vegetables' / USDA (boiling-water blanch unless noted). Times are for vegetables at sea level; cool promptly in ice water after blanching.",
-        "note": "Blanching stops enzyme action that causes loss of flavor, color, and texture in frozen vegetables. Do not skip it.",
-        "vegetables": {
-            "green_beans": {
-                "label": "Green beans",
-                "minutes": 3,
-                "method": "boiling_water",
-                "prep": "Trim ends, cut into 1- to 2-inch pieces",
-                "source": "NCHFP Freezing Green Beans"
-            },
-            "carrots": {
-                "label": "Carrots (sliced/diced)",
-                "minutes": 2,
-                "method": "boiling_water",
-                "prep": "Peel, slice or dice",
-                "source": "NCHFP Freezing Carrots"
-            },
-            "broccoli": {
-                "label": "Broccoli (florets)",
-                "minutes": 3,
-                "method": "boiling_water",
-                "prep": "Cut into florets about 1.5 inches across",
-                "source": "NCHFP Freezing Broccoli"
-            },
-            "corn_whole_kernel": {
-                "label": "Corn (whole kernel, blanch on cob then cut)",
-                "minutes": 4,
-                "method": "boiling_water",
-                "prep": "Husk, blanch small ears 4 min (medium 6, large 8) then cut kernels from cob; 4 min shown for small ears/whole-kernel planning",
-                "source": "NCHFP Freezing Corn"
-            },
-            "peas_green": {
-                "label": "Green peas (shelled)",
-                "minutes": 1.5,
-                "method": "boiling_water",
-                "prep": "Shell peas",
-                "source": "NCHFP Freezing Peas"
-            },
-            "snap_peas": {
-                "label": "Snap peas / snow peas",
-                "minutes": 2,
-                "method": "boiling_water",
-                "prep": "Trim ends and strings",
-                "source": "NCHFP Freezing Peas (Edible Pod)"
-            },
-            "spinach": {
-                "label": "Spinach / leafy greens",
-                "minutes": 2,
-                "method": "boiling_water",
-                "prep": "Wash thoroughly, remove tough stems",
-                "source": "NCHFP Freezing Spinach and Other Greens"
-            },
-            "summer_squash": {
-                "label": "Summer squash / zucchini (sliced)",
-                "minutes": 3,
-                "method": "boiling_water",
-                "prep": "Wash, cut into 1/2-inch slices",
-                "source": "NCHFP Freezing Summer Squash"
-            },
-            "asparagus": {
-                "label": "Asparagus (medium spears)",
-                "minutes": 3,
-                "method": "boiling_water",
-                "prep": "Wash, sort by thickness, trim; small 2 min, medium 3 min, large 4 min",
-                "source": "NCHFP Freezing Asparagus"
-            },
-            "cauliflower": {
-                "label": "Cauliflower (florets)",
-                "minutes": 3,
-                "method": "boiling_water",
-                "prep": "Break into florets about 1 inch across; add 1 tbsp lemon juice per gallon water to keep white",
-                "source": "NCHFP Freezing Cauliflower"
-            },
-            "peppers_bell": {
-                "label": "Bell peppers (halves)",
-                "minutes": 3,
-                "method": "boiling_water",
-                "prep": "Remove stem, seeds, and membranes; halve or slice; freezing without blanching is also acceptable for peppers used in cooked dishes",
-                "source": "NCHFP Freezing Peppers (Sweet)"
-            },
-            "okra": {
-                "label": "Okra (small pods)",
-                "minutes": 3,
-                "method": "boiling_water",
-                "prep": "Wash, trim stems without cutting pods open; small pods 3 min, large 4 min",
-                "source": "NCHFP Freezing Okra"
-            },
-            "brussels_sprouts": {
-                "label": "Brussels sprouts",
-                "minutes": 4,
-                "method": "boiling_water",
-                "prep": "Trim and sort by size; small 3 min, medium 4 min, large 5 min",
-                "source": "NCHFP Freezing Brussels Sprouts"
-            },
-            "cabbage": {
-                "label": "Cabbage (shredded/wedges)",
-                "minutes": 1.5,
-                "method": "boiling_water",
-                "prep": "Cut into wedges or shred coarsely",
-                "source": "NCHFP Freezing Cabbage"
-            },
-            "tomatoes": {
-                "label": "Tomatoes (for freezing whole/sliced)",
-                "minutes": 0,
-                "method": "none",
-                "prep": "Tomatoes do not need blanching for freezing; wash, core, and freeze whole or sliced. Blanch 30-60 seconds only if you want to slip skins before freezing.",
-                "source": "NCHFP Freezing Tomatoes"
-            }
-        }
+  "yield_lb_per_jar": {
+    "source": "USDA Complete Guide to Home Canning (2015) / NCHFP quantity estimates (average lb raw food per jar)",
+    "note": "Estimates vary by produce size, trim, and packing style. Use as a planning guide; actual yield may differ.",
+    "foods": {
+      "apple_sauce": {
+        "label": "Applesauce",
+        "pint": 1.5,
+        "quart": 3.0,
+        "source": "USDA: ~13.5 lb per 9-pint load (1.5 lb/pint), ~21 lb per 7-quart load (3 lb/quart)"
+      },
+      "sliced_apples_hot": {
+        "label": "Apples (sliced, hot pack)",
+        "pint": 1.25,
+        "quart": 2.75,
+        "source": "USDA: ~12.25 lb per 9-pint load (1.36 lb/pint), ~19 lb per 7-quart load (2.71 lb/quart); rounded to planning values"
+      },
+      "peaches_halved_sliced": {
+        "label": "Peaches (halved/sliced)",
+        "pint": 1.25,
+        "quart": 2.5,
+        "source": "USDA: ~11 lb per 9-pint load (1.22 lb/pint), ~17.5 lb per 7-quart load (2.5 lb/quart)"
+      },
+      "peaches_raw_halved_sliced": {
+        "label": "Peaches (raw halved/sliced)",
+        "pint": 1.25,
+        "quart": 2.5,
+        "source": "USDA: ~11 lb per 9-pint load (1.22 lb/pint), ~17.5 lb per 7-quart load (2.5 lb/quart)"
+      },
+      "pears_halved": {
+        "label": "Pears (halved)",
+        "pint": 1.1,
+        "quart": 2.3,
+        "source": "USDA: ~10 lb per 9-pint load (1.11 lb/pint), ~16 lb per 7-quart load (2.29 lb/quart)"
+      },
+      "whole_berries_hot": {
+        "label": "Berries (whole, hot pack)",
+        "pint": 0.75,
+        "quart": 1.5,
+        "source": "USDA: ~6-8 lb per 9-pint load, ~9-12 lb per 7-quart load; planning estimate"
+      },
+      "whole_berries_raw": {
+        "label": "Berries (whole, raw pack)",
+        "pint": 0.75,
+        "quart": 1.5,
+        "source": "USDA: ~6-8 lb per 9-pint load, ~9-12 lb per 7-quart load; planning estimate"
+      },
+      "tomato_whole_halved_packed_in_water": {
+        "label": "Tomatoes (whole/halved, packed in water)",
+        "pint": 1.5,
+        "quart": 3.0,
+        "source": "USDA: ~13 lb per 9-pint load (1.44 lb/pint), ~21 lb per 7-quart load (3 lb/quart)"
+      },
+      "tomato_crushed": {
+        "label": "Tomatoes (crushed, hot pack)",
+        "pint": 1.6,
+        "quart": 3.25,
+        "source": "USDA: ~14 lb per 9-pint load (1.56 lb/pint), ~22-24 lb per 7-quart load (~3.3 lb/quart)"
+      },
+      "tomato_sauce": {
+        "label": "Tomato sauce (hot pack)",
+        "pint": 2.5,
+        "quart": 5.0,
+        "source": "USDA: sauce yield varies by reduction; ~5 lb tomatoes per quart of thin sauce is a common planning estimate (NCHFP). Actual yield depends on thickness."
+      },
+      "green_beans": {
+        "label": "Green beans",
+        "pint": 1.0,
+        "quart": 2.0,
+        "source": "USDA: ~9 lb per 9-pint load (1 lb/pint), ~14 lb per 7-quart load (2 lb/quart)"
+      },
+      "carrots": {
+        "label": "Carrots (sliced/diced)",
+        "pint": 1.25,
+        "quart": 2.5,
+        "source": "USDA: ~11 lb per 9-pint load (1.22 lb/pint), ~17.5 lb per 7-quart load (2.5 lb/quart)"
+      },
+      "corn_whole_kernel": {
+        "label": "Corn (whole kernel)",
+        "pint": 2.25,
+        "quart": 4.5,
+        "source": "USDA: ~20 lb in husk per 9-pint load (2.22 lb/pint), ~31.5 lb per 7-quart load (4.5 lb/quart)"
+      },
+      "potatoes": {
+        "label": "Potatoes (white, cubed/whole small)",
+        "pint": 1.4,
+        "quart": 2.9,
+        "source": "USDA: ~12.5 lb per 9-pint load (1.39 lb/pint), ~20 lb per 7-quart load (2.86 lb/quart)"
+      }
     }
+  },
+  "blanching_times": {
+    "source": "NCHFP 'Freezing Vegetables' / USDA (boiling-water blanch unless noted). Times are for vegetables at sea level; cool promptly in ice water after blanching.",
+    "note": "Blanching stops enzyme action that causes loss of flavor, color, and texture in frozen vegetables. Do not skip it.",
+    "vegetables": {
+      "green_beans": {
+        "label": "Green beans",
+        "minutes": 3,
+        "method": "boiling_water",
+        "prep": "Trim ends, cut into 1- to 2-inch pieces",
+        "source": "NCHFP Freezing Green Beans"
+      },
+      "carrots": {
+        "label": "Carrots (sliced/diced)",
+        "minutes": 2,
+        "method": "boiling_water",
+        "prep": "Peel, slice or dice",
+        "source": "NCHFP Freezing Carrots"
+      },
+      "broccoli": {
+        "label": "Broccoli (florets)",
+        "minutes": 3,
+        "method": "boiling_water",
+        "prep": "Cut into florets about 1.5 inches across",
+        "source": "NCHFP Freezing Broccoli"
+      },
+      "corn_whole_kernel": {
+        "label": "Corn (whole kernel, blanch on cob then cut)",
+        "minutes": 4,
+        "method": "boiling_water",
+        "prep": "Husk, blanch small ears 4 min (medium 6, large 8) then cut kernels from cob; 4 min shown for small ears/whole-kernel planning",
+        "source": "NCHFP Freezing Corn"
+      },
+      "peas_green": {
+        "label": "Green peas (shelled)",
+        "minutes": 1.5,
+        "method": "boiling_water",
+        "prep": "Shell peas",
+        "source": "NCHFP Freezing Peas"
+      },
+      "snap_peas": {
+        "label": "Snap peas / snow peas",
+        "minutes": 2,
+        "method": "boiling_water",
+        "prep": "Trim ends and strings",
+        "source": "NCHFP Freezing Peas (Edible Pod)"
+      },
+      "spinach": {
+        "label": "Spinach / leafy greens",
+        "minutes": 2,
+        "method": "boiling_water",
+        "prep": "Wash thoroughly, remove tough stems",
+        "source": "NCHFP Freezing Spinach and Other Greens"
+      },
+      "summer_squash": {
+        "label": "Summer squash / zucchini (sliced)",
+        "minutes": 3,
+        "method": "boiling_water",
+        "prep": "Wash, cut into 1/2-inch slices",
+        "source": "NCHFP Freezing Summer Squash"
+      },
+      "asparagus": {
+        "label": "Asparagus (medium spears)",
+        "minutes": 3,
+        "method": "boiling_water",
+        "prep": "Wash, sort by thickness, trim; small 2 min, medium 3 min, large 4 min",
+        "source": "NCHFP Freezing Asparagus"
+      },
+      "cauliflower": {
+        "label": "Cauliflower (florets)",
+        "minutes": 3,
+        "method": "boiling_water",
+        "prep": "Break into florets about 1 inch across; add 1 tbsp lemon juice per gallon water to keep white",
+        "source": "NCHFP Freezing Cauliflower"
+      },
+      "peppers_bell": {
+        "label": "Bell peppers (halves)",
+        "minutes": 3,
+        "method": "boiling_water",
+        "prep": "Remove stem, seeds, and membranes; halve or slice; freezing without blanching is also acceptable for peppers used in cooked dishes",
+        "source": "NCHFP Freezing Peppers (Sweet)"
+      },
+      "okra": {
+        "label": "Okra (small pods)",
+        "minutes": 3,
+        "method": "boiling_water",
+        "prep": "Wash, trim stems without cutting pods open; small pods 3 min, large 4 min",
+        "source": "NCHFP Freezing Okra"
+      },
+      "brussels_sprouts": {
+        "label": "Brussels sprouts",
+        "minutes": 4,
+        "method": "boiling_water",
+        "prep": "Trim and sort by size; small 3 min, medium 4 min, large 5 min",
+        "source": "NCHFP Freezing Brussels Sprouts"
+      },
+      "cabbage": {
+        "label": "Cabbage (shredded/wedges)",
+        "minutes": 1.5,
+        "method": "boiling_water",
+        "prep": "Cut into wedges or shred coarsely",
+        "source": "NCHFP Freezing Cabbage"
+      },
+      "tomatoes": {
+        "label": "Tomatoes (for freezing whole/sliced)",
+        "minutes": 0,
+        "method": "none",
+        "prep": "Tomatoes do not need blanching for freezing; wash, core, and freeze whole or sliced. Blanch 30-60 seconds only if you want to slip skins before freezing.",
+        "source": "NCHFP Freezing Tomatoes"
+      }
+    }
+  }
 }
