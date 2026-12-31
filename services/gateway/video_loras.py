@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 from typing import Any
 from urllib.parse import urlencode
@@ -20,6 +21,8 @@ log = logging.getLogger("gateway.video_loras")
 
 VIDEO_FINISHES = ("standard", "smooth", "tender")
 DEFAULT_VIDEO_FINISH = "standard"
+VIDEO_QUALITIES = ("draft", "high")
+DEFAULT_VIDEO_QUALITY = "high"
 MAX_SELECTED_LORAS = 3
 
 _FINISH_PROMPT_HINTS: dict[str, str] = {
@@ -74,9 +77,11 @@ _WORD_RE = re.compile(r"[a-z0-9]+")
 _STOP_WORDS = frozenset({
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "into",
     "is", "it", "its", "of", "on", "or", "that", "the", "their", "them", "they",
-    "this", "to", "with", "video", "clip", "scene", "ltx", "add", "addon", "studio",
-    "image", "photo", "photos", "one", "two", "exactly", "couple", "wife", "husband",
-    "woman", "man", "people", "person", "photorealistic", "realistic", "keep", "make",
+    "this", "to", "with", "video", "clip", "scene", "ltx", "add", "addon", "addons",
+    "studio", "image", "photo", "photos", "one", "two", "exactly", "couple", "wife",
+    "husband", "woman", "man", "people", "person", "photorealistic", "realistic",
+    "keep", "make", "use", "using", "used", "please", "available", "lora", "loras",
+    "feature", "features", "full", "view", "views",
 })
 
 
@@ -90,6 +95,18 @@ def normalize_video_finish(value: Any, *, strict: bool = False) -> str:
     if strict:
         raise ValueError("finish must be 'standard', 'smooth', or 'tender'.")
     return DEFAULT_VIDEO_FINISH
+
+
+def normalize_video_quality(value: Any, *, strict: bool = False) -> str:
+    """Return a supported render quality; Beloved defaults to the DGL path."""
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return DEFAULT_VIDEO_QUALITY
+    if raw in VIDEO_QUALITIES:
+        return raw
+    if strict:
+        raise ValueError("quality must be 'draft' or 'high'.")
+    return DEFAULT_VIDEO_QUALITY
 
 
 def finish_prompt_hint(finish: Any) -> str:
@@ -119,6 +136,21 @@ def _catalog_entries(payload: Any) -> list[dict[str, Any]]:
     return [entry for entry in raw if isinstance(entry, dict)]
 
 
+def _entry_words(entry: dict[str, Any]) -> str:
+    return " ".join(str(entry.get("words") or "").split())
+
+
+def _entry_strength(entry: dict[str, Any]) -> float | None:
+    value = entry.get("strength")
+    if value in (None, ""):
+        return None
+    try:
+        strength = float(value)
+    except (TypeError, ValueError):
+        return None
+    return strength if math.isfinite(strength) else None
+
+
 def normalize_lora_catalog(payload: Any, *, video_only: bool = True) -> list[dict[str, Any]]:
     """Read the proxy's catalog into plain dictionaries, newest metadata intact."""
     catalog: list[dict[str, Any]] = []
@@ -134,20 +166,20 @@ def normalize_lora_catalog(payload: Any, *, video_only: bool = True) -> list[dic
             continue
         if entry.get("fits") is False:
             continue
-        try:
-            strength = float(entry.get("strength")) if entry.get("strength") not in (None, "") else None
-        except (TypeError, ValueError):
-            strength = None
+        raw_with = entry.get("with")
+        companions = [str(item).strip() for item in raw_with if isinstance(item, str) and item.strip()] if isinstance(raw_with, list) else []
         catalog.append({
             "name": name,
             "label": str(entry.get("label") or name.replace("_", " ")),
-            "about": str(entry.get("about") or ""),
+            "about": " ".join(str(entry.get("about") or "").split()),
             "models": [str(model) for model in entry.get("models") or [] if str(model)],
-            "strength": strength,
-            "words": str(entry.get("words") or ""),
+            "strength": _entry_strength(entry),
+            "words": _entry_words(entry),
             "video": bool(entry.get("video", False)),
             "beloved_only": bool(entry.get("beloved_only", False)),
             "fits": entry.get("fits"),
+            "with": companions,
+            "change": str(entry.get("change") or ""),
         })
         seen.add(lowered)
     return catalog
@@ -164,7 +196,17 @@ def format_catalog_for_prompt(catalog: list[dict[str, Any]] | None) -> str:
             continue
         label = str(entry.get("label") or name.replace("_", " ")).strip()
         about = " ".join(str(entry.get("about") or "").split())[:300]
-        lines.append(f"- {name}: {label}" + (f" - {about}" if about else ""))
+        line = f"- {name}: {label}" + (f" - {about}" if about else "")
+        meta: list[str] = []
+        strength = _entry_strength(entry)
+        if strength is not None:
+            meta.append(f"default strength {strength:g}")
+        words = _entry_words(entry)
+        if words:
+            meta.append(f'trigger phrase "{words}"')
+        if meta:
+            line += " [" + "; ".join(meta) + "]"
+        lines.append(line)
     return "\n".join(lines)
 
 
@@ -191,6 +233,10 @@ def _token_stems(text: str) -> set[str]:
     return {_stem(token) for token in _tokens(text)}
 
 
+def _normalize_phrase(text: str) -> str:
+    return " ".join(_WORD_RE.findall((text or "").lower()))
+
+
 def _hint_stems(hints: dict[str, float]) -> dict[str, float]:
     result: dict[str, float] = {}
     for word, weight in hints.items():
@@ -209,9 +255,30 @@ def _entry_text(entry: dict[str, Any]) -> str:
     ))
 
 
-def _entry_score(entry: dict[str, Any], prompt_stems: set[str], finish_stems: dict[str, float], face_stems: dict[str, float]) -> float:
+def _phrase_requested(prompt_phrase: str, phrase: str) -> bool:
+    cleaned = _normalize_phrase(phrase)
+    if len(cleaned) < 3:
+        return False
+    return f" {cleaned} " in prompt_phrase
+
+
+def _entry_score(
+    entry: dict[str, Any],
+    prompt_stems: set[str],
+    prompt_phrase: str,
+    finish_stems: dict[str, float],
+    face_stems: dict[str, float],
+) -> float:
     meta_stems = _token_stems(_entry_text(entry))
     score = 2.4 * len(prompt_stems & meta_stems)
+    for phrase in (
+        str(entry.get("name") or "").replace("_", " ").replace("-", " "),
+        str(entry.get("label") or ""),
+        str(entry.get("words") or ""),
+    ):
+        if _phrase_requested(prompt_phrase, phrase):
+            score += 6.0
+            break
     for stem, weight in finish_stems.items():
         if stem in meta_stems:
             score += weight
@@ -235,13 +302,17 @@ def choose_video_loras(
     entries = [entry for entry in (catalog or []) if isinstance(entry, dict) and _clean_name(entry.get("name"))]
     if not entries:
         return []
+    max_items = max(0, min(int(limit), MAX_SELECTED_LORAS))
+    if max_items == 0:
+        return []
     prompt_stems = _token_stems(prompt)
+    prompt_phrase = f" {_normalize_phrase(prompt)} "
     finish_value = normalize_video_finish(finish)
     finish_stems = _hint_stems(_FINISH_KEYWORDS.get(finish_value, {}))
     face_stems = _hint_stems(_FACE_KEYWORDS) if with_faces else {}
     ranked: list[tuple[float, str]] = []
     for entry in entries:
-        score = _entry_score(entry, prompt_stems, finish_stems, face_stems)
+        score = _entry_score(entry, prompt_stems, prompt_phrase, finish_stems, face_stems)
         if score > 0:
             ranked.append((score, _clean_name(entry.get("name"))))
     if not ranked:
@@ -255,7 +326,7 @@ def choose_video_loras(
             break
         if name not in chosen:
             chosen.append(name)
-        if len(chosen) >= max(0, limit):
+        if len(chosen) >= max_items:
             break
     return chosen
 
@@ -276,8 +347,75 @@ def _selected_name(value: Any) -> str:
     return ""
 
 
-def validate_selected_loras(value: Any, catalog: list[dict[str, Any]] | None, *, limit: int = MAX_SELECTED_LORAS) -> list[str]:
-    """Keep only names the prompt writer actually selected from the live catalog."""
+def _parse_selection_item(value: Any) -> tuple[str, float | None]:
+    """Return (requested name, optional explicit strength) for one selection."""
+    if isinstance(value, str):
+        text = value.strip()
+        if text[:1] in "[{":
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, (list, dict)):
+                return _parse_selection_item(parsed)
+        name_part, sep, strength_part = text.partition(":")
+        if sep:
+            try:
+                strength = float(strength_part.strip())
+            except ValueError:
+                strength = None
+            if strength is not None and not math.isfinite(strength):
+                strength = None
+            return _clean_name(name_part), strength
+        return _clean_name(text), None
+    if isinstance(value, dict):
+        name = _clean_name(value.get("name") or value.get("file") or value.get("path") or "")
+        raw_strength = value.get("strength")
+        if raw_strength in (None, ""):
+            return name, None
+        try:
+            strength = float(raw_strength)
+        except (TypeError, ValueError):
+            return name, None
+        return name, strength if math.isfinite(strength) else None
+    return "", None
+
+
+def _catalog_detail(entry: dict[str, Any]) -> dict[str, Any]:
+    name = _clean_name(entry.get("name"))
+    return {
+        "name": name,
+        "label": str(entry.get("label") or name.replace("_", " ")),
+        "about": " ".join(str(entry.get("about") or "").split()),
+        "strength": _entry_strength(entry),
+        "words": _entry_words(entry),
+    }
+
+
+def lora_details_for_names(catalog: list[dict[str, Any]] | None, names: list[str]) -> list[dict[str, Any]]:
+    """Live metadata for already-validated canonical add-on names."""
+    by_name = {
+        _clean_name(entry.get("name")).lower(): entry
+        for entry in (catalog or [])
+        if isinstance(entry, dict) and _clean_name(entry.get("name"))
+    }
+    details: list[dict[str, Any]] = []
+    for name in names:
+        entry = by_name.get(_clean_name(name).lower())
+        if entry is not None:
+            details.append(_catalog_detail(entry))
+    return details
+
+
+def validate_lora_selection(value: Any, catalog: list[dict[str, Any]] | None, *, limit: int = MAX_SELECTED_LORAS) -> dict[str, Any]:
+    """Validate requested names against the live catalog and explain rejections.
+
+    Returns canonical names, wire-ready items (preserving explicit strengths),
+    live metadata details, and human-readable warnings for unavailable names or
+    selections beyond the per-clip limit.
+    """
+    if value is None:
+        return {"names": [], "items": [], "details": [], "warnings": []}
     if isinstance(value, str) and value.strip()[:1] not in "[{":
         raw_items: list[Any] = [part for part in value.split(",") if part.strip()]
     elif isinstance(value, (list, tuple)):
@@ -288,20 +426,54 @@ def validate_selected_loras(value: Any, catalog: list[dict[str, Any]] | None, *,
         try:
             parsed = json.loads(value)
         except ValueError:
-            return []
+            return {"names": [], "items": [], "details": [], "warnings": []}
         raw_items = parsed if isinstance(parsed, list) else [parsed]
     else:
-        return []
-    by_name = {_clean_name(entry.get("name")).lower(): _clean_name(entry.get("name")) for entry in catalog or [] if isinstance(entry, dict) and _clean_name(entry.get("name"))}
-    chosen: list[str] = []
-    for item in raw_items:
-        name = _selected_name(item)
-        canonical = by_name.get(name.lower()) if name else None
-        if canonical and canonical not in chosen:
-            chosen.append(canonical)
-        if len(chosen) >= max(0, limit):
-            break
-    return chosen
+        return {"names": [], "items": [], "details": [], "warnings": []}
+
+    max_items = max(0, min(int(limit), MAX_SELECTED_LORAS))
+    by_name = {
+        _clean_name(entry.get("name")).lower(): entry
+        for entry in (catalog or [])
+        if isinstance(entry, dict) and _clean_name(entry.get("name"))
+    }
+    names: list[str] = []
+    items: list[Any] = []
+    details: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    skipped_for_limit: list[str] = []
+    seen: set[str] = set()
+    for raw_item in raw_items:
+        requested, strength = _parse_selection_item(raw_item)
+        if not requested:
+            continue
+        entry = by_name.get(requested.lower())
+        if entry is None:
+            warnings.append(f'Requested add-on "{requested}" is not available for this video model and was skipped.')
+            continue
+        canonical = _clean_name(entry.get("name"))
+        lowered = canonical.lower()
+        if lowered in seen:
+            continue
+        if len(names) >= max_items:
+            skipped_for_limit.append(canonical)
+            continue
+        seen.add(lowered)
+        names.append(canonical)
+        if strength is not None:
+            items.append({"name": canonical, "strength": strength})
+        else:
+            items.append(canonical)
+        details.append(_catalog_detail(entry))
+    if skipped_for_limit:
+        extra = ", ".join(skipped_for_limit)
+        warnings.append(f"Only {max_items} add-ons can be used per clip; skipped: {extra}.")
+    return {"names": names, "items": items, "details": details, "warnings": warnings}
+
+
+def validate_selected_loras(value: Any, catalog: list[dict[str, Any]] | None, *, limit: int = MAX_SELECTED_LORAS) -> list[str]:
+    """Keep only names the prompt writer actually selected from the live catalog."""
+    return validate_lora_selection(value, catalog, limit=limit)["names"]
 
 
 async def _get_json(client: aiohttp.ClientSession, url: str) -> Any:

@@ -182,22 +182,38 @@ def test_suggest_prompt_route_validates_and_returns_result(monkeypatch):
             "directions": [{"label": "Natural & subtle", "prompt": "Smooth continuous walk through the garden."}],
             "audio_prompt": "",
             "photo_descriptions": ["Photo A", "Photo B"],
+            "lora": ["kiss_addon"],
+            "lora_details": [{"name": "kiss_addon", "label": "Kissing", "strength": 0.7}],
+            "warnings": ["Inactive cue skipped."],
         }
     )
     monkeypatch.setattr(video_prompt, "suggest_video_prompt", stub)
 
     client = TestClient(gw.app)
     png_b64 = "data:image/png;base64," + base64.b64encode(_TINY_PNG).decode("ascii")
+    face_profiles = [[png_b64], [png_b64]]
 
     # Keyframes mode with only 1 photo is rejected cleanly.
-    bad = client.post("/api/videos/suggest-prompt", json={"mode": "keyframes", "images": [png_b64]})
+    bad = client.post(
+        "/api/videos/suggest-prompt",
+        json={"mode": "keyframes", "images": [png_b64], "face_profiles": face_profiles},
+    )
     assert bad.status_code == 400
+
+    # Both saved face profiles are mandatory for suggestions too.
+    missing_faces = client.post(
+        "/api/videos/suggest-prompt",
+        json={"mode": "keyframes", "images": [png_b64, png_b64]},
+    )
+    assert missing_faces.status_code == 400
+    assert "face_profiles" in missing_faces.json()["message"]
 
     ok = client.post(
         "/api/videos/suggest-prompt",
         json={
             "mode": "keyframes",
             "images": [png_b64, png_b64],
+            "face_profiles": face_profiles,
             "current_prompt": "keep it warm",
             "romance_level": 3,
         },
@@ -207,13 +223,23 @@ def test_suggest_prompt_route_validates_and_returns_result(monkeypatch):
     assert body["prompt"] == "Smooth continuous walk through the garden."
     assert body["suggested_duration"] == 3
     assert len(body["directions"]) == 1
+    assert body["lora"] == ["kiss_addon"]
+    assert body["lora_details"][0]["label"] == "Kissing"
+    assert body["warnings"] == ["Inactive cue skipped."]
     assert stub.await_args.kwargs.get("romance_level") == 3
     assert stub.await_args.kwargs.get("finish") == "standard"
     assert stub.await_args.kwargs.get("available_loras") == catalog
+    sent_faces = stub.await_args.kwargs.get("face_profiles")
+    assert len(sent_faces) == 2 and all(group for group in sent_faces)
     for invalid in (0, 7, "3", True):
         answer = client.post(
             "/api/videos/suggest-prompt",
-            json={"mode": "keyframes", "images": [png_b64, png_b64], "romance_level": invalid},
+            json={
+                "mode": "keyframes",
+                "images": [png_b64, png_b64],
+                "face_profiles": face_profiles,
+                "romance_level": invalid,
+            },
         )
         assert answer.status_code == 400
         assert answer.json()["message"] == "romance_level must be an integer from 1 to 6"
@@ -300,6 +326,8 @@ async def test_suggest_video_prompt_falls_back_to_metadata_when_llm_invents_lora
         available_loras=catalog,
     )
     assert res["lora"] == ["kiss_addon"]
+    assert res["lora_details"][0]["name"] == "kiss_addon"
+    assert any("invented_name" in warning for warning in res["warnings"])
 
 
 @pytest.mark.asyncio
@@ -578,3 +606,105 @@ def test_prompt_overrides_ignore_missing_or_broken_files(tmp_path):
     broken = tmp_path / "broken.json"
     broken.write_text("not json", encoding="utf-8")
     assert video_prompt._read_prompt_overrides(str(broken)) == {}
+
+
+@pytest.mark.asyncio
+async def test_local_stitch_override_still_gets_dynamic_live_addon_contract(monkeypatch):
+    """Server-local prompt overrides keep their wording but always receive metadata add-on rules."""
+    monkeypatch.setattr(video_prompt, "_STITCH_SYSTEM", "Server-local custom stitch prompt.")
+    catalog = [
+        {
+            "name": "kiss_addon",
+            "label": "Kissing",
+            "about": "Gentle couple kissing and embrace motion.",
+            "video": True,
+            "strength": 0.7,
+            "words": "soft kiss cue",
+        },
+    ]
+
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx < 3:
+            return 200, {"choices": [{"message": {"content": "A married couple sharing a gentle kiss."}}]}
+        return 200, {
+            "choices": [{
+                "message": {
+                    "content": json.dumps({
+                        "prompt": "The married couple share a gentle kiss.",
+                        "suggested_duration": 4,
+                        "directions": [{"label": "Natural", "prompt": "The couple share a gentle kiss."}],
+                        "audio_prompt": "",
+                    })
+                }
+            }]
+        }
+
+    client = _FakeClient(handler)
+    res = await video_prompt.suggest_video_prompt(
+        client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG],
+        current_prompt="a gentle kiss",
+        finish="tender",
+        face_profiles=[[_TINY_PNG], [_TINY_PNG]],
+        available_loras=catalog,
+    )
+    assert res["status"] == "SUCCESS"
+    assert res["lora"] == ["kiss_addon"]
+    assert res["lora_details"][0]["label"] == "Kissing"
+    assert res["lora_details"][0]["words"] == "soft kiss cue"
+    system_msg = client.calls[-1]["json"]["messages"][0]["content"]
+    assert "Server-local custom stitch prompt." in system_msg
+    assert "Video add-on contract" in system_msg
+    assert "lora" in system_msg
+    assert "kiss_addon" in system_msg
+    assert "default strength 0.7" in system_msg
+    assert 'trigger phrase "soft kiss cue"' in system_msg
+    assert "Never sanitize, censor, tone down, or omit" in system_msg
+
+
+@pytest.mark.asyncio
+async def test_suggest_video_prompt_warns_and_falls_back_for_unavailable_or_excess_addons():
+    catalog = [
+        {"name": "kiss_addon", "label": "Kissing", "about": "Gentle kissing.", "video": True, "strength": 0.7},
+        {"name": "motion_addon", "label": "Smoothed motion", "about": "Natural motion.", "video": True, "strength": 0.6},
+        {"name": "pose_addon", "label": "Form and pose", "about": "Full-body pose.", "video": True, "strength": 0.8},
+        {"name": "face_addon", "label": "Face consistency", "about": "Face identity.", "video": True, "strength": 0.8},
+    ]
+
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx == 0:
+            return 200, {"choices": [{"message": {"content": "A couple."}}]}
+        return 200, {
+            "choices": [{
+                "message": {
+                    "content": json.dumps({
+                        "prompt": "A couple shares a gentle kiss.",
+                        "suggested_duration": 4,
+                        "directions": [{"label": "Natural", "prompt": "Gentle kiss."}],
+                        "audio_prompt": "",
+                        "lora": ["kiss_addon", "motion_addon", "pose_addon", "face_addon", "gone_addon"],
+                    })
+                }
+            }]
+        }
+
+    client = _FakeClient(handler)
+    res = await video_prompt.suggest_video_prompt(
+        client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG],
+        current_prompt="a gentle kiss",
+        available_loras=catalog,
+    )
+    assert res["lora"] == ["kiss_addon", "motion_addon", "pose_addon"]
+    assert len(res["lora_details"]) == 3
+    joined = " ".join(res["warnings"])
+    assert "gone_addon" in joined
+    assert "Only 3 add-ons" in joined

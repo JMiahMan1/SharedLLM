@@ -996,6 +996,14 @@ export type ImageEditResult = {
   job_id?: string;
 };
 
+export type VideoLoraDetail = {
+  name: string;
+  label?: string;
+  about?: string;
+  strength?: number | null;
+  words?: string;
+};
+
 export type VideoJobResult = {
   status: string;
   job_id?: string;
@@ -1003,6 +1011,9 @@ export type VideoJobResult = {
   mime?: string;
   model?: string;
   message?: string;
+  lora?: string[];
+  lora_details?: VideoLoraDetail[];
+  warnings?: string[];
 };
 
 function isNotFound(error: unknown): boolean {
@@ -8730,7 +8741,9 @@ export const api = {
       face_profiles?: string[][];
       /** Beloved finish setting; the gateway chooses matching live add-ons. */
       finish?: 'standard' | 'smooth' | 'tender';
-      /** Optional explicit video add-ons, validated by the proxy. */
+      /** Render quality; Beloved defaults to the high-quality two-stage path. */
+      quality?: 'draft' | 'high';
+      /** Optional explicit live video add-ons, validated by the gateway/proxy. */
       lora?: string[];
     },
     options: { signal?: AbortSignal; onJobStarted?: (jobId: string) => void } = {},
@@ -8773,6 +8786,8 @@ export const api = {
     directions?: Array<{ label: string; prompt: string }>;
     audio_prompt?: string;
     lora?: string[];
+    lora_details?: VideoLoraDetail[];
+    warnings?: string[];
     message?: string;
   }> {
     const resp = await apiClient.post('/api/videos/suggest-prompt', payload, {

@@ -166,3 +166,69 @@ async def test_fetch_catalog_failure_returns_empty_instead_of_raising():
             raise RuntimeError("proxy unavailable")
 
     assert await video_loras.fetch_video_lora_catalog(_Broken(), "http://127.0.0.1:9999") == []  # type: ignore[arg-type]
+
+
+def test_format_catalog_includes_strength_and_trigger_phrase_from_live_metadata():
+    catalog = video_loras.normalize_lora_catalog({"loras": [
+        {
+            "name": "cue_addon",
+            "label": "Cue example",
+            "about": "Example live metadata.",
+            "video": True,
+            "strength": 0.75,
+            "words": "soft cue phrase",
+            "with": ["companion_addon"],
+            "change": "Pose change",
+        },
+    ]})
+    assert catalog[0]["words"] == "soft cue phrase"
+    assert catalog[0]["with"] == ["companion_addon"]
+    assert catalog[0]["change"] == "Pose change"
+    text = video_loras.format_catalog_for_prompt(catalog)
+    assert "- cue_addon: Cue example - Example live metadata." in text
+    assert "[default strength 0.75; trigger phrase \"soft cue phrase\"]" in text
+
+
+def test_choose_video_loras_prioritizes_explicit_natural_language_request():
+    catalog = video_loras.normalize_lora_catalog({"loras": _CATALOG})
+    assert video_loras.choose_video_loras(catalog, "use the kiss addon in this clip") == ["kiss_addon"]
+    assert video_loras.choose_video_loras(catalog, "please use Form and Pose for this scene") == ["pose_addon"]
+    assert video_loras.choose_video_loras(catalog, "use swipe_addon", finish="standard") == []
+
+
+def test_validate_lora_selection_reports_unavailable_and_caps_at_three():
+    catalog = video_loras.normalize_lora_catalog({"loras": _CATALOG})
+    result = video_loras.validate_lora_selection(
+        ["kiss_addon", "invented_name", "pose_addon", "finish_addon", "face_addon"],
+        catalog,
+    )
+    assert result["names"] == ["kiss_addon", "pose_addon", "finish_addon"]
+    assert result["items"] == ["kiss_addon", "pose_addon", "finish_addon"]
+    assert [detail["name"] for detail in result["details"]] == ["kiss_addon", "pose_addon", "finish_addon"]
+    joined = " ".join(result["warnings"])
+    assert "invented_name" in joined
+    assert "Only 3 add-ons" in joined
+    assert "face_addon" in joined
+
+
+def test_validate_lora_selection_preserves_explicit_strength_and_metadata_details():
+    catalog = video_loras.normalize_lora_catalog({"loras": _CATALOG})
+    result = video_loras.validate_lora_selection([{"name": "kiss_addon", "strength": 0.95}], catalog)
+    assert result["names"] == ["kiss_addon"]
+    assert result["items"] == [{"name": "kiss_addon", "strength": 0.95}]
+    assert result["details"][0] == {
+        "name": "kiss_addon",
+        "label": "Kissing",
+        "about": "Gentle couple kissing and embrace motion.",
+        "strength": 0.7,
+        "words": "",
+    }
+
+
+def test_video_quality_normalization_defaults_high_and_validates():
+    assert video_loras.normalize_video_quality(None) == "high"
+    assert video_loras.normalize_video_quality("draft") == "draft"
+    assert video_loras.normalize_video_quality("HIGH") == "high"
+    assert video_loras.normalize_video_quality("ultra") == "high"
+    with pytest.raises(ValueError, match="quality must be"):
+        video_loras.normalize_video_quality("ultra", strict=True)
