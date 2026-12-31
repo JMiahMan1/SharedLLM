@@ -1,6 +1,36 @@
+import { createElement, type ReactNode } from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { isCallReaction, CALL_REACTIONS } from '../lib/callReactions';
-import { CallSession, callSocketUrl, signalSender } from '../context/CallContext';
+import { AuthProvider } from '../context/AuthContext';
+import { CallProvider, CallSession, callSocketUrl, signalSender, useCall } from '../context/CallContext';
+
+const auth = vi.hoisted(() => ({ signedIn: false }));
+vi.mock('../services/api', async (original) => {
+  const real = await original<typeof import('../services/api')>();
+  return {
+    ...real,
+    api: {
+      ...real.api,
+      ringCall: () => Promise.resolve({ ringing: [] }),
+      getCallList: () => Promise.resolve({ calls: [], deviceDropIn: false, deviceDropInVideo: false }),
+      getFamilyDirectory: () => Promise.resolve([]),
+      getMe: () => {
+        auth.signedIn = true;
+        return Promise.resolve({ username: 'mom', is_admin: true });
+      },
+    },
+  };
+});
+
+vi.mock('../lib/dropIn', () => ({
+  listenForDropIn: () => () => {},
+  reportDropInEnded: vi.fn(),
+  reportDropInJoined: vi.fn(),
+  nativeDropInStatus: () => Promise.resolve(null),
+}));
 
 describe('isCallReaction', () => {
   it('returns true for valid reaction emojis', () => {
@@ -131,5 +161,131 @@ describe('CallSession.reaction relay', () => {
     ws.onmessage?.({ data: JSON.stringify({ type: 'reaction', emoji: 'invalid' }) });
     // Received reaction should still be the valid one
     expect(receivedReaction).toBe('😂');
+  });
+});
+
+describe('CallProvider floating reactions', () => {
+  class FakeSocket {
+    static OPEN = 1;
+    static last: FakeSocket | null = null;
+    readyState = 0;
+    sent: string[] = [];
+    closed = false;
+    onopen: (() => void) | null = null;
+    onmessage: ((e: { data: string }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    constructor(url: string) {
+      void url;
+      FakeSocket.last = this;
+      setTimeout(() => {
+        this.readyState = 1;
+        this.onopen?.();
+        this.onmessage?.({ data: JSON.stringify({ type: 'welcome', self: { id: 'me' }, peers: [], ice_servers: [], room: 'room-1', name: 'Family' }) });
+      }, 0);
+    }
+    send(data: string) { this.sent.push(data); }
+    close() { this.closed = true; this.readyState = 3; }
+  }
+
+  class FakePeerConnection {
+    signalingState = 'stable';
+    connectionState = 'new';
+    localDescription = null;
+    onicecandidate = null;
+    ontrack = null;
+    onnegotiationneeded = null;
+    onconnectionstatechange = null;
+    addTrack() { return {}; }
+    getSenders() { return []; }
+    getTransceivers() { return []; }
+    addTransceiver() { return { sender: { replaceTrack: async () => {} }, direction: 'sendrecv' }; }
+    setLocalDescription() { return Promise.resolve(); }
+    setRemoteDescription() { return Promise.resolve(); }
+    addIceCandidate() { return Promise.resolve(); }
+    close() {}
+  }
+
+  beforeEach(() => {
+    FakeSocket.last = null;
+    auth.signedIn = false;
+    localStorage.setItem('jarvis_api_key', 'test-key');
+    localStorage.setItem('jarvis_user', JSON.stringify({ username: 'mom', is_admin: true }));
+    vi.stubGlobal('WebSocket', FakeSocket as unknown as typeof WebSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeerConnection as unknown as typeof RTCPeerConnection);
+    const track = { stop: vi.fn(), enabled: true, kind: 'audio', id: 't1' };
+    const stream = { getTracks: () => [track], getAudioTracks: () => [track], getVideoTracks: () => [], addTrack: vi.fn(), removeTrack: vi.fn() };
+    const getUserMedia = vi.fn().mockResolvedValue(stream);
+    const devices = navigator.mediaDevices as unknown as Record<string, unknown> | undefined;
+    if (devices) {
+      devices.getUserMedia = getUserMedia;
+      devices.enumerateDevices = vi.fn().mockResolvedValue([]);
+    } else {
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia, enumerateDevices: vi.fn().mockResolvedValue([]) } });
+    }
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  function renderCall() {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(AuthProvider, null, createElement(CallProvider, null, children)),
+        ),
+      );
+    return renderHook(() => useCall(), { wrapper });
+  }
+
+  async function startFamilyCall() {
+    const view = renderCall();
+    await waitFor(() => expect(auth.signedIn).toBe(true));
+    await act(async () => {
+      await view.result.current.startCall('room-1', 'Family');
+    });
+    await waitFor(() => expect(view.result.current.call?.status).toBe('connected'));
+    return view;
+  }
+
+  it('adds a reaction to the reactions array', async () => {
+    const view = await startFamilyCall();
+    expect(view.result.current.reactions).toEqual([]);
+    act(() => {
+      view.result.current.sendReaction('❤️');
+    });
+    expect(view.result.current.reactions).toHaveLength(1);
+    expect(view.result.current.reactions[0].emoji).toBe('❤️');
+  });
+
+  it('keeps only the last six reactions floating', async () => {
+    const view = await startFamilyCall();
+    act(() => {
+      for (const emoji of ['❤️', '💋', '😂', '👏', '🎉', '❤️', '💋']) {
+        view.result.current.sendReaction(emoji);
+      }
+    });
+    expect(view.result.current.reactions.map((reaction) => reaction.emoji)).toEqual(['💋', '😂', '👏', '🎉', '❤️', '💋']);
+  });
+
+  it('takes a reaction away once its moment is over', async () => {
+    const view = await startFamilyCall();
+    vi.useFakeTimers();
+    act(() => {
+      view.result.current.sendReaction('🎉');
+    });
+    expect(view.result.current.reactions).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(2700);
+    });
+    expect(view.result.current.reactions).toEqual([]);
   });
 });
