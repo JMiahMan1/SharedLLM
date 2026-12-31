@@ -134,3 +134,19 @@ async def test_the_day_is_the_households(r):
     evening = 1_790_000_000 - (1_790_000_000 % DAY) + 3600  # 1:00 UTC is 18:00 the day before in Phoenix
     await happen(r, "Boom", evening - 2 * 3600, evening)
     assert (await faults.listing(r, evening))[0]["count_today"] == 2
+
+
+@pytest.mark.parametrize("message, level, expected_fault", [
+    ("Backup check cannot run inside container", "ERROR", True),
+    ("Key-rotation check unavailable: running inside container", "ERROR", True),
+    ("New backup archive cannot be seen", "ERROR", True),
+    ("Notice timeout when Talk is slow", "WARNING", True),
+    ("Chat notice timeout", "WARNING", True),
+    ("Matter device dropped", "WARNING", True),
+    ("WiZ device unreachable", "WARNING", True),
+    ("Offline snapshot took 26 seconds", "WARNING", True),
+])
+def test_four_new_fault_types(message, level, expected_fault):
+    entry_dict = {"service": "control_plane", "level": level, "message": message}
+    result = faults.is_fault(entry_dict)
+    assert result is expected_fault, f"is_fault({message!r}, {level}) = {result}, expected {expected_fault}"

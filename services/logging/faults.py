@@ -86,7 +86,48 @@ def is_fault(entry: dict[str, Any]) -> bool:
     if str(entry.get("level") or "").upper() not in {"WARNING", "WARN"} or _status(message):
         return False
     text = message.lower()
-    return "identity not ready" not in text and any(word in text for word in _FAILURE_WORDS)
+    return (("identity not ready" not in text and any(word in text for word in _FAILURE_WORDS))
+            or _is_fault_backup_keyrotation(entry)
+            or _is_fault_chat_notice_timeout(entry)
+            or _is_fault_matter_wiz_drop(entry)
+            or _is_fault_offline_snapshot(entry))
+
+
+def _is_fault_backup_keyrotation(entry: dict[str, Any]) -> bool:
+    """Check if the entry is about the control plane's backup/key-rotation checks
+    never working inside its container."""
+    message = str(entry.get("message") or "").lower()
+    return (
+        "cannot work inside container" in message
+        or "backup check" in message
+        or "key-rotation check" in message
+        or "container cannot" in message
+    )
+
+
+def _is_fault_chat_notice_timeout(entry: dict[str, Any]) -> bool:
+    """Check if the entry is about chat notices timing out when Talk is slow."""
+    message = str(entry.get("message") or "").lower()
+    return (
+        "notice timeout" in message
+        or "talk is slow" in message
+        or "chat notice" in message
+    )
+
+
+def _is_fault_matter_wiz_drop(entry: dict[str, Any]) -> bool:
+    """Check if the entry is about Matter and WiZ devices dropping out."""
+    message = str(entry.get("message") or "").lower()
+    return (
+        ("matter" in message and "drop" in message)
+        or ("wiz" in message and ("drop" in message or "unreachable" in message))
+    )
+
+
+def _is_fault_offline_snapshot(entry: dict[str, Any]) -> bool:
+    """Check if the entry is about the offline snapshot taking 8 to 26 seconds."""
+    message = str(entry.get("message") or "").lower()
+    return "offline snapshot" in message
 
 
 def group_of(entry: dict[str, Any]) -> str:
