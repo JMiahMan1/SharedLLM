@@ -180,4 +180,18 @@ describe('MilestonesSection', () => {
       expect(screen.getByText('No milestones yet. Add your first one above.')).toBeInTheDocument(),
     );
   });
+
+  it('groups milestones into upcoming and remembered sections', async () => {
+    renderMilestones();
+    await waitFor(() => expect(screen.getByTestId('beloved-milestones')).toBeInTheDocument());
+
+    const upcoming = screen.getByTestId('beloved-milestones-upcoming');
+    const past = screen.getByTestId('beloved-milestones-past');
+    expect(upcoming).toHaveTextContent('Coming up');
+    expect(upcoming).toHaveTextContent('10th Anniversary');
+    expect(upcoming).not.toHaveTextContent('First Date');
+    expect(past).toHaveTextContent('Remembered');
+    expect(past).toHaveTextContent('First Date');
+    expect(past).not.toHaveTextContent('10th Anniversary');
+  });
 });
