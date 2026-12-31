@@ -37,7 +37,7 @@ def saved(client, workspace="of-alice"):
 
 def test_the_owner_chooses_and_the_choice_stays(client):
     assert saved(client) is None
-    for mode in ("music", "everything"):
+    for mode in ("music", "everything", "social"):
         assert choose(client, mode, "alice").status_code == 200
         assert saved(client) == mode
 
