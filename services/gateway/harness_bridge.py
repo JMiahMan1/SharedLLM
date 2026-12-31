@@ -28,6 +28,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -877,8 +878,6 @@ def _curator_sessions_dirs() -> list[Path]:
     (not at a single global folder). Returns an empty list when the prefix or no
     such directory exists, so callers can degrade to "no history" clearly.
     """
-    from pathlib import Path
-
     base = Path(CURATOR_WORKTREE_PREFIX)
     if not base.is_dir():
         return []
@@ -894,8 +893,6 @@ def _read_session_file(harness: str, session_filename: str) -> str | None:
     returned when no such file exists or it cannot be read. (``harness`` is
     accepted but not yet used for filtering.)
     """
-    from pathlib import Path
-
     for base in _curator_sessions_dirs():
         session_file: Path = base / session_filename
         if session_file.is_file():
@@ -928,10 +925,8 @@ def read_harness_sessions(harness: str) -> dict[str, str]:
         # Read the INDEX.md for overview
         index_file = base / "INDEX.md"
         if index_file.is_file() and "INDEX" not in sessions:
-            try:
+            with contextlib.suppress(Exception):
                 sessions["INDEX"] = index_file.read_text()
-            except Exception:
-                pass
         # Read all ses_*.md files, passing the full filename so the reader
         # never re-adds a ses_ prefix.
         for f in sorted(base.glob("ses_*.md")):
