@@ -701,3 +701,103 @@ def test_lora_selections_are_forwarded_for_beloved_video_jobs(client, monkeypatc
     )
     _run_job(started.json()["job_id"])
     assert seen["json"]["lora"] == ["sulphur_kissing", "better_human_motion_ltx"]
+
+
+def test_video_jobs_auto_select_matching_addons_from_live_catalog(client, monkeypatch):
+    _do_not_schedule(monkeypatch)
+    seen: dict = {}
+
+    class _Resp:
+        def __init__(self, payload):
+            self.status = 200
+            self.headers = {"Content-Type": "application/json"}
+            self.content_type = "application/json"
+            self._payload = payload
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def json(self, content_type=None):
+            return self._payload
+
+        async def text(self):
+            return str(self._payload)
+
+        async def read(self):
+            return b""
+
+    catalog = {
+        "loras": [
+            {
+                "name": "kiss_addon",
+                "label": "Kissing",
+                "about": "Gentle couple kissing and embrace motion.",
+                "models": ["ltx"],
+                "strength": 0.7,
+                "video": True,
+                "beloved_only": True,
+            },
+            {
+                "name": "still_addon",
+                "label": "Still detail",
+                "about": "Picture detail.",
+                "video": False,
+                "beloved_only": True,
+            },
+        ]
+    }
+
+    class _Client:
+        def get(self, url, timeout=None):
+            seen.setdefault("get_urls", []).append(url)
+            if url.endswith("/v1/videos/models"):
+                return _Resp({"model": {"name": "ltx-test-model"}})
+            return _Resp(catalog)
+
+        async def post(self, url, **kwargs):
+            seen["url"] = url
+            seen["json"] = kwargs.get("json")
+            return _Resp({"data": [{"b64_json": base64.b64encode(b"clip").decode()}]})
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    @asynccontextmanager
+    async def fake_shared_client():
+        yield _Client()
+
+    async def fake_proxy_url():
+        return "http://127.0.0.1:9999"
+
+    monkeypatch.setattr(gateway_main, "sd_proxy_base_url", fake_proxy_url)
+    monkeypatch.setattr(gateway_main, "shared_http_client", fake_shared_client)
+
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "a gentle kiss",
+            "ref_images": [_png_url()],
+            "finish": "tender",
+        },
+    )
+    _run_job(started.json()["job_id"])
+    assert seen["json"]["lora"] == ["kiss_addon"]
+    assert "finish" not in seen["json"]
+    assert any(url.endswith("/v1/images/loras?model=ltx-test-model") for url in seen["get_urls"])
+
+
+def test_an_unknown_finish_setting_is_rejected(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()], "finish": "fastest"},
+    )
+    assert resp.status_code == 400
+    assert "finish must be" in resp.json()["message"]

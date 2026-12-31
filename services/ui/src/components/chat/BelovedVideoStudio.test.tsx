@@ -77,8 +77,8 @@ describe('BelovedVideoStudio', () => {
       output_format: 'video',
       duration_seconds: 8,
       ephemeral: true,
+      finish: 'smooth',
       ref_images: [LAKE, HILL],
-      lora: ['better_human_motion_ltx'],
     });
     expect(screen.getByTestId('beloved-video-preview').tagName).toBe('VIDEO');
     // Video preview has required attributes for inline playback and poster frame.
@@ -318,6 +318,7 @@ describe('BelovedVideoStudio', () => {
       images: [LAKE, HILL],
       output_format: 'video',
       with_audio: false,
+      finish: 'smooth',
     });
     expect(screen.getByTestId('beloved-video-length')).toHaveValue('3');
     expect(screen.getByTestId('beloved-video-duration-reason')).toHaveTextContent('Matched 3s');
@@ -403,7 +404,8 @@ describe('BelovedVideoStudio', () => {
       expect(screen.getByTestId('beloved-video-finish-tender')).toHaveAttribute('aria-pressed', 'true');
       fireEvent.click(screen.getByTestId('beloved-video-make'));
       await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
-      expect(createVideoJob.mock.calls[0][0].lora).toEqual(['better_human_motion_ltx', 'sulphur_kissing']);
+      expect(createVideoJob.mock.calls[0][0].finish).toBe('tender');
+      expect(createVideoJob.mock.calls[0][0].lora).toBeUndefined();
     });
 
     it('offers discreet scene ideas that set the prompt and finish', async () => {
@@ -418,7 +420,8 @@ describe('BelovedVideoStudio', () => {
       expect(screen.getByTestId('beloved-video-finish-tender')).toHaveAttribute('aria-pressed', 'true');
       fireEvent.click(screen.getByTestId('beloved-video-make'));
       await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
-      expect(createVideoJob.mock.calls[0][0].lora).toEqual(['better_human_motion_ltx', 'sulphur_kissing']);
+      expect(createVideoJob.mock.calls[0][0].finish).toBe('tender');
+      expect(createVideoJob.mock.calls[0][0].lora).toBeUndefined();
     });
   });
 

@@ -97,7 +97,7 @@ _DEFAULT_DESCRIBE_SYSTEM = (
 
 _DEFAULT_STITCH_SYSTEM = (
     "You write one vivid video prompt for LTX-2.5 from a photo description and the couple's notes. "
-    "Return only JSON with prompt, suggested_duration, directions, and audio_prompt.\n"
+    "Return only JSON with prompt, suggested_duration, directions, audio_prompt, and lora.\n"
     "The prompt is one flowing present-tense paragraph of 3-5 sentences (4 to 8 sentences for longer "
     "multi-photo scenes) describing one continuous scene. Cover the shot, setting, the married couple, "
     "what happens next, lighting, camera motion, and a short audio note when audio is enabled.\n"
@@ -110,6 +110,9 @@ _DEFAULT_STITCH_SYSTEM = (
     "at the same romance level, changing only camera angle, lighting, or motion.\n"
     "When audio is enabled, audio_prompt is one sentence describing ambient sound and natural dialogue if "
     "appropriate; otherwise empty string.\n"
+    "When available video add-ons are listed, set lora to an array of zero to three exact add-on names "
+    "whose metadata genuinely matches the scene and requested finish; never invent names, and return an "
+    "empty array when none fit.\n"
     "Keep one married couple: one woman and one man, the woman is the wife and the man is the husband. "
     "Never include, add, or keep any other person, duplicates, or extra limbs; never write same-sex kissing "
     "or a same-sex couple. Keep identities and place consistent from shot to shot. Use natural clothing, "
@@ -363,6 +366,8 @@ async def suggest_video_prompt(
     with_audio: bool = False,
     face_profiles: list[list[bytes]] | None = None,
     romance_level: object = 1,
+    finish: object = "standard",
+    available_loras: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run the VL photo description pass followed by the LLM scene-stitching pass.
 
@@ -428,6 +433,10 @@ async def suggest_video_prompt(
     fallback_seconds, _fallback_reason = default_duration_for(mode, total)
     level = normalize_romance_level(romance_level)
     llm_model = (assistant_model or vision_model).strip()
+    from services.gateway import video_loras
+
+    finish_value = video_loras.normalize_video_finish(finish)
+    catalog = [entry for entry in (available_loras or []) if isinstance(entry, dict)]
 
     scene_lines = "\n".join(f"Photo {i + 1}: {d}" for i, d in enumerate(descriptions))
     mode_note = (
@@ -447,6 +456,7 @@ async def suggest_video_prompt(
         "never write same-sex kissing, two women kissing, two men kissing, or a same-sex couple.",
         f"Output format: {output_format}",
         f"Romance level: {level} ({ROMANCE_LEVEL_NAMES[level]})",
+        f"Finish setting: {finish_value} — {video_loras.finish_prompt_hint(finish_value)}",
         f"Include audio prompt: {'yes' if with_audio else 'no'}",
         f"Baseline target duration: {fallback_seconds} seconds",
         "Ordered photo descriptions:",
@@ -462,6 +472,12 @@ async def suggest_video_prompt(
     if face_notes:
         user_lines.append("Couple's face reference photos (one group per spouse; use them only to keep the wife's and husband's faces consistent):")
         user_lines.extend(face_notes)
+    if catalog:
+        user_lines.append(
+            "Available video add-ons from live metadata (choose zero to three whose descriptions genuinely "
+            "fit the scene and finish; exact names only, never invent one):"
+        )
+        user_lines.append(video_loras.format_catalog_for_prompt(catalog))
 
     stitch_system = f"{_STITCH_SYSTEM}\n\nRomance level guidance ({level}, {ROMANCE_LEVEL_NAMES[level]}): {ROMANCE_LEVELS[level]}"
     stitch_messages = [
@@ -538,6 +554,22 @@ async def suggest_video_prompt(
 
     audio_prompt = _clean_text(parsed.get("audio_prompt") if parsed else "", 240) if with_audio else ""
 
+    chosen_loras: list[str] = []
+    if catalog:
+        raw_loras = parsed.get("lora") if parsed else None
+        validated = video_loras.validate_selected_loras(raw_loras, catalog)
+        if validated:
+            chosen_loras = validated
+        elif isinstance(raw_loras, list) and not raw_loras:
+            chosen_loras = []
+        else:
+            chosen_loras = video_loras.choose_video_loras(
+                catalog,
+                f"{prompt} {current_prompt.strip()}".strip(),
+                finish=finish_value,
+                with_faces=bool(face_profiles),
+            )
+
     return {
         "status": "SUCCESS",
         "prompt": prompt,
@@ -546,4 +578,5 @@ async def suggest_video_prompt(
         "directions": directions,
         "audio_prompt": audio_prompt,
         "photo_descriptions": descriptions,
+        "lora": chosen_loras,
     }

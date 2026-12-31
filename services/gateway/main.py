@@ -14802,11 +14802,25 @@ async def _sd_request_authorized(request: Request) -> bool:
         return False
     return await _api_key_is_valid(api_key.strip())
 
+async def _refresh_studio_lora_guard() -> None:
+    """Load protected add-on names from the proxy's live metadata before refusing generic requests."""
+    try:
+        base_url = await sd_proxy_base_url()
+        async with shared_http_client() as client:
+            from services.gateway.studio_assets import refresh_beloved_only_loras
+
+            await refresh_beloved_only_loras(client, base_url)
+    except Exception as exc:
+        log.warning("[studio_assets] LoRA guard refresh failed: %s", exc.__class__.__name__)
+
+
 @app.post("/api/images/generate")
 async def sd_image_generate_proxy(request: Request):
     if not await _sd_request_authorized(request):
         return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
     body = await request.json()
+    if isinstance(body, dict) and body.get("lora"):
+        await _refresh_studio_lora_guard()
     from services.gateway.studio_assets import forbidden_reason
 
     reserved = forbidden_reason(body.get("model") if isinstance(body, dict) else None, body.get("lora") if isinstance(body, dict) else None)
@@ -14976,6 +14990,8 @@ async def sd_image_edit_proxy(request: Request):
     if not await _sd_request_authorized(request):
         return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
     body = await request.json()
+    if isinstance(body, dict) and body.get("lora"):
+        await _refresh_studio_lora_guard()
     payload, error = _image_edit_payload(body)
     if error:
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": error})
@@ -15126,6 +15142,8 @@ async def sd_image_edit_job_start(request: Request):
     if not await _sd_request_authorized(request):
         return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
     body = await request.json()
+    if isinstance(body, dict) and body.get("lora"):
+        await _refresh_studio_lora_guard()
     payload, error = _image_edit_payload(body)
     if error:
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": error})
@@ -15255,6 +15273,12 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
     output_format = str(body.get("output_format") or "video").strip().lower()
     if output_format not in ("video", "gif"):
         return None, "output_format must be 'video' or 'gif'."
+    from services.gateway.video_loras import normalize_video_finish
+
+    try:
+        finish = normalize_video_finish(body.get("finish"), strict=True)
+    except ValueError as exc:
+        return None, str(exc)
 
     def _images(field: str) -> tuple[list[bytes], str | None]:
         """Decode an optional list of photos; absent is fine, invalid is not."""
@@ -15335,6 +15359,7 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         "mode": mode,
         "prompt": prompt,
         "output_format": output_format,
+        "finish": finish,
     }
     if ref_images:
         payload["ref_images"] = ref_images
@@ -15468,6 +15493,18 @@ _VIDEO_COUPLE_CAST_GUARD = (
 )
 
 
+async def _load_video_loras(client, base_url: str, model: str = "") -> list[dict]:
+    """Read the proxy's live video add-on catalog; lookup failures leave no add-ons."""
+    try:
+        from services.gateway.video_loras import fetch_video_lora_catalog
+
+        catalog = await fetch_video_lora_catalog(client, base_url, model=model)
+        return catalog if isinstance(catalog, list) else []
+    except Exception as exc:
+        log.warning("[video_lora] catalog lookup failed: %s", exc.__class__.__name__)
+        return []
+
+
 async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
     """Ask the Alpaca proxy for one clip. Failures are returns, not raises.
 
@@ -15490,30 +15527,43 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
             for group in sent["face_profiles"]
             if isinstance(group, list)
         ]
-    wire = {
-        "mode": sent.get("mode"),
-        "prompt": sent.get("prompt"),
-        "composition_prompt": sent.get("composition_prompt"),
-        "ref_images": sent.get("ref_images"),
-        "keyframes": sent.get("keyframes"),
-        "face_profiles": sent.get("face_profiles"),
-        "duration_seconds": sent.get("duration_seconds"),
-        "frames": sent.get("frames"),
-        "audio_prompt": sent.get("audio_prompt"),
-        "with_audio": sent.get("with_audio"),
-        "ephemeral": sent.get("ephemeral", True),
-        "model": sent.get("model"),
-        "lora": sent.get("lora"),
-    }
-    wire = {key: value for key, value in wire.items() if value is not None}
-    if (
-        isinstance(wire.get("face_profiles"), list)
-        and len(wire["face_profiles"]) >= 2
-        and isinstance(wire.get("prompt"), str)
-        and _VIDEO_COUPLE_CAST_GUARD.strip() not in wire["prompt"]
-    ):
-        wire["prompt"] = f"{wire['prompt'].rstrip()}{_VIDEO_COUPLE_CAST_GUARD}"
     async with shared_http_client() as client:
+        selected_loras = sent.get("lora")
+        if not selected_loras:
+            from services.gateway.video_loras import choose_video_loras, normalize_video_finish
+
+            catalog = await _load_video_loras(client, base_url, model=str(sent.get("model") or ""))
+            chosen = choose_video_loras(
+                catalog,
+                " ".join(str(part) for part in (sent.get("prompt"), sent.get("composition_prompt")) if part),
+                finish=normalize_video_finish(sent.get("finish")),
+                with_faces=bool(sent.get("face_profiles")),
+            )
+            if chosen:
+                selected_loras = chosen
+        wire = {
+            "mode": sent.get("mode"),
+            "prompt": sent.get("prompt"),
+            "composition_prompt": sent.get("composition_prompt"),
+            "ref_images": sent.get("ref_images"),
+            "keyframes": sent.get("keyframes"),
+            "face_profiles": sent.get("face_profiles"),
+            "duration_seconds": sent.get("duration_seconds"),
+            "frames": sent.get("frames"),
+            "audio_prompt": sent.get("audio_prompt"),
+            "with_audio": sent.get("with_audio"),
+            "ephemeral": sent.get("ephemeral", True),
+            "model": sent.get("model"),
+            "lora": selected_loras,
+        }
+        wire = {key: value for key, value in wire.items() if value is not None}
+        if (
+            isinstance(wire.get("face_profiles"), list)
+            and len(wire["face_profiles"]) >= 2
+            and isinstance(wire.get("prompt"), str)
+            and _VIDEO_COUPLE_CAST_GUARD.strip() not in wire["prompt"]
+        ):
+            wire["prompt"] = f"{wire['prompt'].rstrip()}{_VIDEO_COUPLE_CAST_GUARD}"
         resp = await client.post(
             f"{base_url}/v1/videos/generations",
             json=wire,
@@ -15719,6 +15769,12 @@ async def sd_video_suggest_prompt(request: Request):
         )
     else:
         romance_level = raw_romance_level
+    from services.gateway.video_loras import normalize_video_finish
+
+    try:
+        finish = normalize_video_finish(body.get("finish"), strict=True)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": str(exc)})
 
     try:
         from services.gateway.video_prompt import suggest_video_prompt
@@ -15736,6 +15792,7 @@ async def sd_video_suggest_prompt(request: Request):
             vision_model = vision_model.replace("--", ":")
 
         async with shared_http_client() as client:
+            available_loras = await _load_video_loras(client, base_url)
             result = await suggest_video_prompt(
                 client,
                 base_url=base_url,
@@ -15748,6 +15805,8 @@ async def sd_video_suggest_prompt(request: Request):
                 with_audio=with_audio,
                 face_profiles=face_profiles or None,
                 romance_level=romance_level,
+                finish=finish,
+                available_loras=available_loras,
             )
         return JSONResponse(status_code=200, content=result)
     except Exception as exc:

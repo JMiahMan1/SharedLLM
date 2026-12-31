@@ -73,12 +73,6 @@ export interface BelovedVideoStudioProps {
 const MIN_SECONDS = 1;
 const MAX_SECONDS = 10;
 
-const FINISH_LORAS: Record<BelovedVideoFinish, string[]> = {
-  standard: [],
-  smooth: ['better_human_motion_ltx'],
-  tender: ['better_human_motion_ltx', 'sulphur_kissing'],
-};
-
 const ROMANCE_LEVEL_KEY = 'beloved-video-romance-level';
 const ROMANCE_LEVELS: ReadonlyArray<{ id: BelovedVideoRomanceLevel; name: string; hint: string }> = [
   { id: 1, name: 'Gentle moment', hint: 'Warm, everyday closeness and easy affection.' },
@@ -404,6 +398,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
           output_format: outputFormat,
           with_audio: outputFormat === 'video' && withAudio,
           romance_level: romanceLevel,
+          finish,
           ...(facesOn && faceProfiles?.length ? { face_profiles: faceProfiles } : {}),
         },
         { signal: controller.signal },
@@ -441,12 +436,11 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
       output_format: outputFormat,
       duration_seconds: duration,
       ephemeral: true,
+      finish,
     };
     if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
     else payload.ref_images = workingPhotos.map((photo) => photo.url);
     if (facesOn && faceProfiles?.length) payload.face_profiles = faceProfiles;
-    const chosenLoras = FINISH_LORAS[finish];
-    if (chosenLoras.length) payload.lora = [...chosenLoras];
     if (outputFormat === 'video' && withAudio) {
       payload.with_audio = true;
       if (audioPrompt.trim()) payload.audio_prompt = audioPrompt.trim();

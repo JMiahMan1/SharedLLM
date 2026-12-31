@@ -8698,7 +8698,9 @@ export const api = {
       model?: string;
       /** Up to two groups (one per spouse) of 1-4 saved face photos, as data URLs. */
       face_profiles?: string[][];
-      /** Optional curated video enhancements, applied only in the private gallery. */
+      /** Beloved finish setting; the gateway chooses matching live add-ons. */
+      finish?: 'standard' | 'smooth' | 'tender';
+      /** Optional explicit video add-ons, validated by the proxy. */
       lora?: string[];
     },
     options: { signal?: AbortSignal; onJobStarted?: (jobId: string) => void } = {},
@@ -8727,6 +8729,8 @@ export const api = {
       with_audio?: boolean;
       /** How expressive the suggested scene should be. */
       romance_level?: 1 | 2 | 3 | 4 | 5 | 6;
+      /** Beloved finish setting used to match available video add-ons. */
+      finish?: 'standard' | 'smooth' | 'tender';
       /** Up to two groups (one per spouse) of 1-4 saved face photos, as data URLs. */
       face_profiles?: string[][];
     },
@@ -8738,6 +8742,7 @@ export const api = {
     duration_reason?: string;
     directions?: Array<{ label: string; prompt: string }>;
     audio_prompt?: string;
+    lora?: string[];
     message?: string;
   }> {
     const resp = await apiClient.post('/api/videos/suggest-prompt', payload, {

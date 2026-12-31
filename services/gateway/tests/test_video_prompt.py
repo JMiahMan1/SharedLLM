@@ -166,6 +166,8 @@ def test_suggest_prompt_route_validates_and_returns_result(monkeypatch):
 
     monkeypatch.setattr(gw, "_sd_request_authorized", AsyncMock(return_value=True))
     monkeypatch.setattr(gw, "sd_proxy_base_url", AsyncMock(return_value="http://127.0.0.1:11434"))
+    catalog = [{"name": "kiss_addon", "label": "Kissing", "about": "Gentle kissing.", "video": True}]
+    monkeypatch.setattr(gw, "_load_video_loras", AsyncMock(return_value=catalog))
     monkeypatch.setattr(
         gw,
         "get_llm_settings",
@@ -206,6 +208,8 @@ def test_suggest_prompt_route_validates_and_returns_result(monkeypatch):
     assert body["suggested_duration"] == 3
     assert len(body["directions"]) == 1
     assert stub.await_args.kwargs.get("romance_level") == 3
+    assert stub.await_args.kwargs.get("finish") == "standard"
+    assert stub.await_args.kwargs.get("available_loras") == catalog
     for invalid in (0, 7, "3", True):
         answer = client.post(
             "/api/videos/suggest-prompt",
@@ -214,6 +218,88 @@ def test_suggest_prompt_route_validates_and_returns_result(monkeypatch):
         assert answer.status_code == 400
         assert answer.json()["message"] == "romance_level must be an integer from 1 to 6"
     assert stub.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_suggest_video_prompt_uses_live_catalog_for_lora_and_finish():
+    catalog = [
+        {"name": "kiss_addon", "label": "Kissing", "about": "Gentle couple kissing and embrace motion.", "video": True, "strength": 0.7},
+        {"name": "motion_addon", "label": "Smoother motion", "about": "Smoother natural hand and arm movement.", "video": True, "strength": 0.6},
+    ]
+
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx == 0:
+            return 200, {"choices": [{"message": {"content": "A married couple sharing a gentle kiss."}}]}
+        return 200, {
+            "choices": [{
+                "message": {
+                    "content": json.dumps({
+                        "prompt": "The married couple share a gentle kiss.",
+                        "suggested_duration": 4,
+                        "directions": [{"label": "Natural", "prompt": "The couple share a gentle kiss."}],
+                        "audio_prompt": "",
+                        "lora": ["kiss_addon"],
+                    })
+                }
+            }]
+        }
+
+    client = _FakeClient(handler)
+    res = await video_prompt.suggest_video_prompt(
+        client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG],
+        current_prompt="a gentle kiss",
+        finish="tender",
+        available_loras=catalog,
+    )
+    assert res["status"] == "SUCCESS"
+    assert res["lora"] == ["kiss_addon"]
+    stitch_user = client.calls[-1]["json"]["messages"][1]["content"]
+    assert "Finish setting: tender" in stitch_user
+    assert "- kiss_addon: Kissing" in stitch_user
+    assert "choose zero to three" in stitch_user
+
+
+@pytest.mark.asyncio
+async def test_suggest_video_prompt_falls_back_to_metadata_when_llm_invents_lora():
+    catalog = [
+        {"name": "kiss_addon", "label": "Kissing", "about": "Gentle couple kissing and embrace motion.", "video": True, "strength": 0.7},
+    ]
+
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx == 0:
+            return 200, {"choices": [{"message": {"content": "A married couple sharing a gentle kiss."}}]}
+        return 200, {
+            "choices": [{
+                "message": {
+                    "content": json.dumps({
+                        "prompt": "The married couple share a gentle kiss.",
+                        "suggested_duration": 4,
+                        "directions": [{"label": "Natural", "prompt": "The couple share a gentle kiss."}],
+                        "audio_prompt": "",
+                        "lora": ["invented_name"],
+                    })
+                }
+            }]
+        }
+
+    client = _FakeClient(handler)
+    res = await video_prompt.suggest_video_prompt(
+        client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG],
+        current_prompt="a gentle kiss",
+        finish="tender",
+        available_loras=catalog,
+    )
+    assert res["lora"] == ["kiss_addon"]
 
 
 @pytest.mark.asyncio
