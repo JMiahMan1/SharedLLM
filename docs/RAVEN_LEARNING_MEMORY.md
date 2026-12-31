@@ -273,4 +273,5 @@ to admins only and the gateway enforces it; RAG refuses ids outside
 
 ## 10. Open gaps
 
-See "Raven capability gaps" in `docs/PENDING_TASKS.md`.
+None of the "Raven capability gaps" points are open. See that entry under
+"Recently closed" in `docs/PENDING_TASKS.md`.
