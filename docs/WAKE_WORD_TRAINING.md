@@ -53,7 +53,7 @@ The pipeline consumes the existing household wake-voice recording store/export (
 
 1. **Prepare** (`prepare_dataset`): Read wake_voice export, separate positives/negatives, generate synthetic positives, apply augmentations, deterministic train/val/test split by speaker/style/date
 2. **Train** (`train_model`): Wrap microWakeWord streaming recipe (40 mel @10ms, MixedNet, SpecAugment, negative class weight, int8 TFLite export) with checkpoint/resume, GPU memory cap, wall-clock limit
-3. **Evaluate** (`evaluate_model`): False accepts/hour on held-out ambient, false rejects on held-out positives, child recall on child-shifted/real clips; JSON report with per-style metrics
+3. **Evaluate** (`evaluate_model`): False accepts/hour on held-out ambient, false rejects on held-out positives, child recall reported separately for held-out real child clips vs synthetic child-shifted clips; JSON report with per-style metrics. Gating requires real held-out child evidence (synthetic-only is insufficient).
 4. **Export** (`export_model`): Validate TFLite + manifest against hassmic schema, produce HomeHub-compatible files with SHA256
 5. **Publish** (`publish_model`, opt-in): Upload to HomeHub via `/hub/wake_models/upload`, verify via satellite URL, list/delete/rollback support
 
@@ -345,7 +345,7 @@ docker run --gpus all -e TF_GPU_MEMORY_LIMIT=1024 ...
 | Metric | Target | Description |
 |--------|--------|-------------|
 | False Accepts/hour | ≤ 0.5 | On 24h+ held-out ambient (DiPCo + household TV) |
-| Child Recall | ≥ 0.8 | On held-out child-shifted + real child clips |
+| Child Recall | ≥ 0.8 | On held-out real child clips (required for gate); synthetic child-shifted recall reported separately |
 | False Reject Rate | < 0.05 | On held-out adult positives |
 | Beats Baseline | Yes | Lower FA + higher child recall vs `hey_jarvis` at Most sensitive |
 

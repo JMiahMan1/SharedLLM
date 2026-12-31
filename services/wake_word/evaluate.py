@@ -23,6 +23,7 @@ log = logging.getLogger("wake_word.evaluate")
 # Styles that count as "child" for recall gating. Includes real child clips
 # (style "child"/"real_child") and synthetic child-shifted clips.
 CHILD_STYLE_MARKERS = ("child",)
+SYNTHETIC_CHILD_MARKERS = ("synthetic",)
 
 
 @dataclass
@@ -37,6 +38,7 @@ class EvaluateConfig:
     fa_target_per_hour: float = 0.5
     ambient_hours: float = 24.0
     child_recall_target: float = 0.8
+    require_real_child: bool = False
     gate: bool = False
     dry_run: bool = False
 
@@ -63,15 +65,25 @@ class EvaluationReport:
     positive_total: int = 0
     fr_by_style: dict[str, float] = field(default_factory=dict)
 
-    # Child-specific metrics
+    # Child-specific metrics (aggregate: real + synthetic child styles)
     child_recall: float = 0.0
     child_fr_count: int = 0
     child_total: int = 0
     child_by_style: dict[str, float] = field(default_factory=dict)
 
+    # Honest real-child evidence (held-out real child clips). Synthetic child
+    # clips are useful augmentation but do NOT count as real-child evidence.
+    real_child_recall: float = 0.0
+    real_child_fr_count: int = 0
+    real_child_total: int = 0
+    synthetic_child_recall: float = 0.0
+    synthetic_child_fr_count: int = 0
+    synthetic_child_total: int = 0
+
     # Baseline comparison
     baseline_fa_per_hour: float | None = None
     baseline_child_recall: float | None = None
+    baseline_real_child_recall: float | None = None
     baseline_fr_rate: float | None = None
     beats_baseline: bool = False
 
@@ -167,10 +179,17 @@ def _dry_run_evaluation(cfg: EvaluateConfig, model_hash: str, dataset_hash: str)
         fr_count=4,
         positive_total=200,
         fr_by_style={"normal": 0.01, "quiet": 0.03, "excited": 0.01, "far": 0.05, "natural": 0.02},
-        child_recall=0.85,  # Above 0.8 target
+        child_recall=0.85,  # Aggregate (real + synthetic) above 0.8 target
         child_fr_count=3,
         child_total=20,
         child_by_style={"synthetic_child": 0.85, "real_child": 0.8},
+        # Honest breakdown: real held-out child clips are the evidence that matters.
+        real_child_recall=0.8,
+        real_child_fr_count=2,
+        real_child_total=10,
+        synthetic_child_recall=0.9,
+        synthetic_child_fr_count=1,
+        synthetic_child_total=10,
         style_metrics={
             "normal": {"recall": 0.99, "fa_per_hour": 0.1},
             "quiet": {"recall": 0.97, "fa_per_hour": 0.05},
@@ -185,10 +204,17 @@ def _dry_run_evaluation(cfg: EvaluateConfig, model_hash: str, dataset_hash: str)
     if cfg.baseline_model_path:
         report.baseline_fa_per_hour = 0.6
         report.baseline_child_recall = 0.7
+        report.baseline_real_child_recall = 0.65
         report.baseline_fr_rate = 0.03
+        child_for_compare = report.real_child_recall if report.real_child_total > 0 else report.child_recall
+        baseline_child_for_compare = (
+            report.baseline_real_child_recall
+            if report.baseline_real_child_recall is not None and report.real_child_total > 0
+            else report.baseline_child_recall
+        )
         report.beats_baseline = (
-            report.fa_per_hour < report.baseline_fa_per_hour and
-            report.child_recall > report.baseline_child_recall
+            report.fa_per_hour < report.baseline_fa_per_hour
+            and child_for_compare > baseline_child_for_compare
         )
 
     # Gating
@@ -269,8 +295,17 @@ def _run_evaluation(
                 report.fr_count += 1
             if _is_child_style(style):
                 report.child_total += 1
+                is_real = _is_real_child_style(style)
+                if is_real:
+                    report.real_child_total += 1
+                else:
+                    report.synthetic_child_total += 1
                 if not detected:
                     report.child_fr_count += 1
+                    if is_real:
+                        report.real_child_fr_count += 1
+                    else:
+                        report.synthetic_child_fr_count += 1
         elif label == "negative":
             duration = _wav_duration_seconds(wav_path)
             total_negative_seconds += duration
@@ -293,6 +328,10 @@ def _run_evaluation(
         report.fr_rate = report.fr_count / report.positive_total
     if report.child_total > 0:
         report.child_recall = 1.0 - (report.child_fr_count / report.child_total)
+    if report.real_child_total > 0:
+        report.real_child_recall = 1.0 - (report.real_child_fr_count / report.real_child_total)
+    if report.synthetic_child_total > 0:
+        report.synthetic_child_recall = 1.0 - (report.synthetic_child_fr_count / report.synthetic_child_total)
 
     # Per-style metrics
     for style, counts in style_counts.items():
@@ -336,10 +375,16 @@ def _run_evaluation(
         )
         report.baseline_fa_per_hour = baseline.fa_per_hour
         report.baseline_child_recall = baseline.child_recall
+        report.baseline_real_child_recall = baseline.real_child_recall
         report.baseline_fr_rate = baseline.fr_rate
+        # Prefer real-child recall for an honest comparison when available.
+        child_recall_for_compare = report.real_child_recall if report.real_child_total > 0 else report.child_recall
+        baseline_child_for_compare = (
+            baseline.real_child_recall if baseline.real_child_total > 0 else baseline.child_recall
+        )
         report.beats_baseline = (
             report.fa_per_hour < baseline.fa_per_hour
-            and report.child_recall > baseline.child_recall
+            and child_recall_for_compare > baseline_child_for_compare
         )
     elif cfg.baseline_model_path:
         log.warning("Baseline model provided but no baseline scorer; skipping baseline comparison")
@@ -361,14 +406,37 @@ def _check_gate(report: EvaluationReport, cfg: EvaluateConfig) -> tuple[bool, li
         passed = False
         reasons.append(f"FA/hour {report.fa_per_hour:.2f} exceeds target {cfg.fa_target_per_hour:.2f}")
 
-    # Gate 2: Child recall >= target
-    if report.child_total > 0:
-        if report.child_recall < cfg.child_recall_target:
+    # Gate 2: Real held-out child evidence is required for an honest gate.
+    # Synthetic child clips are useful but do not count as real-child evidence.
+    if cfg.require_real_child or cfg.gate:
+        if report.real_child_total <= 0:
             passed = False
-            reasons.append(f"Child recall {report.child_recall:.2f} below target {cfg.child_recall_target:.2f}")
+            if report.synthetic_child_total > 0:
+                reasons.append(
+                    "No real child evaluation data available - insufficient evidence "
+                    f"(synthetic child clips present: {report.synthetic_child_total}, but they do not satisfy this gate)"
+                )
+            else:
+                reasons.append("No real child evaluation data available - insufficient evidence")
+        elif report.real_child_recall < cfg.child_recall_target:
+            passed = False
+            reasons.append(
+                f"Real child recall {report.real_child_recall:.2f} below target {cfg.child_recall_target:.2f}"
+            )
     else:
-        passed = False
-        reasons.append("No child evaluation data available - insufficient evidence")
+        # Non-gated runs still report honestly: prefer real child metrics when present.
+        if report.real_child_total > 0:
+            if report.real_child_recall < cfg.child_recall_target:
+                reasons.append(
+                    f"Real child recall {report.real_child_recall:.2f} below target {cfg.child_recall_target:.2f}"
+                )
+        elif report.child_total > 0:
+            if report.child_recall < cfg.child_recall_target:
+                passed = False
+                reasons.append(f"Child recall {report.child_recall:.2f} below target {cfg.child_recall_target:.2f}")
+        else:
+            passed = False
+            reasons.append("No child evaluation data available - insufficient evidence")
 
     # Gate 3: If baseline provided, must beat baseline
     if cfg.baseline_model_path and report.baseline_fa_per_hour is not None and not report.beats_baseline:
@@ -401,8 +469,10 @@ def _write_summary(report: EvaluationReport, path: Path) -> None:
         "",
         f"False Rejects: {report.fr_rate:.2%} ({report.fr_count}/{report.positive_total})",
         "",
-        f"Child Recall: {report.child_recall:.2%} ({report.child_total - report.child_fr_count}/{report.child_total})",
-        f"  Target: >= {0.8:.0%}",
+        f"Child Recall (aggregate): {report.child_recall:.2%} ({report.child_total - report.child_fr_count}/{report.child_total})",
+        f"  Real child (held-out): {report.real_child_recall:.2%} ({report.real_child_total - report.real_child_fr_count}/{report.real_child_total})",
+        f"  Synthetic child: {report.synthetic_child_recall:.2%} ({report.synthetic_child_total - report.synthetic_child_fr_count}/{report.synthetic_child_total})",
+        f"  Target: >= {0.8:.0%} (real-child evidence required for gate)",
         "",
     ]
 
@@ -454,6 +524,14 @@ def _dataset_hash(dataset_dir: Path) -> str:
 def _is_child_style(style: str) -> bool:
     s = (style or "").lower()
     return any(marker in s for marker in CHILD_STYLE_MARKERS)
+
+
+def _is_real_child_style(style: str) -> bool:
+    """True for held-out real child clips (not synthetic/pitch-shifted)."""
+    s = (style or "").lower()
+    if not _is_child_style(s):
+        return False
+    return not any(marker in s for marker in SYNTHETIC_CHILD_MARKERS)
 
 
 def _load_test_manifest(test_dir: Path) -> dict[str, Any]:
