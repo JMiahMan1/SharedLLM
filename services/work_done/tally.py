@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 log = logging.getLogger("work_done.tally")
@@ -146,7 +146,7 @@ class Tally:
     def daily_summary(self, date: str | None = None) -> DailySummary:
         """Get a daily summary for a specific date or today."""
         if date is None:
-            date = datetime.now().strftime("%Y-%m-%d")
+            date = datetime.now(UTC).strftime("%Y-%m-%d")
         entries = self._by_day.get(date, [])
         total_minutes = sum(
             (e.duration_minutes or 0) for e in entries
@@ -166,7 +166,7 @@ class Tally:
     def weekly_summary(self, week_start: str | None = None) -> WeeklySummary:
         """Get a weekly summary for a specific week or current week."""
         if week_start is None:
-            today = datetime.now()
+            today = datetime.now(UTC)
             week_start = self._monday_of_week(today)
         entries = self._by_week.get(week_start, [])
         total_minutes = sum(
