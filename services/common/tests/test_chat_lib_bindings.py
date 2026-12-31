@@ -71,3 +71,21 @@ def test_family_context_rejects_private_scope_resource():
     decision = family.policy.allows(actor, Permission.READ_MESSAGES, scope=private.scope, resource={"is_member": True})
     assert decision.allowed is False
     assert decision.reason == "wrong scope"
+
+
+def test_private_chat_only_sender_can_edit_or_delete_own_message():
+    private = bound_private_chat(storage=object(), key_store=object())
+    owner = Actor(subject_id="sam", attributes={"family_role": "father"})
+    other_participant = Actor(subject_id="alex", attributes={"family_role": "mother"})
+    resource = {"participants": ["sam", "alex"], "sender": "sam"}
+
+    assert private.authorize(owner, Permission.EDIT_OWN_MESSAGE, resource=resource).allowed is True
+    assert private.authorize(owner, Permission.DELETE_OWN_MESSAGE, resource=resource).allowed is True
+
+    denied_edit = private.authorize(other_participant, Permission.EDIT_OWN_MESSAGE, resource=resource)
+    denied_delete = private.authorize(other_participant, Permission.DELETE_OWN_MESSAGE, resource=resource)
+
+    assert denied_edit.allowed is False
+    assert denied_edit.reason == "not the sender"
+    assert denied_delete.allowed is False
+    assert denied_delete.reason == "not the sender"

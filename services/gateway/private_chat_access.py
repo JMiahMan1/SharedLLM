@@ -55,10 +55,14 @@ class PrivateChatPolicy(Policy):
         if permission in (
             Permission.READ_MESSAGES,
             Permission.SEND_MESSAGE,
-            Permission.EDIT_OWN_MESSAGE,
-            Permission.DELETE_OWN_MESSAGE,
             Permission.CREATE_CONVERSATION,
         ):
+            return AccessDecision.allow(permission)
+
+        if permission in (Permission.EDIT_OWN_MESSAGE, Permission.DELETE_OWN_MESSAGE):
+            sender = str(resource.get("sender") or "").strip().lower()
+            if not sender or sender != actor.subject_id.strip().lower():
+                return AccessDecision.deny(permission, reason="not the sender")
             return AccessDecision.allow(permission)
 
         if permission == Permission.DELETE_ANY_MESSAGE:
