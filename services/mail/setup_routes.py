@@ -454,6 +454,10 @@ async def mailcow_import(form: AddressForm, request: Request) -> dict[str, Any]:
     except CheckFailed as err:
         raise HTTPException(status_code=502, detail=f"{err.message}. {err.hint}".strip()) from None
     # Test the password with IMAP+SMTP checks
+    if not form.password:
+        raise HTTPException(status_code=422, detail="Enter the password of this mailbox")
+    if wrong_passwords.full(address):
+        raise HTTPException(status_code=429, detail="Too many wrong passwords for this mailbox. Wait 15 minutes.")
     _count_test(user)
     incoming, outgoing = await asyncio.to_thread(_server_ports, netguard.clean_host(urllib.parse.urlsplit(household["connection"]["url"]).hostname))
     settings = {
