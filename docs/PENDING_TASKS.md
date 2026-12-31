@@ -832,16 +832,6 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   certificate for the installer/updates, and a real-PC verification pass
   (enrollment, Guard enforcement, signed update, tamper behavior).
 
-### Platform & build (Android + ui + CI)
-
-- **Easy Split-APK packaging across apps (`Android + ui + CI`):** Add a
-  standardized Gradle product-flavor / manifest-template mechanism so any
-  Jarvis app (e.g. Beloved, Family Chat, Mail, Media/Books, Kids) can be
-  built, signed, updated (per-app OTA / update endpoint), and installed either
-  as its own standalone Android APK or bundled inside the unified Jarvis APK,
-  sharing core UI/auth/E2EE libraries with isolated `applicationId`, launcher
-  icons, deep links, and notification channels.
-
 ### Fun & delight (gateway + execution + ui)
 
 - Karaoke / dance party: TV stage, cast, queue mode, and lyrics display are
@@ -1044,6 +1034,26 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   state and are never sent late) and the `coach` preference switch. Nudges go
   to the individual only; tests `services/health/tests/test_coaching.py`
   (+ a dispatch test in `services/automation/tests/test_scheduler.py`).
+
+- Platform & build (Android + ui + CI) — done (2026-12-30): standardized Gradle
+  product-flavor / manifest-template mechanism for split APK packaging.
+  `services/ui/android/flavors.json` is the single-source registry read by
+  `services/ui/android/app/build.gradle` to register product flavors (dimension
+  `app`); each non-full flavor gets isolated `applicationId` (`.beloved`,
+  `.family`, `.bible`, `.kiosk`), its own name, start route and launcher icon
+  via `src/<slug>/res/values/strings.xml` and `ic_launcher_background.xml`,
+  and a shared deep-link contract (`custom_url_scheme`, `DeepLink.java`);
+  notification channels are package-scoped per `applicationId`. Release signing
+  is configured in `app/build.gradle` and CI signs and publishes per flavor
+  (`.github/workflows/android-build.yml`,
+  `scripts/build_android_apk.sh`). Per-app OTA is served by the gateway update
+  endpoint (`/api/app-updates/version?flavor=<slug>`, `POST
+  /api/app-updates/publish` with `flavor`, `services/gateway/apk_manifest.py`),
+  and the full flavor stays the unified Jarvis APK at the legacy URL. Proven by
+  `tests/unit/test_apk_flavor_registry.py` (7 passed),
+  `services/gateway/tests/test_apk_flavor_metadata.py` and
+  `services/gateway/tests/test_apk_version_manifest.py` (22 passed). Owner: ui +
+  Android + CI.
 
 - Media overhaul phase 8: native handoff completed (2026-10-24, `0a103f74d`):
   `Android: music carries on natively when the app is swiped away` —
