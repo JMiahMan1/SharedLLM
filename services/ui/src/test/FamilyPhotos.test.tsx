@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
+
+vi.mock('react-hot-toast', () => ({
+  default: { success: vi.fn(), error: vi.fn() },
+}));
 import FamilyPhotos from '../components/memories/FamilyPhotos';
 import { renderWithProviders } from './render';
 import { server } from './setup';
@@ -47,5 +51,63 @@ describe('Family photos', () => {
     renderWithProviders(<FamilyPhotos />);
     expect(await screen.findByText(/The first time takes about a minute/)).toBeInTheDocument();
     expect(screen.queryByText(/No photos yet/)).toBeNull();
+  });
+
+  const frames = [
+    { id: 'f1', name: 'Living room', paired: true, last_result: '', last_error: '', last_sent_at: null },
+    { id: 'f2', name: 'Grandma', paired: false, last_result: '', last_error: '', last_sent_at: null },
+  ];
+  const twoPhotosPlusVideo = page({ photos: [photo(1, '2024-08-31'), photo(2, '2024-08-30'), { id: 3, source: 'family', name: '3.mp4', taken: at('2024-08-29'), video: true }] });
+
+  it('sends a whole selection to the frame with a caption and skips videos', async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    server.use(
+      http.get('/api/frames', () => HttpResponse.json({ frames })),
+      http.get('/api/memories/photos', () => HttpResponse.json(twoPhotosPlusVideo)),
+      http.post('/api/frames/f1/memories', async ({ request }) => {
+        posts.push(await request.json() as Record<string, unknown>);
+        return HttpResponse.json({ status: 'sent' });
+      }),
+    );
+    renderWithProviders(<FamilyPhotos />);
+    fireEvent.click(await screen.findByTestId('choose-for-frame'));
+    expect(screen.getByTestId('frame-send-bar')).toBeInTheDocument();
+    // The one paired frame is pre-selected.
+    expect(screen.getByLabelText('Picture frame')).toHaveValue('f1');
+    fireEvent.change(screen.getByLabelText('Caption'), { target: { value: 'Holiday' } });
+    fireEvent.click(screen.getAllByTestId('memory-photo')[0]);
+    fireEvent.click(screen.getAllByTestId('memory-photo')[1]);
+    // The video can be chosen too, but must not be sent.
+    fireEvent.click(screen.getAllByTestId('memory-photo')[2]);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts).toEqual([
+      { source: 'family', file_id: 1, caption: 'Holiday' },
+      { source: 'family', file_id: 2, caption: 'Holiday' },
+    ]);
+    const toast = (await import('react-hot-toast')).default;
+    expect(toast.success).toHaveBeenCalledWith('2 photos sent to Living room. (1 video skipped)');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('says a selection will wait when the frame is off, and sends no caption field when left empty', async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    server.use(
+      http.get('/api/frames', () => HttpResponse.json({ frames })),
+      http.get('/api/memories/photos', () => HttpResponse.json(page({ photos: [photo(1, '2024-08-31'), photo(2, '2024-08-30')] }))),
+      http.post('/api/frames/f1/memories', async ({ request }) => {
+        posts.push(await request.json() as Record<string, unknown>);
+        return HttpResponse.json({ status: 'queued' });
+      }),
+    );
+    renderWithProviders(<FamilyPhotos />);
+    fireEvent.click(await screen.findByTestId('choose-for-frame'));
+    fireEvent.click(screen.getAllByTestId('memory-photo')[0]);
+    fireEvent.click(screen.getAllByTestId('memory-photo')[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts).toEqual([{ source: 'family', file_id: 1 }, { source: 'family', file_id: 2 }]);
+    const toast = (await import('react-hot-toast')).default;
+    expect(toast.success).toHaveBeenCalledWith('Living room is off right now. 2 photos will be sent when it is on again.');
   });
 });
