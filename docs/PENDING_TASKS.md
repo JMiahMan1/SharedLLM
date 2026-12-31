@@ -803,38 +803,6 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
 
 ### Platform (gateway + identity + scripts)
 
-- Unified login/SSO beyond linked accounts: delegated per-service permissions
-  (a guest that is chat-only, a kid that is Guardian-limited) with one sign-in.
-  Depends on: guest role work. Owner: identity.
-- Offline cache expansion: sealed snapshots exist for chat/mesh; extend to
-  calendar + recipes read caches. Owner: gateway.
-- Audit/health dashboards: **Shipped (2026-12-22):**
-  one admin view combining the readiness board, failed announcements, parked
-  timers, circuit-breaker states and the newest audit events.
-  `GET /api/admin/health-overview` (admin only, `services/gateway/health_overview.py`)
-  assembles them read-only: the `/health/ready` board (refactored into
-  `_readiness_snapshot()` so both share one answer), a capped scan of the
-  announcement outbox (`announce:outbox:*` -> message, targets, missed rooms,
-  next attempt), a capped scan of automation's parked timers (`timer:*` marked
-  `failed`), this gateway process's breaker snapshots, and the audit stream via
-  the logging service; every section degrades to an `errors` entry instead of
-  failing the view. The UI adds an Admin > "Audit & Health" tab
-  (`/admin/health`, `HealthOverviewPanel.tsx`) and the gateway route is wired
-  through the Caddyfile ahead of the `/api/admin*` catch-all.
-- Diagnostics for failed announcements/timers: **Shipped (2026-12-22):**
-  `GET /api/diagnostics/fire-trace` (`services/gateway/diagnostics_routes.py`)
-  combines automation timer records/history, announce outbox delivery state,
-  and recent telemetry notifications in one view with per-user visibility
-  filtering.
-- Backup automation: an in-stack scheduled `backup_databases.sh` run +
-  rotation check; automate `INTERNAL_SECRET` rotation procedure. Owner:
-  scripts + control_plane.
-- Multilingual support: `HOMEHUB_VOICE_LANGUAGE` is single-language; add
-  per-household/per-person language + translation for chat. Owner: homehub +
-  gateway.
-- Structured tracing + central sanitization: ADR 004 is still proposed
-  (`docs/adr_004_structured_tracing_sanitizer.md`); adopting it would replace
-  per-call-site redaction. Owner: gateway + common.
 - **Windows Jarvis for family PCs: desktop client + Jarvis Guard suite**
   (`docs/WINDOWS_CLIENT_PLAN.md`, updated 2026-12-20): build the managed
   Windows PC product for parent-owned PCs used by children as one suite. The
@@ -854,6 +822,9 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   signing/update channel, notification privacy, device/MDM model, and offline
   behavior. Owner: desktop shell + ui + gateway + identity + `jarvis-guard` +
   CI.
+  Waits for: a family Windows PC to develop and test on, a code-signing
+  certificate for the installer/updates, and a real-PC verification pass
+  (enrollment, Guard enforcement, signed update, tamper behavior).
 
 ### Platform & build (Android + ui + CI)
 
@@ -945,6 +916,41 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
   `services/gateway/tests/test_raven_hung_inference.py` and
   `tests/unit/test_benchmark_raven_harness.py` -- all pass. Owner: gateway +
   workspace_runtime.
+- Platform (gateway + identity + scripts) — done points closed (2026-12-30,
+  verified by running the suites on this branch): unified login/SSO delegated
+  per-service permissions (guest chat-only, guardian-limited) live in
+  `services/identity/roles.py` + `services/gateway/service_access_guard.py`
+  (per-route allowlist enforcement), documented in `docs/ROLES.md`; sealed
+  offline caches now cover calendar + recipes
+  (`services/gateway/offline_cache.py`); the Audit & Health admin dashboard
+  (`GET /api/admin/health-overview`, `services/gateway/health_overview.py`,
+  `HealthOverviewPanel.tsx` tab in `Admin.tsx`, Caddyfile route) and the
+  fire-trace diagnostics view (`GET /api/diagnostics/fire-trace`,
+  `services/gateway/diagnostics_routes.py`) shipped 2026-12-22; backup
+  automation + `INTERNAL_SECRET` rotation are scheduled and watched
+  (`scripts/backup_databases.sh`, `scripts/rotate_internal_secret.sh`,
+  `scripts/internal_secret_env.py`, control_plane backup/secret watch loops);
+  per-person/per-household language + chat translation shipped
+  (`User.language`, `household_language` setting, translate route,
+  voice-pipeline language); ADR 004 structured tracing + central sanitization
+  is adopted — `services/common/logging_config.py`,
+  `services/common/sanitizer.py`, `X-Request-ID` middleware in
+  `services/gateway/main.py`, and the ADR status header is now updated to
+  match. Tests all pass: `services/identity/tests/test_service_permissions.py`
+  (13), `services/gateway/tests/test_offline_cache.py` (13),
+  `services/gateway/tests/test_service_access_guard.py` (9),
+  `services/gateway/tests/test_health_overview.py` (11) +
+  `services/gateway/tests/test_diagnostics_routes.py` (31),
+  `tests/unit/test_backup_script.py`, `tests/unit/test_private_chat_backup.py`
+  (17), `tests/unit/test_internal_secret_env.py` (12),
+  `tests/unit/test_key_rotation_scripts.py`,
+  `tests/unit/test_notify_admins_script.py`,
+  `tests/unit/test_multilingual_support.py` (6),
+  `services/common/tests/` (5 + 16 + 5 for central log / redaction / utils,
+  suite total 592 with
+  `services/tests/test_credential_sanitization.py` (10)). Still open in the
+  item: Windows Jarvis for family PCs (waits for a Windows PC, code-signing
+  certificate and a real-PC verification pass).
 - Garden Phase 9 seed vault, seed reviews & price checks, and flavor/health
   backends are implemented and tested (garden + gateway + ui): `seed_packets`,
   `seed_reviews`, `seed_price_checks` tables/schemas and the SSRF-safe
