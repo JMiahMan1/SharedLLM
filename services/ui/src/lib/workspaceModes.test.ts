@@ -8,6 +8,7 @@ describe('the mode a workspace is suggested', () => {
     [['src/app.py', 'src/b.ts', 'README.md'], 'code'],
     [['a.png', 'b.jpg'], 'pictures'],
     [['talk.pptx'], 'slides'],
+    [['game.html'], 'games'],
     [['a.mp3', 'b.png', 'c.py', 'd.md', 'e.py', 'f.md'], 'everything'],
     [['data.bin'], 'everything'],
     [[], 'everything'],
