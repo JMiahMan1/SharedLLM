@@ -255,3 +255,119 @@ class TestNoHardcodedModels:
         source = inspect.getsource(ev)
         for banned in ("qwen", "llama", "mistral", "gpt-", "claude"):
             assert banned not in source.lower(), f"{banned!r} must not appear in the evaluation harness"
+
+
+class TestHarnessScorecard:
+    def test_groups_by_harness_and_task_and_picks_best(self):
+        runs = [
+            {"harness": "opencode", "task": "bugfix", "model": "m1", "passed": True, "duration_s": 30},
+            {"harness": "opencode", "task": "bugfix", "model": "m1", "passed": False, "duration_s": 40},
+            {"harness": "pi", "task": "bugfix", "model": "m1", "passed": True, "duration_s": 20},
+            {"harness": "pi", "task": "bugfix", "model": "m1", "passed": True, "duration_s": 25},
+            {"harness": "pi", "task": "docs", "model": "m1", "passed": True, "duration_s": 10},
+            {"harness": "opencode", "task": "docs", "model": "m1", "passed": True, "duration_s": 12},
+        ]
+        report = ev.score_harness_runs(runs)
+
+        assert report["kind"] == "harness_scorecard"
+        assert report["passed"] is True
+        assert report["findings"] == []
+        assert report["totals"] == {"runs": 6, "counted_runs": 6, "excluded_runs": 0}
+        assert report["models_seen"] == ["m1"]
+
+        assert report["by_harness"]["opencode"] == {
+            "runs": 3, "passed": 2, "failed": 1, "pass_rate": 0.6667, "avg_duration_s": 27.333,
+        }
+        assert report["by_harness"]["pi"]["runs"] == 3
+        assert report["by_harness"]["pi"]["passed"] == 3
+        assert report["by_harness"]["pi"]["pass_rate"] == 1.0
+
+        assert report["by_task"]["bugfix"]["runs"] == 4
+        assert report["by_task"]["docs"]["runs"] == 2
+
+        assert report["by_harness_task"]["bugfix::pi"]["pass_rate"] == 1.0
+        assert report["by_harness_task"]["bugfix::opencode"]["pass_rate"] == 0.5
+
+        # pi wins bugfix (higher pass rate); docs is a tie on rate+runs -> lower avg duration wins (pi 10 < opencode 12)
+        assert report["best_for_task"]["bugfix"]["harness"] == "pi"
+        assert report["best_for_task"]["docs"]["harness"] == "pi"
+
+    def test_hidden_checks_decide_and_undecidable_is_finding(self):
+        runs = [
+            {"harness": "opencode", "task": "lint", "checks_passed": 3, "checks_total": 3},
+            {"harness": "opencode", "task": "lint", "checks_passed": 2, "checks_total": 3},
+            {"harness": "opencode", "task": "lint", "checks_passed": 0, "checks_total": 0},  # no checks ran
+            {"harness": "opencode", "task": "lint"},  # no outcome at all
+            {"harness": "opencode", "task": "lint", "checks_passed": 1},  # incomplete
+        ]
+        report = ev.score_harness_runs(runs)
+
+        assert report["totals"]["runs"] == 5
+        assert report["totals"]["counted_runs"] == 2
+        assert report["totals"]["excluded_runs"] == 3
+        assert report["by_harness"]["opencode"]["runs"] == 2
+        assert report["by_harness"]["opencode"]["passed"] == 1
+        assert report["by_harness"]["opencode"]["failed"] == 1
+        assert report["passed"] is False
+        assert len(report["findings"]) == 3
+        assert any("no checks ran" in f for f in report["findings"])
+        assert any("no decidable outcome" in f for f in report["findings"])
+        assert any("incomplete check counts" in f for f in report["findings"])
+
+    def test_real_job_status_outcomes_and_explicit_false(self):
+        runs = [
+            {"harness": "claude-code", "task": "refactor", "status": "merged"},
+            {"harness": "claude-code", "task": "refactor", "outcome": "rejected"},
+            {"harness": "codex", "task": "refactor", "passed": False},
+            {"harness": "codex", "task": "refactor", "passed": True},
+        ]
+        report = ev.score_harness_runs(runs)
+        assert report["passed"] is True
+        assert report["by_harness"]["claude-code"] == {
+            "runs": 2, "passed": 1, "failed": 1, "pass_rate": 0.5, "avg_duration_s": None,
+        }
+        assert report["by_harness"]["codex"]["pass_rate"] == 0.5
+        # tie on rate and runs and no duration -> name tie-break => claude-code before codex
+        assert report["best_for_task"]["refactor"]["harness"] == "claude-code"
+
+    def test_missing_harness_and_invalid_shape_are_findings(self):
+        report = ev.score_harness_runs([
+            {"task": "x", "passed": True},
+            "not-a-mapping",
+            {"harness": "pi", "task": "x", "passed": True},
+        ])
+        assert report["totals"]["runs"] == 3
+        assert report["totals"]["counted_runs"] == 1
+        assert report["passed"] is False
+        assert any("missing harness" in f for f in report["findings"])
+        assert any("not a mapping" in f for f in report["findings"])
+
+    def test_negative_duration_flagged_but_run_counted(self):
+        report = ev.score_harness_runs([
+            {"harness": "pi", "task": "x", "passed": True, "duration_s": -5},
+            {"harness": "pi", "task": "x", "passed": True, "duration_s": 5},
+        ])
+        assert report["totals"]["counted_runs"] == 2
+        assert report["by_harness"]["pi"]["avg_duration_s"] == 5.0
+        assert report["passed"] is False
+        assert any("negative duration_s" in f for f in report["findings"])
+
+    def test_cli_harness_runs_mode(self, tmp_path):
+        runs_path = tmp_path / "runs.jsonl"
+        out_path = tmp_path / "report.json"
+        rows = [
+            {"harness": "opencode", "task": "bugfix", "model": "m1", "checks_passed": 2, "checks_total": 2},
+            {"harness": "pi", "task": "bugfix", "model": "m1", "checks_passed": 1, "checks_total": 2},
+        ]
+        runs_path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+        assert ev.main(["--harness-runs", str(runs_path), "--out", str(out_path)]) == 0
+        report = json.loads(out_path.read_text(encoding="utf-8"))
+        assert report["kind"] == "harness_scorecard"
+        assert report["best_for_task"]["bugfix"]["harness"] == "opencode"
+        assert report["passed"] is True
+
+    def test_cli_harness_runs_rejects_undecidable(self, tmp_path):
+        runs_path = tmp_path / "runs.jsonl"
+        runs_path.write_text(json.dumps({"harness": "opencode", "task": "x"}) + "\n", encoding="utf-8")
+        assert ev.main(["--harness-runs", str(runs_path)]) == 1
