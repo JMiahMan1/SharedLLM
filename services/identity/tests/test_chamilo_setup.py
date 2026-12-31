@@ -140,3 +140,29 @@ def test_parents_can_read_connection_status(home):
     assert response.status_code == 200
     # May fail to reach server in tests, but should be configured
     assert response.json()["configured"] is True
+
+def test_password_auth_with_admin_user_is_saved_and_returned(home):
+    """Verify that auth='password' and non-empty admin_user are persisted."""
+    client, who, _engine, _ = home
+    who["name"] = "root"
+
+    # Test with password auth and admin_user
+    password_form = {**FORM, "auth": "password", "admin_user": "chamilo-admin-user", "secret": "CHAMILO-PASSWORD-123"}
+    answer = client.put("/api/auth/chamilo/connection", json=password_form)
+    assert answer.status_code == 200
+
+    # Verify the values are saved and returned
+    stored = client.get("/api/auth/chamilo/connection").json()
+    assert stored["configured"] is True
+    assert stored["auth"] == "password"
+    assert stored["admin_user"] == "chamilo-admin-user"
+    assert stored["has_secret"] is True
+
+    # Test that switching back to api_key clears admin_user
+    key_form = {**FORM, "auth": "api_key", "secret": "CHAMILO-TEST-KEY-1"}
+    answer = client.put("/api/auth/chamilo/connection", json=key_form)
+    assert answer.status_code == 200
+
+    stored = client.get("/api/auth/chamilo/connection").json()
+    assert stored["auth"] == "api_key"
+    assert stored["admin_user"] == ""
