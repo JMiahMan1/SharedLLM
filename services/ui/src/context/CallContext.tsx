@@ -28,7 +28,7 @@ import {
   storeDeviceDropIn,
 } from '../lib/callSettings';
 import { getDeviceKey } from '../lib/deviceRegistration';
-import { CALL_REACTIONS, isCallReaction } from '../lib/callReactions';
+import { isCallReaction } from '../lib/callReactions';
 
 const FLOAT_REACTION_CSS = `
 @keyframes float-up {
@@ -1683,6 +1683,8 @@ function CallOverlay({
   onSelectCamera,
   onHangup,
   onOpenChat,
+  reactions,
+  sendReaction,
   reconnecting,
   reconnectingName,
 }: {
@@ -1702,6 +1704,10 @@ function CallOverlay({
   onHangup: () => void;
   /** Open the private chat to unlock it (shown when a private call needs the chat unlocked). */
   onOpenChat?: () => void;
+  /** The reactions floating in the current call, newest last. */
+  reactions: CallReaction[];
+  /** Toss a playful emoji to the others in the call. */
+  sendReaction: (emoji: string) => void;
   /** Whether we are waiting for a lost peer to reconnect (shows "Reconnecting to <name>"). */
   reconnecting?: boolean;
   /** The name of the peer we're trying to reconnect to. */

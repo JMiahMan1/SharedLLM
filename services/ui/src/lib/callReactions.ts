@@ -1,7 +1,7 @@
 /**
  * The playful emojis a call reaction may carry: the couple's (and the family's)
  * joy in a call. The list must match the gateway's allowlist
- * (services/gateway/calls.py, CALL_REACTIONS) — anything else the relay drops.
+ * (services/gateway/calls.py, CALL_REACTIONS) - anything else the relay drops.
  */
 export const CALL_REACTIONS = [
   { emoji: '❤️', label: 'Love' },
