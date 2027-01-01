@@ -3942,6 +3942,8 @@ def _response_log_level(status_code: object, path: str = "", *, probe: bool = Fa
         return "ERROR"
     if code == 404 and (probe or not path.startswith(("/api/", "/execute/"))):
         return "INFO"
+    if code == 400 and path in ("/api/videos/jobs", "/api/videos/suggest-prompt"):
+        return "INFO"
     if code >= 400:
         return "WARNING"
     return "INFO"
