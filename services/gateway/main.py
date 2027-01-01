@@ -15880,8 +15880,8 @@ async def sd_video_job_start(request: Request):
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
     payload, error = _video_job_payload(body)
     if error:
-        field = _extract_validation_field(error)
-        log.info(f"[video_validation] 400 validation failure: field={field} reason={field or 'unknown'}")
+        field = _extract_validation_field(error) or "unknown"
+        log.info(f"[video_validation] 400 validation failure: field={field} reason={error}")
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": error})
     user = await _user_id_from_request(request)
     request_id = str(body.get("request_id") or "").strip()[:128]
@@ -15955,8 +15955,8 @@ async def sd_video_suggest_prompt(request: Request):
     for item in raw_images:
         raw, err = _video_image_bytes(item)
         if err:
-            field = _extract_validation_field(err)
-            log.info(f"[video_validation] 400 validation failure: field={field} reason={field or 'unknown'}")
+            field = _extract_validation_field(err) or "unknown"
+            log.info(f"[video_validation] 400 validation failure: field={field} reason={err}")
             return JSONResponse(status_code=400, content={"status": "ERROR", "message": err})
         decoded.append(raw)
 
@@ -15964,8 +15964,8 @@ async def sd_video_suggest_prompt(request: Request):
     # and limits as /api/videos/jobs; kept in memory only.
     face_profiles, face_error = _decode_video_face_profiles(body.get("face_profiles"))
     if face_error:
-        field = _extract_validation_field(face_error)
-        log.info(f"[video_validation] 400 validation failure: field={field} reason={field or 'unknown'}")
+        field = _extract_validation_field(face_error) or "unknown"
+        log.info(f"[video_validation] 400 validation failure: field={field} reason={face_error}")
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": face_error})
     assert face_profiles is not None
 
