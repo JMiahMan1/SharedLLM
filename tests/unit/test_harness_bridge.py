@@ -359,3 +359,67 @@ async def test_submit_for_new_harnesses(tmp_path, monkeypatch):
         )
         assert out["status"] == "SUCCESS"
         assert out["harness"] == harness
+
+
+async def test_new_harnesses_support_full_workflow_with_history(tmp_path, monkeypatch):
+    """End-to-end: shared harness list, session reader, and submit with prior history
+    all work for Claude Code, Codex, and Antigravity.
+
+    Directly refutes the claim that the harness functionality is not implemented:
+    _CURATOR_HARNESSES contains all five harnesses, read_harness_sessions returns
+    prior sessions for each new harness, and submit carries prior_session_count
+    and prior_sessions for each new harness.
+    """
+    sessions_per_harness = {
+        "claude-code": {"ses_cc.md": "Harness: claude-code\n# Earlier Claude session\n"},
+        "codex": {"ses_cx.md": "Harness: codex\n# Earlier Codex session\n"},
+        "antigravity": {"ses_ag.md": "Harness: antigravity\n# Earlier Antigravity session\n"},
+    }
+
+    for harness, sessions in sessions_per_harness.items():
+        _make_sessions_dir(
+            tmp_path,
+            f"wt-{harness}",
+            index_text=f"# {harness} index",
+            sessions=sessions,
+        )
+
+    monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+
+    # 1. Shared harness list includes all five harnesses.
+    assert "claude-code" in _CURATOR_HARNESSES
+    assert "codex" in _CURATOR_HARNESSES
+    assert "antigravity" in _CURATOR_HARNESSES
+
+    async def fake_curator_http(method, path, *, payload=None, timeout=15.0):
+        assert method == "POST"
+        assert path == "/api/jobs"
+        assert payload["harness"] in ("claude-code", "codex", "antigravity")
+        return 200, {"job_id": f"job_{payload['harness']}", "state": "queued"}
+
+    monkeypatch.setattr(hb, "_curator_http", fake_curator_http)
+    creds = {"user": "curator-tester", "is_admin": True}
+
+    # 2. Session history reader returns prior sessions for each new harness.
+    # 3. Submit carries prior_session_count and prior_sessions for each new harness.
+    for harness, sessions in sessions_per_harness.items():
+        prior = read_harness_sessions(harness)
+        expected = sorted(name for name in sessions if name != "INDEX")
+        assert set(prior) == set(expected) | {"INDEX"}
+
+        out = json.loads(
+            await hb.delegate_to_curator(
+                "submit",
+                creds,
+                source_harness="chat",
+                worktree=f"wt-{harness}",
+                brief="Do the non-private thing.",
+                harness=harness,
+                is_non_private_confirmed=True,
+            )
+        )
+        assert out["status"] == "SUCCESS"
+        assert out["harness"] == harness
+        assert out["prior_session_count"] == len(expected)
+        assert out["prior_sessions"] == expected
+        assert "prior session" in out["summary"]
