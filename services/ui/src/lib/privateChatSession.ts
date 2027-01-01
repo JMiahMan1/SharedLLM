@@ -58,7 +58,7 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const pickers = new Map<string, number>();
 
 /** How long the phone's picker may cover the chat before it locks anyway. */
-export const PICKER_GRACE_MS = 3 * 60_000;
+export const PICKER_GRACE_MS = 15 * 60_000;
 
 /**
  * The phone's file picker is about to open over the chat. On Android that

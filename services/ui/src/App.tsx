@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, useEffect } from 'react';
+import { rememberRoute } from './lib/routeMemory';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Capacitor } from '@capacitor/core';
@@ -106,6 +107,15 @@ const RouteFallback = () => (
     <span className="sr-only">Loading this page...</span>
   </div>
 );
+
+/** Keep the last meaningful route so a remounted shell can return to it. */
+const RouteMemory = () => {
+  const location = useLocation();
+  useEffect(() => {
+    rememberRoute(location.pathname, location.search, location.hash);
+  }, [location.pathname, location.search, location.hash]);
+  return null;
+};
 
 const ProtectedRoute = ({ children, requireAdmin = false, isMobile = false }: { children: React.ReactNode, requireAdmin?: boolean, isMobile?: boolean }) => {
   const { token, user, isLoading, initError } = useAuth();
@@ -231,6 +241,7 @@ function App() {
 <MediaSessionSync />
 <CommsSync />
           <DropInReturn />
+          <RouteMemory />
           <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/login" element={<Login />} />

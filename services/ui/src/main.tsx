@@ -9,6 +9,7 @@ import './themes/theme-remap.css';
 import App from './App.tsx';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import { startBackgroundTask, finishBackgroundTask } from './lib/backgroundTask';
+import { restoreBootRoute } from './lib/routeMemory';
 import { applySiteTheme } from './themes/siteTheme';
 import { themeRegistry } from './themes/registry';
 import { handleRingEnded } from './lib/ringingAlarms';
@@ -18,6 +19,10 @@ const rootElement = document.getElementById('root');
 if (!rootElement) {
   throw new Error('Failed to find the root element in index.html');
 }
+
+// A remounted app shell boots on the start path; put the remembered route
+// back before the router reads the address.
+restoreBootRoute();
 
 function BackgroundTaskManager() {
   useEffect(() => {

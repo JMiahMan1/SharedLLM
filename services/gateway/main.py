@@ -15299,11 +15299,13 @@ def _decode_video_face_profiles(raw_faces: Any) -> tuple[list[list[bytes]] | Non
 
 
 # Chosen by wedding-photo baselines through Beloved on the current hardware:
-# vivid-int8 keeps both faces sharp and follows expression changes at ~3 min
-# per short draft clip; kova-int8 OOMs once the mandatory FaceSwap LoRA is
-# merged on the 8 GB second GPU. q4_k_m remains the faster fallback if a
-# caller explicitly asks for it.
-DEFAULT_BELOVED_VIDEO_MODEL = "ltx-2.5-studio-vivid-int8"
+# the 22b distilled checkpoint adheres to the conditioning portrait far better
+# than the studio style finetunes (both spouses matched in most frames vs a
+# third of them), and q8_0 keeps that adherence at the highest common
+# quantization. kova-int8 OOMs once the mandatory FaceSwap LoRA is merged on
+# the 8 GB second GPU. q4_k_m remains the faster fallback if a caller
+# explicitly asks for it.
+DEFAULT_BELOVED_VIDEO_MODEL = "ltx-2.5-22b-distilled:q8_0"
 
 
 def _video_preflight_error(frame_count: int | None, duration: float | None, size_value: str | None) -> str | None:

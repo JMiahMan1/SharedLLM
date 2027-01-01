@@ -20,7 +20,6 @@ log = logging.getLogger("gateway.studio_assets")
 
 BELOVED_ONLY_MODELS = frozenset({
     "ltx-2.5-studio-kova-int8",
-    "ltx-2.5-studio-vivid-int8",
 })
 
 _BELOVED_ONLY_LORAS: frozenset[str] = frozenset()

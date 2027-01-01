@@ -16,7 +16,7 @@ def _protected_loras():
 
 def test_beloved_only_models_and_dynamic_loras_are_recognized_in_common_shapes():
     assert studio_assets.is_beloved_only_model("ltx-2.5-studio-kova-int8")
-    assert studio_assets.is_beloved_only_model("models/ltx-2.5-studio-vivid-int8.safetensors")
+    assert not studio_assets.is_beloved_only_model("ltx-2.5-studio-vivid-int8")
     assert not studio_assets.is_beloved_only_model("ltx-2.5-22b-distilled--q4_k_m")
 
     assert studio_assets.is_beloved_only_lora("video_only_lora")
@@ -106,7 +106,7 @@ def test_filter_models_response_hides_restricted_assets_and_preserves_the_rest()
             "data": [
                 {"id": "ltx-2.5-studio-kova-int8"},
                 {"id": "qwen-image-edit-rapid-aio:q4_k"},
-                {"id": "ltx-2.5-studio-vivid-int8"},
+                {"id": "ltx-2.5-studio-kova-int8"},
             ],
             "extra": "kept",
         }
@@ -129,7 +129,7 @@ def test_image_tools_refuse_restricted_studio_assets():
     with pytest.raises(ValueError, match="reserved for Beloved"):
         tool_registry.resolve_tool_call(
             tool_registry.TOOL_IMAGE_EDIT,
-            {"prompt": "brighten", "image": "abc", "model": "ltx-2.5-studio-vivid-int8"},
+            {"prompt": "brighten", "image": "abc", "model": "ltx-2.5-studio-kova-int8"},
         )
     for name in ("video_only_lora", "beloved_only_lora", "private_studio_lora"):
         with pytest.raises(ValueError, match="reserved for Beloved"):
@@ -148,7 +148,7 @@ def test_image_edit_payload_refuses_restricted_studio_assets():
     from services.gateway import main
 
     payload, error = main._image_edit_payload(
-        {"image": "data:image/png;base64,AA==", "prompt": "brighten", "model": "ltx-2.5-studio-vivid-int8"}
+        {"image": "data:image/png;base64,AA==", "prompt": "brighten", "model": "ltx-2.5-studio-kova-int8"}
     )
     assert payload is None
     assert error == "That model is reserved for Beloved."
@@ -167,6 +167,6 @@ async def test_studio_media_generate_image_refuses_restricted_model_before_proxy
         await media.generate_image(
             "workspace-1",
             "a quiet lake at sunrise",
-            model="ltx-2.5-studio-vivid-int8",
+            model="ltx-2.5-studio-kova-int8",
             user="sam",
         )

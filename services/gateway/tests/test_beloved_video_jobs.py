@@ -11,6 +11,7 @@ import asyncio
 import base64
 import shutil
 from contextlib import asynccontextmanager
+from urllib.parse import quote
 
 import pytest
 
@@ -842,7 +843,7 @@ def test_more_than_three_loras_are_rejected(client, monkeypatch):
     assert "3" in resp.json()["message"]
 
 
-def test_video_jobs_default_to_vivid_and_allow_explicit_model_override(client, monkeypatch):
+def test_video_jobs_default_to_distilled_and_allow_explicit_model_override(client, monkeypatch):
     seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
     _do_not_schedule(monkeypatch)
     started = client.post(
@@ -852,7 +853,7 @@ def test_video_jobs_default_to_vivid_and_allow_explicit_model_override(client, m
     assert started.status_code == 202
     _run_job(started.json()["job_id"])
     assert seen["json"]["model"] == gateway_main.DEFAULT_BELOVED_VIDEO_MODEL
-    assert gateway_main.DEFAULT_BELOVED_VIDEO_MODEL == "ltx-2.5-studio-vivid-int8"
+    assert gateway_main.DEFAULT_BELOVED_VIDEO_MODEL == "ltx-2.5-22b-distilled:q8_0"
 
     override = client.post(
         "/api/videos/jobs",
@@ -1103,7 +1104,7 @@ def test_video_jobs_auto_select_matching_addons_from_live_catalog(client, monkey
     assert view["lora_details"][0]["label"] == "Kissing"
     assert "finish" not in seen["json"]
     assert any(
-        url.endswith(f"/v1/images/loras?model={gateway_main.DEFAULT_BELOVED_VIDEO_MODEL}")
+        url.endswith(f"/v1/images/loras?model={quote(gateway_main.DEFAULT_BELOVED_VIDEO_MODEL)}")
         for url in seen["get_urls"]
     )
 
