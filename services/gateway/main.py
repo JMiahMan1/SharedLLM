@@ -15798,6 +15798,27 @@ def _find_video_job(request_id: str, user: str | None) -> tuple[str, dict] | Non
 def _schedule_video_job(job_id: str) -> None:
     """Run the clip generation independently of the request that started it."""
     _run_in_background(_run_video_job(job_id))
+def _extract_validation_field(error_message: str) -> str:
+    """Extract the field name from a validation error message for structured logging.
+
+    Error messages follow patterns like "mode must be 'reference' or 'keyframes'." or
+    "prompt is required." This extracts just the field name without logging sensitive content.
+    """
+    if not error_message:
+        return ""
+    text = str(error_message).strip()
+    # Pattern: "field_name must be ..." or "field_name is required"
+    for field in ("mode", "prompt", "output_format", "ref_images", "keyframes",
+                  "start_image", "face_profiles", "duration_seconds", "frames", "seed"):
+        if text.startswith(field) or f"{field} " in text or f"{field}." in text:
+            return field
+    if " must " in text:
+        return text.split()[0] if text else ""
+    if " is " in text:
+        return text.split()[0] if text else ""
+    return "unknown"
+
+
 
 
 async def _run_video_job(job_id: str) -> None:
@@ -15859,6 +15880,8 @@ async def sd_video_job_start(request: Request):
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
     payload, error = _video_job_payload(body)
     if error:
+        field = _extract_validation_field(error)
+        log.info(f"[video_validation] 400 validation failure: field={field} reason={field or 'unknown'}")
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": error})
     user = await _user_id_from_request(request)
     request_id = str(body.get("request_id") or "").strip()[:128]
@@ -15912,22 +15935,28 @@ async def sd_video_suggest_prompt(request: Request):
 
     mode = str(body.get("mode") or "reference").strip().lower()
     if mode not in ("reference", "keyframes"):
+        log.info("[video_validation] 400 validation failure: field=mode reason=invalid_value")
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": "mode must be 'reference' or 'keyframes'."})
     output_format = str(body.get("output_format") or "video").strip().lower()
     if output_format not in ("video", "gif"):
         output_format = "video"
     raw_images = body.get("images")
     if not isinstance(raw_images, list) or not raw_images:
+        log.info("[video_validation] 400 validation failure: field=images reason=required")
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": "At least one photo is required."})
     if len(raw_images) > _VIDEO_JOB_MAX_IMAGES:
+        log.info("[video_validation] 400 validation failure: field=images reason=too_many")
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": f"images is limited to {_VIDEO_JOB_MAX_IMAGES} photos."})
     if mode == "keyframes" and len(raw_images) < 2:
+        log.info("[video_validation] 400 validation failure: field=images reason=insufficient_for_keyframes")
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": "keyframes mode needs at least two photos."})
 
     decoded: list[bytes] = []
     for item in raw_images:
         raw, err = _video_image_bytes(item)
         if err:
+            field = _extract_validation_field(err)
+            log.info(f"[video_validation] 400 validation failure: field={field} reason={field or 'unknown'}")
             return JSONResponse(status_code=400, content={"status": "ERROR", "message": err})
         decoded.append(raw)
 
@@ -15935,6 +15964,8 @@ async def sd_video_suggest_prompt(request: Request):
     # and limits as /api/videos/jobs; kept in memory only.
     face_profiles, face_error = _decode_video_face_profiles(body.get("face_profiles"))
     if face_error:
+        field = _extract_validation_field(face_error)
+        log.info(f"[video_validation] 400 validation failure: field={field} reason={field or 'unknown'}")
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": face_error})
     assert face_profiles is not None
 
