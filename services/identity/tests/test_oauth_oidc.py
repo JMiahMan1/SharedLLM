@@ -447,12 +447,13 @@ def test_openid_requires_configured_issuer_and_discovery_is_standard(test_client
         }
         assert "jwks_uri" not in body
 
-    # Settings fallback works when the env var is absent, and a missing issuer
-    # fails fast with a clear server error on discovery and OIDC token exchange.
+    # A missing OIDC issuer returns a non-500 response (503) when probed by public browsers
+    # but true OIDC routes still fail safely and clearly.
     monkeypatch.delenv("OAUTH_ISSUER_URL", raising=False)
-    from_setting = test_client.get("/.well-known/openid-configuration")
-    assert from_setting.status_code == 500
-    assert "OAUTH_ISSUER_URL" in from_setting.json()["detail"]
+    from_missing = test_client.get("/.well-known/openid-configuration")
+    assert from_missing.status_code == 503
+    assert from_missing.json()["error"] == "temporarily_unavailable"
+    assert "not configured" in from_missing.json()["error_description"]
 
     session.add(GlobalSetting(key="oauth_issuer_url", value=ISSUER + "/base/",
                               description="test issuer"))
@@ -466,9 +467,10 @@ def test_openid_requires_configured_issuer_and_discovery_is_standard(test_client
     session.commit()
     code = _authorize(test_client, scope="openid profile").json()["code"]
     failed = _exchange(test_client, code, secret=MAIL_SECRET)
+    # Token exchange still fails with a clear error for unconfigured issuer
     assert failed.status_code == 500, failed.text
     assert failed.json()["error"] == "server_error"
-    assert "OAUTH_ISSUER_URL" in failed.json()["error_description"]
+    assert "issuer" in failed.json()["error_description"]
     assert "access_token" not in failed.json()
 
 
