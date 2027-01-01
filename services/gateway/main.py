@@ -15211,7 +15211,7 @@ _VIDEO_PREFLIGHT_HEIGHT = 512
 #: and are never stored beyond the ephemeral job, logged, or proxied anywhere
 #: else than the clip generation call below.
 _VIDEO_JOB_MAX_FACE_GROUPS = 2
-_VIDEO_JOB_MAX_FACE_PHOTOS = 4
+_VIDEO_JOB_MAX_FACE_PHOTOS = 16
 #: A reference frame is a data URL or bare base64 of a JPEG/PNG/WebP photo.
 _VIDEO_IMAGE_PREFIXES = ("data:image/", "data:application/octet-stream;base64,")
 

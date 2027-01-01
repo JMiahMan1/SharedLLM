@@ -666,7 +666,7 @@ def test_more_than_two_face_groups_is_rejected(client, monkeypatch):
     assert "groups" in resp.json()["message"]
 
 
-def test_a_face_group_with_five_photos_is_rejected(client, monkeypatch):
+def test_a_face_group_over_the_photo_cap_is_rejected(client, monkeypatch):
     _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
     resp = client.post(
         "/api/videos/jobs",
@@ -674,31 +674,15 @@ def test_a_face_group_with_five_photos_is_rejected(client, monkeypatch):
             "mode": "reference",
             "prompt": "move",
             "ref_images": [_png_url()],
-            "face_profiles": [[_png_url()] * 5, [_png_url()]],
+            "face_profiles": [[_png_url()] * 17, [_png_url()]],
         },
     )
     assert resp.status_code == 400
     assert "photos" in resp.json()["message"]
 
 
-def test_nine_face_photos_in_total_are_rejected(client, monkeypatch):
-    """Nine photos cannot fit the shape: two groups of four is the ceiling (8)."""
-    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
-    resp = client.post(
-        "/api/videos/jobs",
-        json={
-            "mode": "reference",
-            "prompt": "move",
-            "ref_images": [_png_url()],
-            "face_profiles": [[_png_url()] * 4, [_png_url()] * 5],
-        },
-    )
-    assert resp.status_code == 400
-    assert "photos" in resp.json()["message"]
-
-
-def test_two_full_face_groups_are_accepted(client, monkeypatch):
-    """The ceiling itself (two groups of four, 8 photos) is a valid request."""
+def test_face_groups_at_the_photo_cap_are_accepted(client, monkeypatch):
+    """The ceiling itself (two groups of sixteen, 32 photos) is a valid request."""
     seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "RkFDRQ=="}]})
     _do_not_schedule(monkeypatch)
     resp = client.post(
@@ -707,13 +691,13 @@ def test_two_full_face_groups_are_accepted(client, monkeypatch):
             "mode": "reference",
             "prompt": "move",
             "ref_images": [_png_url()],
-            "face_profiles": [[_png_url()] * 4, [_png_url()] * 4],
+            "face_profiles": [[_png_url()] * 16, [_png_url()] * 16],
         },
     )
     assert resp.status_code == 202
     _run_job(resp.json()["job_id"])
     assert len(seen["json"]["face_profiles"]) == 2
-    assert len(seen["json"]["face_profiles"][0]) == 4
+    assert len(seen["json"]["face_profiles"][0]) == 16
 
 
 def test_an_empty_face_group_is_rejected(client, monkeypatch):
