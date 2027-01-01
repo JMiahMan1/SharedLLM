@@ -853,7 +853,7 @@ def test_video_jobs_default_to_distilled_and_allow_explicit_model_override(clien
     assert started.status_code == 202
     _run_job(started.json()["job_id"])
     assert seen["json"]["model"] == gateway_main.DEFAULT_BELOVED_VIDEO_MODEL
-    assert gateway_main.DEFAULT_BELOVED_VIDEO_MODEL == "ltx-2.5-22b-distilled:q8_0"
+    assert gateway_main.DEFAULT_BELOVED_VIDEO_MODEL == "ltx-2.5-22b-distilled:q4_k_m"
 
     override = client.post(
         "/api/videos/jobs",
@@ -862,12 +862,12 @@ def test_video_jobs_default_to_distilled_and_allow_explicit_model_override(clien
             "prompt": "move",
             "ref_images": [_png_url()],
             "face_profiles": _faces(),
-            "model": "ltx-2.5-22b-distilled--q4_k_m",
+            "model": "ltx-2.5-studio-kova-int8",
         },
     )
     assert override.status_code == 202
     _run_job(override.json()["job_id"])
-    assert seen["json"]["model"] == "ltx-2.5-22b-distilled--q4_k_m"
+    assert seen["json"]["model"] == "ltx-2.5-studio-kova-int8"
 
 
 def test_video_quality_defaults_to_high_and_accepts_explicit_draft(client, monkeypatch):
