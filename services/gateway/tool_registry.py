@@ -1337,11 +1337,13 @@ DELEGATION_TOOL_SCHEMAS: tuple[dict, ...] = (
         "properties": {
             "operation": {
                 "type": "string",
-                "enum": ["submit", "status", "list", "events", "health", "review", "message", "continue", "cancel"],
+                "enum": ["submit", "status", "list", "events", "health", "review", "message", "continue", "cancel", "sessions"],
                 "description": (
                     "Operation: 'health' (Curator health/overview/providers), 'list' recent jobs, "
                     "'status' or 'events' or 'review' for one job_id, 'submit' a new non-private job, "
-                    "'message' to steer a running job, 'continue' to follow up on a job, or 'cancel' a job."
+                    "'message' to steer a running job, 'continue' to follow up on a job, 'cancel' a job, "
+                    "or 'sessions' to read a harness's earlier session history (pass 'harness'; add "
+                    "'session_id' to fetch one session's content)."
                 ),
             },
             "worktree": {
@@ -1369,7 +1371,7 @@ DELEGATION_TOOL_SCHEMAS: tuple[dict, ...] = (
             },
             "harness": {
                 "type": "string",
-                "enum": ["opencode", "pi"],
+                "enum": ["opencode", "pi", "claude-code", "codex", "antigravity"],
                 "description": "Optional Curator harness override (leave unset to use Curator's default routing).",
             },
             "job_id": {

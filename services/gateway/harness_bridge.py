@@ -24,10 +24,12 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -132,7 +134,7 @@ READ_ONLY_VERB_GATED_ACTIONS: dict[str, frozenset[str]] = {
     }),
     "chorerequest": frozenset({"list", "read", "get", "status", "today"}),
     "timerrequest": frozenset({"list", "read", "get", "status"}),
-    "delegatecuratorrequest": frozenset({"list", "status", "events", "health", "review"}),
+    "delegatecuratorrequest": frozenset({"list", "status", "events", "health", "review", "sessions"}),
     "todolistrequest": frozenset({"list", "lists", "read", "get"}),
     "noterequest": frozenset({"list", "read", "get", "search"}),
     "mealplanrequest": frozenset({"list", "read", "get", "today", "week"}),
@@ -867,8 +869,138 @@ CURATOR_WORKTREE_PREFIX = "/app/data/curator/worktrees"
 _CURATOR_KINDS = frozenset({"backend_agentic", "frontend_ui", "review", "research"})
 _CURATOR_OPERATIONS = frozenset({
     "submit", "status", "list", "events", "health", "review", "message", "continue", "cancel",
+    "sessions",
 })
-_CURATOR_HARNESSES = frozenset({"opencode", "pi"})
+_CURATOR_HARNESSES = frozenset({"opencode", "pi", "claude-code", "codex", "antigravity"})
+
+#: Harnesses that use free/local models and are always available.
+#: Listed first so free models stay first as the brief requires.
+_CURATOR_FREE_HARNESSES = frozenset({"opencode", "pi"})
+
+#: Harnesses that use subscription models and require an explicit opt-in.
+_CURATOR_SUBSCRIPTION_HARNESSES = frozenset({"claude-code", "codex", "antigravity"})
+
+#: Environment variable enabling subscription harnesses.
+#: Comma-separated list of harness names to switch on; free harnesses never
+#: require this flag. Unset/empty means no subscription harness is enabled.
+_CURATOR_SUBSCRIPTION_HARNESSES_ENV = "CURATOR_SUBSCRIPTION_HARNESSES_ENABLED"
+
+#: A session record may state the harness that wrote it on a leading line,
+#: e.g. ``Harness: codex`` or ``- coding harness: pi``. Plain transcripts
+#: usually carry no marker; those count as shared history for every harness
+#: so a job moving between harnesses keeps its history either way.
+_SESSION_HARNESS_RE = re.compile(
+    r"(?im)^\s*(?:[-*#]\s*)?(?:coding[_ ])?harness\s*[:=]\s*([A-Za-z0-9_-]+)"
+)
+
+
+def _session_harness(filename: str, content_head: str) -> str | None:
+    """Best-effort attribution of a session record to a harness, or None.
+
+    Checks an explicit ``harness: <name>`` marker in the first part of the
+    record, then a ``ses_<harness>_...`` filename convention. ``None`` means
+    the harness is not recorded and the session is shared history.
+    """
+    match = _SESSION_HARNESS_RE.search(content_head[:2000])
+    if match:
+        return match.group(1).strip().lower()
+    lowered = str(filename or "").lower()
+    for name in _CURATOR_HARNESSES:
+        if lowered.startswith(f"ses_{name}_") or lowered.startswith(f"ses_{name}-"):
+            return name
+    return None
+
+
+def _subscription_harnesses_enabled() -> frozenset[str]:
+    """Return the subscription harnesses explicitly switched on.
+
+    Reads ``CURATOR_SUBSCRIPTION_HARNESSES_ENABLED`` as a comma-separated list
+    of harness names. Free harnesses (opencode, pi) are always available and
+    never require this flag. Unset/empty means no subscription harness is
+    enabled.
+    """
+    raw = os.environ.get(_CURATOR_SUBSCRIPTION_HARNESSES_ENV, "").strip()
+    if not raw:
+        return frozenset()
+    enabled = {name.strip().lower() for name in raw.split(",") if name.strip()}
+    return frozenset(name for name in enabled if name in _CURATOR_SUBSCRIPTION_HARNESSES)
+
+
+def _curator_sessions_dirs() -> list[Path]:
+    """Every per-worktree ``.curator-reports/sessions`` directory under the prefix.
+
+    Session records live at ``CURATOR_WORKTREE_PREFIX/<worktree>/.curator-reports/sessions/``
+    (not at a single global folder). Returns an empty list when the prefix or no
+    such directory exists, so callers can degrade to "no history" clearly.
+    """
+    base = Path(CURATOR_WORKTREE_PREFIX)
+    if not base.is_dir():
+        return []
+    return sorted(d for d in base.glob("*/.curator-reports/sessions") if d.is_dir())
+
+
+def _read_session_file(harness: str, session_filename: str) -> str | None:
+    """Read one session file by its full filename (e.g. ``ses_d406....md``).
+
+    ``session_filename`` is the whole filename as it appears in a sessions
+    directory -- the ``ses_`` prefix and ``.md`` suffix included. The file is
+    searched for across every per-worktree sessions directory. A record that
+    names a different harness (``Harness: <name>`` marker or ``ses_<harness>_``
+    filename) is skipped for ``harness``; records with no harness recorded are
+    shared history and always returned. ``None`` when the file does not exist,
+    cannot be read, or belongs to another harness.
+    """
+    wanted = str(harness or "").strip().lower()
+    for base in _curator_sessions_dirs():
+        session_file: Path = base / session_filename
+        if session_file.is_file():
+            try:
+                content = session_file.read_text()
+            except Exception:
+                return None
+            owner = _session_harness(session_filename, content)
+            if owner is not None and wanted and owner != wanted:
+                return None
+            return content
+    return None
+
+
+def read_harness_sessions(harness: str) -> dict[str, str]:
+    """Read all earlier session records so a job can move between harnesses and keep its history.
+
+    Returns a dict keyed by ``INDEX`` (the overview file) and by each session
+    filename (``ses_*.md``) mapped to its content. Sessions are collected from
+    every per-worktree ``.curator-reports/sessions`` directory under
+    ``CURATOR_WORKTREE_PREFIX``; records attributed to a different harness are
+    filtered out and unattributed records count as shared history for every
+    harness. When no sessions directory exists an empty dict is returned
+    (logged at debug level), which is the honest "no history" answer.
+    """
+    sessions: dict[str, str] = {}
+    reports_dirs = _curator_sessions_dirs()
+    if not reports_dirs:
+        log.debug(
+            "[harness_bridge] no .curator-reports/sessions directories under %s",
+            CURATOR_WORKTREE_PREFIX,
+        )
+        return {}
+
+    for base in reports_dirs:
+        # Read the INDEX.md for overview
+        index_file = base / "INDEX.md"
+        if index_file.is_file() and "INDEX" not in sessions:
+            with contextlib.suppress(Exception):
+                sessions["INDEX"] = index_file.read_text()
+        # Read all ses_*.md files, passing the full filename so the reader
+        # never re-adds a ses_ prefix.
+        for f in sorted(base.glob("ses_*.md")):
+            if not f.is_file():
+                continue
+            content = _read_session_file(harness, f.name)
+            if content is not None:
+                sessions[f.name] = content
+    return sessions
+
 
 #: Deterministic privacy/secret patterns that MUST stay 100% local and may NEVER
 #: be sent to hosted models via Curator (privacy="dev").
@@ -1122,6 +1254,54 @@ async def delegate_to_curator(
             summary=f"Curator lists {len(filtered)} jobs (showing {len(compact)} most recent).",
             jobs=compact,
             count=len(filtered),
+            delegated_from=source,
+        )
+
+    if op == "sessions":
+        # Local read of earlier session records so a job can move between
+        # harnesses and keep its history (no Curator HTTP call involved).
+        target = str(harness or "").strip().lower()
+        if target not in _CURATOR_HARNESSES:
+            return _failed(
+                "DelegateCuratorRequest sessions needs a 'harness' from "
+                f"{sorted(_CURATOR_HARNESSES)}.",
+                delegated_from=source,
+            )
+        sessions = read_harness_sessions(target)
+        wanted_session = str(session_id or "").strip()
+        if wanted_session:
+            if not re.fullmatch(r"ses_[A-Za-z0-9._-]{1,120}\.md", wanted_session):
+                return _failed(
+                    "DelegateCuratorRequest sessions 'session_id' must be a "
+                    "ses_*.md filename.",
+                    delegated_from=source,
+                )
+            content = sessions.get(wanted_session)
+            if content is None:
+                return _failed(
+                    f"No earlier '{target}' session named {wanted_session} was found.",
+                    delegated_from=source,
+                )
+            return _ok(
+                summary=f"Earlier '{target}' session {wanted_session} ({len(content)} characters).",
+                harness=target,
+                session_id=wanted_session,
+                content=_cap(content, 4000),
+                delegated_from=source,
+            )
+        listing = [
+            {"name": name, "chars": len(text)}
+            for name, text in sessions.items()
+            if name != "INDEX"
+        ]
+        return _ok(
+            summary=(
+                f"Found {len(listing)} earlier '{target}' session(s) across "
+                "curator worktrees."
+            ),
+            harness=target,
+            sessions=listing[:50],
+            index_preview=_cap(sessions.get("INDEX", ""), 240),
             delegated_from=source,
         )
 
@@ -1422,8 +1602,43 @@ async def delegate_to_curator(
     if clean_title:
         req_body["title"] = clean_title
     clean_harness = str(harness or "").strip().lower()
+    if not clean_harness:
+        # No harness requested: default to a free model so free models stay first
+        # as the brief requires. opencode is the first free harness.
+        clean_harness = "opencode"
+    if clean_harness not in _CURATOR_HARNESSES:
+        return _refused(
+            f"Unknown harness '{harness}'. Expected one of {sorted(_CURATOR_HARNESSES)}.",
+            delegated_from=source,
+        )
+    # Free models stay first: opencode and pi are always available. Subscription
+    # harnesses (claude-code, codex, antigravity) only work when explicitly
+    # switched on via CURATOR_SUBSCRIPTION_HARNESSES_ENABLED.
+    if clean_harness in _CURATOR_SUBSCRIPTION_HARNESSES:
+        enabled = _subscription_harnesses_enabled()
+        if clean_harness not in enabled:
+            return _refused(
+                f"Curator refused: harness '{harness}' uses a subscription and is not "
+                f"switched on. Set {_CURATOR_SUBSCRIPTION_HARNESSES_ENV} to enable it "
+                f"(free harnesses {sorted(_CURATOR_FREE_HARNESSES)} need no flag).",
+                delegated_from=source,
+            )
+    req_body["harness"] = clean_harness
+
+    # Prior session history for the submitting harness, so the job can move
+    # between harnesses and keep its history. Never added to the submit payload:
+    # Curator's API contract is not widened here.
+    prior_names: list[str] = []
     if clean_harness in _CURATOR_HARNESSES:
-        req_body["harness"] = clean_harness
+        try:
+            prior_names = sorted(
+                name
+                for name in read_harness_sessions(clean_harness)
+                if name != "INDEX"
+            )[:10]
+        except Exception:  # history is a convenience, never a hard gate
+            log.debug("[harness_bridge] prior session history unavailable", exc_info=True)
+            prior_names = []
     try:
         with delegation_context(source):
             status, body = await _curator_http("POST", "/api/jobs", payload=req_body)
@@ -1435,7 +1650,10 @@ async def delegate_to_curator(
 
     submitted_id = body.get("job_id") or body.get("id") if isinstance(body, dict) else None
     return _ok(
-        summary=f"Submitted non-private Curator job {submitted_id} ({job_kind}) in {norm_wt}.",
+        summary=(
+            f"Submitted non-private Curator job {submitted_id} ({job_kind}) in {norm_wt}."
+            + (f" {len(prior_names)} prior session(s) for {clean_harness} kept in view." if prior_names else "")
+        ),
         job_id=submitted_id,
         state=body.get("state") if isinstance(body, dict) else "requested",
         jobs_ahead=body.get("jobs_ahead") if isinstance(body, dict) else None,
@@ -1443,6 +1661,9 @@ async def delegate_to_curator(
         workspace_id=workspace_id,
         broker_lease_id=broker_lease.get("lease_id"),
         privacy="dev",
+        harness=clean_harness or None,
+        prior_session_count=len(prior_names),
+        prior_sessions=prior_names,
         delegated_from=source,
     )
 

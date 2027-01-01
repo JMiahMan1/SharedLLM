@@ -6,7 +6,7 @@ set -euo pipefail
 # Validates all .md files in the docs/ directory
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DOCS_DIR="$(dirname "$SCRIPT_DIR")/docs"
+DOCS_DIR="$SCRIPT_DIR/docs"
 REPORT_FILE="$DOCS_DIR/DOC_VALIDATION_REPORT.md"
 
 # Ensure docs directory exists
