@@ -121,12 +121,15 @@ shared/family mailboxes, provider defaults).
 - Curator review-miss lesson record/render/Raven recall in repo
   (`services/gateway/curator_lessons.py`,
   `services/gateway/agent_loop.py`,
+  `services/gateway/curator_operator.py`,
   `services/gateway/tests/test_curator_lessons.py`,
   `services/gateway/tests/test_curator_lessons_operator.py`): lessons can be
   recorded, listed, rendered for briefs, and recalled by Raven
-  (`only='lessons'`); a repair is marked proven only with a failing-before
-  test. The idle look-back that files repair jobs automatically remains open.
-  Owner: alpaca-curator + gateway.
+  (`only='lessons'`); open merged repair candidates can be listed and a repair
+  is marked proven only with a failing-before test. The idle look-back that
+  files repair jobs automatically remains open.
+  Waits for: alpaca-curator repository (operator/scheduler idle loop that files
+  repair jobs automatically); no in-repo auto-filing loop here. Owner: alpaca-curator + gateway.
 
 - Social Workspace mode added (`services/ui/src/lib/workspaceModes.ts`,
   `services/workspace_runtime/main.py`, `services/ui/src/lib/workspaceModes.test.ts`)
@@ -148,7 +151,8 @@ shared/family mailboxes, provider defaults).
   - One default MailCow connection for the household, set up once by an admin —
     proven by `services/identity/mail_setup.py` `internal_connection` endpoint,
     `services/mail/setup_routes.py` `_household` and `_may_link`, and
-    `MailcowConnectionCard.tsx`/`MailcowLink.tsx`. Owner: identity + mail + gateway.
+    `services/ui/src/components/admin/MailcowConnectionCard.tsx` /
+    `services/ui/src/components/mail/MailcowLink.tsx`. Owner: identity + mail + gateway.
 
 - Workspace modes implemented: everything, music, writing, code, pictures,
   slides, games (`services/ui/src/lib/workspaceModes.ts`,
