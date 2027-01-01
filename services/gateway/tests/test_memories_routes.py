@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from services.gateway import main, memories_routes
+from services.gateway import agent_loop, main, memories_routes
 
 
 class Answer:
@@ -292,3 +292,92 @@ def test_a_face_can_be_named_renamed_and_removed(web, monkeypatch):
     blank = client.post("/api/memories/photos/family/9/faces", json={"name": "   "})
     assert blank.status_code == 400
     assert len(sent) == 3
+
+
+@pytest.fixture
+def recognizer(monkeypatch):
+    """A two-leg client: the photo store serves bytes, the portrait helper names faces."""
+    sent: list[tuple[str, dict]] = []
+    state = {
+        "who": {"user": "sam", "nextcloud_user": "sam"},
+        "photo": Answer(status=200, kind="image/jpeg", body=b"jpeg-bytes"),
+        "faces": Answer(data={"faces": [{"box": [4, 5, 6, 7], "score": 0.9, "name": "Michele", "match": 0.88}]}),
+        "proxy": "http://portrait-helper",
+    }
+
+    class Client:
+        def post(self, url, *, json, headers=None, timeout=None):
+            sent.append((url, json))
+            if state["proxy"] and url.startswith(state["proxy"]):
+                return state["faces"]
+            assert (headers or {}).get("X-Internal-Secret") == memories_routes.INTERNAL_SECRET
+            return state["photo"]
+
+    @asynccontextmanager
+    async def client():
+        yield Client()
+
+    async def who(_request):
+        if state["who"] is None:
+            raise HTTPException(status_code=401)
+        return state["who"]
+
+    async def proxy():
+        if state["proxy"] is None:
+            raise RuntimeError("llm_local_url not configured")
+        return state["proxy"]
+
+    monkeypatch.setattr(main, "shared_http_client", client)
+    monkeypatch.setattr(main, "_resolve_identity_from_request", who)
+    monkeypatch.setattr(agent_loop, "sd_proxy_base_url", proxy)
+    app = FastAPI()
+    app.include_router(memories_routes.router)
+    return TestClient(app), sent, state
+
+
+def test_recognize_sends_photo_and_passes_names(recognizer):
+    client, sent, _state = recognizer
+    refs = [{"name": "Michele", "images": ["data:image/jpeg;base64,AAAA"]}]
+    out = client.post("/api/memories/photos/family/12/recognize", json={"references": refs, "max_faces": 4})
+    assert out.status_code == 200
+    assert out.json() == {"faces": [{"box": [4, 5, 6, 7], "score": 0.9, "name": "Michele", "match": 0.88}]}
+    photo_url, photo_body = sent[0]
+    assert photo_url.endswith("/execute/photos/file")
+    assert photo_body["file_id"] == 12 and photo_body["size"] == 768
+    vision_url, vision_body = sent[1]
+    assert vision_url == "http://portrait-helper/vision/faces"
+    assert vision_body["image"].startswith("data:image/jpeg;base64,")
+    assert vision_body["references"] == refs and vision_body["max_faces"] == 4
+
+
+def test_recognize_requires_sign_in(recognizer):
+    client, _, state = recognizer
+    state["who"] = None
+    assert client.post("/api/memories/photos/family/12/recognize",
+                       json={"references": [{"name": "Michele", "images": ["x"]}]}).status_code == 401
+
+
+def test_recognize_reports_missing_photo(recognizer):
+    client, _, state = recognizer
+    state["photo"] = Answer(status=404, kind="application/json", body=b"")
+    assert client.post("/api/memories/photos/family/12/recognize",
+                       json={"references": [{"name": "Michele", "images": ["x"]}]}).status_code == 404
+
+
+def test_recognize_survives_an_unreachable_helper(recognizer):
+    client, _, state = recognizer
+    state["proxy"] = None
+    assert client.post("/api/memories/photos/family/12/recognize",
+                       json={"references": [{"name": "Michele", "images": ["x"]}]}).status_code == 503
+
+
+def test_recognize_survives_an_unavailable_helper(recognizer):
+    client, _, state = recognizer
+    state["faces"] = Answer(status=503, kind="application/json", body=b"")
+    assert client.post("/api/memories/photos/family/12/recognize",
+                       json={"references": [{"name": "Michele", "images": ["x"]}]}).status_code == 503
+
+
+def test_recognize_rejects_referenceless_body(recognizer):
+    client, _, _ = recognizer
+    assert client.post("/api/memories/photos/family/12/recognize", json={"references": []}).status_code == 422

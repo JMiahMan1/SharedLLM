@@ -6,6 +6,7 @@ another person, and no "view as".
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import os
@@ -274,6 +275,51 @@ async def rename_face(request: Request, source: Source, file_id: int, number: in
 async def remove_face(request: Request, source: Source, file_id: int, number: int) -> dict:
     """Take one named person back out of this picture."""
     return await _mark(request, source, file_id, "face_remove", number=number)
+
+
+class RecognizeRef(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    images: list[str] = Field(min_length=1, max_length=16)
+
+
+class Recognize(BaseModel):
+    references: list[RecognizeRef] = Field(min_length=1, max_length=8)
+    max_faces: int = Field(default=8, ge=1, le=32)
+
+
+@router.post("/photos/{source}/{file_id}/recognize")
+async def recognize(request: Request, source: Source, file_id: int, body: Recognize) -> dict:
+    """Suggest who is in this picture: the saved portrait references are matched against its faces."""
+    from services.gateway.agent_loop import sd_proxy_base_url
+    from services.gateway.main import shared_http_client
+
+    who = await _caller(request)
+    photo_body = {"user_context": who, "source": source, "file_id": file_id, "size": 768, "original": False}
+    async with shared_http_client() as client:
+        answer = await client.post(f"{EXECUTION_SVC}/execute/photos/file", json=photo_body,
+                                   headers={"X-Internal-Secret": INTERNAL_SECRET},
+                                   timeout=aiohttp.ClientTimeout(total=180))
+        if answer.status == 404:
+            raise HTTPException(status_code=404, detail="No such photo")
+        kind = answer.headers.get("Content-Type", "")
+        if answer.status != 200 or not kind.startswith("image/"):
+            raise HTTPException(status_code=502, detail="The photo could not be read right now.")
+        image_data = "data:{};base64,{}".format(kind.split(";", 1)[0], base64.b64encode(await answer.read()).decode())
+        try:
+            proxy = await sd_proxy_base_url()
+            named = await client.post(f"{proxy}/vision/faces",
+                                      json={"image": image_data,
+                                            "references": [{"name": ref.name.strip(), "images": ref.images}
+                                                           for ref in body.references],
+                                            "max_faces": body.max_faces},
+                                      timeout=aiohttp.ClientTimeout(total=120))
+        except Exception as err:
+            raise HTTPException(status_code=503, detail="Portrait matching is not reachable right now.") from err
+    if named.status == 503:
+        raise HTTPException(status_code=503, detail="Portrait matching is not available right now.")
+    if named.status != 200:
+        raise HTTPException(status_code=502, detail="Portrait matching could not run right now.")
+    return await named.json()
 
 
 @router.get("/photos/{source}/{file_id}")
