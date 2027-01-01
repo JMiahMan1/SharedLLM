@@ -47,10 +47,11 @@ class PrivateChatPolicy(Policy):
 
         resource = resource or {}
         participants = resource.get("participants")
-        if participants is not None:
-            allowed = {str(p).strip().lower() for p in participants if str(p).strip()}
-            if actor.subject_id.strip().lower() not in allowed:
-                return AccessDecision.deny(permission, reason="not a participant")
+        if participants is None:
+            return AccessDecision.deny(permission, reason="participants required")
+        allowed = {str(p).strip().lower() for p in participants if str(p).strip()}
+        if actor.subject_id.strip().lower() not in allowed:
+            return AccessDecision.deny(permission, reason="not a participant")
 
         if permission in (
             Permission.READ_MESSAGES,
