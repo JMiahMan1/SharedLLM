@@ -107,6 +107,21 @@ def test_checks_json_globs_match_expected_files():
     assert curator_match(docs_toc_spec, "docs/FEATURE_MAP.md")
     assert curator_match(docs_toc_spec, "README.md")
 
+    assert matches("json-syntax", "services/gateway/package.json")
+    assert matches("json-syntax", ".curator/checks.json")
+    assert not matches("json-syntax", "services/gateway/main.py")
+    assert curator_match(by_name["json-syntax"]["changed_specs"], "config/settings.json")
+
+    assert matches("toml-syntax", "pyproject.toml")
+    assert matches("toml-syntax", "services/gateway/pyproject.toml")
+    assert not matches("toml-syntax", "services/gateway/main.py")
+    assert curator_match(by_name["toml-syntax"]["changed_specs"], "pyproject.toml")
+
+    assert matches("shell-syntax", "scripts/check_changed.sh")
+    assert matches("shell-syntax", "docker/start.sh")
+    assert not matches("shell-syntax", "services/gateway/main.py")
+    assert curator_match(by_name["shell-syntax"]["changed_specs"], "scripts/check_changed.sh")
+
     assert matches("text-chars", "services/ui/src/a/B.tsx")
     assert matches("text-chars", "services/ui/e2e/x.spec.ts")
     assert matches("text-chars", "services/gateway/main.py")
@@ -230,3 +245,54 @@ def test_ruff_missing_base_fails(tmp_path):
     result = run(["bash", str(SCRIPT), "ruff", "f.py"], cwd=tmp_path)
     assert result.returncode != 0
     assert "cannot determine merge base" in result.stderr
+
+def test_json_syntax_valid_passes(tmp_path):
+    good = tmp_path / "ok.json"
+    good.write_text('{"a": 1, "b": [true, null]}\n')
+    result = run(["bash", str(SCRIPT), "json", "ok.json"], cwd=tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_json_syntax_invalid_fails(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"a": 1,}\n')
+    result = run(["bash", str(SCRIPT), "json", "bad.json"], cwd=tmp_path)
+    assert result.returncode != 0
+    assert "invalid JSON" in result.stderr
+    assert "bad.json" in result.stderr
+
+
+def test_json_syntax_skips_deleted_file(tmp_path):
+    result = run(["bash", str(SCRIPT), "json", "missing.json"], cwd=tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_toml_syntax_valid_passes(tmp_path):
+    good = tmp_path / "ok.toml"
+    good.write_text('[tool]\nname = "demo"\n')
+    result = run(["bash", str(SCRIPT), "toml", "ok.toml"], cwd=tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_toml_syntax_invalid_fails(tmp_path):
+    bad = tmp_path / "bad.toml"
+    bad.write_text('[tool\nname = "demo"\n')
+    result = run(["bash", str(SCRIPT), "toml", "bad.toml"], cwd=tmp_path)
+    assert result.returncode != 0
+    assert "invalid TOML" in result.stderr
+    assert "bad.toml" in result.stderr
+
+
+def test_sh_syntax_valid_passes(tmp_path):
+    good = tmp_path / "ok.sh"
+    good.write_text('#!/usr/bin/env bash\nset -euo pipefail\necho hi\n')
+    result = run(["bash", str(SCRIPT), "sh-syntax", "ok.sh"], cwd=tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_sh_syntax_invalid_fails(tmp_path):
+    bad = tmp_path / "bad.sh"
+    bad.write_text('#!/usr/bin/env bash\nif [ 1 -eq 1 ]; then\n  echo hi\n')
+    result = run(["bash", str(SCRIPT), "sh-syntax", "bad.sh"], cwd=tmp_path)
+    assert result.returncode != 0
+    assert "bad.sh" in result.stderr

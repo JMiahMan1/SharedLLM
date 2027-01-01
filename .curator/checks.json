@@ -33,6 +33,30 @@
       "timeout_s": 120
     },
     {
+      "name": "json-syntax",
+      "when_changed": ["**/*.json"],
+      "changed_specs": "**/*.json",
+      "run": ["bash", "scripts/check_changed.sh", "json", "{changed_specs}"],
+      "cwd": ".",
+      "timeout_s": 120
+    },
+    {
+      "name": "toml-syntax",
+      "when_changed": ["**/*.toml"],
+      "changed_specs": "**/*.toml",
+      "run": ["bash", "scripts/check_changed.sh", "toml", "{changed_specs}"],
+      "cwd": ".",
+      "timeout_s": 120
+    },
+    {
+      "name": "shell-syntax",
+      "when_changed": ["**/*.sh"],
+      "changed_specs": "**/*.sh",
+      "run": ["bash", "scripts/check_changed.sh", "sh-syntax", "{changed_specs}"],
+      "cwd": ".",
+      "timeout_s": 120
+    },
+    {
       "name": "docs-toc",
       "when_changed": ["docs/**/*.md", "*.md"],
       "changed_specs": "**/*.md",
