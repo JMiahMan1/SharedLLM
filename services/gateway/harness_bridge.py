@@ -870,7 +870,7 @@ _CURATOR_OPERATIONS = frozenset({
     "submit", "status", "list", "events", "health", "review", "message", "continue", "cancel",
     "sessions",
 })
-_CURATOR_HARNESSES = frozenset({"antigravity", "claude-code", "codex", "opencode", "pi"})
+_CURATOR_HARNESSES = frozenset({"opencode", "pi", "claude-code", "codex", "antigravity"})
 
 #: A session record may state the harness that wrote it on a leading line,
 #: e.g. ``Harness: codex`` or ``- coding harness: pi``. Plain transcripts
