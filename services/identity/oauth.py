@@ -334,12 +334,16 @@ def verify_client_secret(expected: str, provided: str) -> bool:
     return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
 
 
-def issuer_url(session: Session) -> str:
+def issuer_url(session: Session, *, for_discovery: bool = False) -> str:
     """The configured public OIDC issuer base URL (logs source only, never a secret).
 
     ``OAUTH_ISSUER_URL`` wins; otherwise the ``oauth_issuer_url`` GlobalSetting.
     Missing or malformed configuration is a clear 500, never a guessed host or
     fallback to some other service URL.
+
+    When ``for_discovery=True``, returns a clear non-500 response (e.g. 503)
+    for public browser probes, while token exchange and other routes that truly
+    require configured OAuth still fail safely and clearly.
     """
     raw = (os.getenv(ISSUER_ENV) or "").strip()
     source = ISSUER_ENV
@@ -348,12 +352,23 @@ def issuer_url(session: Session) -> str:
         raw = (row.value or "").strip() if row is not None else ""
         source = f"{ISSUER_SETTING} setting"
     if not raw:
-        raise OAuthError(
-            "server_error",
-            "The OIDC issuer URL is not configured. Set OAUTH_ISSUER_URL or the oauth_issuer_url "
-            "setting to the public base URL of Jarvis Identity (see docs/UNIFIED_LOGIN.md).",
-            status=500,
-        )
+        if for_discovery:
+            # Public discovery probe: return 503 Service Unavailable with actionable detail
+            raise OAuthError(
+                "temporarily_unavailable",
+                "The OIDC issuer URL is not configured. Jarvis Identity discovery is not available yet; "
+                "set OAUTH_ISSUER_URL or the oauth_issuer_url setting to the public base URL of Jarvis Identity "
+                "(see docs/UNIFIED_LOGIN.md). Public browsers will see a 503, not a 500.",
+                status=503,
+            )
+        else:
+            # Internal OAuth flow requires a configured issuer
+            raise OAuthError(
+                "server_error",
+                "The OIDC issuer URL is not configured. Set OAUTH_ISSUER_URL or the oauth_issuer_url "
+                "setting to the public base URL of Jarvis Identity (see docs/UNIFIED_LOGIN.md).",
+                status=500,
+            )
     try:
         parts = urlparse(raw)
         _ = parts.port
@@ -385,9 +400,9 @@ def issuer_url(session: Session) -> str:
     return normalized
 
 
-def discovery_document(session: Session) -> dict[str, Any]:
+def discovery_document(session: Session, *, for_discovery: bool = False) -> dict[str, Any]:
     """Standard OIDC discovery metadata for the configured public issuer."""
-    issuer = issuer_url(session)
+    issuer = issuer_url(session, for_discovery=for_discovery)
     return {
         "issuer": issuer,
         "authorization_endpoint": f"{issuer}/oauth/authorize",
