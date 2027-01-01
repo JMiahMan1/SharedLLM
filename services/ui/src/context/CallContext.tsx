@@ -2424,7 +2424,8 @@ function CallOverlay({
                   </select>
                 </label>
               )}
-              <div className="flex items-center justify-center gap-3">
+              {/* The row wraps: with the reaction picker the buttons no longer fit one line on a small phone, and a control that is pushed past the card's edge cannot be tapped. */}
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
                 <button
                   type="button"
                   onClick={onMute}
@@ -2466,7 +2467,7 @@ function CallOverlay({
                 )}
                 {/* Reaction picker: row of emoji buttons for playful touches */}
                 {!connecting && (
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center justify-center gap-1">
                     {CALL_REACTIONS.map((reaction) => (
                       <button
                         key={reaction.emoji}
