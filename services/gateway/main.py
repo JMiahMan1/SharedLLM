@@ -15800,6 +15800,8 @@ def _find_video_job(request_id: str, user: str | None) -> tuple[str, dict] | Non
 def _schedule_video_job(job_id: str) -> None:
     """Run the clip generation independently of the request that started it."""
     _run_in_background(_run_video_job(job_id))
+
+
 def _extract_validation_field(error_message: str) -> str:
     """Extract the field name from a validation error message for structured logging.
 
@@ -15819,8 +15821,6 @@ def _extract_validation_field(error_message: str) -> str:
     if " is " in text:
         return text.split()[0] if text else ""
     return "unknown"
-
-
 
 
 async def _run_video_job(job_id: str) -> None:
