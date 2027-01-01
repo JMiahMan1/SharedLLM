@@ -8783,6 +8783,8 @@ export const api = {
       finish?: 'standard' | 'smooth' | 'tender';
       /** Up to two groups (one per spouse) of 1-4 saved face photos, as data URLs. */
       face_profiles?: string[][];
+      /** Whose story to tell: auto-detect from the opening photo, or force one/both. */
+      scene_cast?: 'auto' | 'solo1' | 'solo2' | 'couple';
     },
     options: { signal?: AbortSignal } = {},
   ): Promise<{
@@ -8796,9 +8798,33 @@ export const api = {
     lora_details?: VideoLoraDetail[];
     warnings?: string[];
     message?: string;
+    /** Who the suggested scene holds, when the suggester could tell. */
+    scene_cast?: 'solo' | 'couple' | 'auto' | 'solo1' | 'solo2';
   }> {
     const resp = await apiClient.post('/api/videos/suggest-prompt', payload, {
       timeout: 240_000,
+      signal: options.signal,
+    });
+    return resp.data;
+  },
+
+  /**
+   * Who the opening photo actually shows: the saved spouses it matches.
+   * Pure lookup - nothing is stored, and the photo never leaves the couple's
+   * device except to be compared against their own saved face profiles.
+   */
+  async identifyVideoCast(
+    payload: { image: string; face_profiles: string[][] },
+    options: { signal?: AbortSignal } = {},
+  ): Promise<{
+    status: string;
+    found?: Array<{ name: string; score: number }>;
+    names?: string[];
+    cast?: 'solo' | 'couple';
+    message?: string;
+  }> {
+    const resp = await apiClient.post('/api/videos/identify-cast', payload, {
+      timeout: 60_000,
       signal: options.signal,
     });
     return resp.data;

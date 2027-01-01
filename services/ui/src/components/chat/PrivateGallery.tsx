@@ -62,7 +62,7 @@ import { CollageEditor } from '../gallery/collage/CollageEditor';
 import type { CollageSaveResult } from '../gallery/collage/CollageEditor';
 import { BelovedVideoStudio } from './BelovedVideoStudio';
 import type { BelovedVideoDestination, BelovedVideoResult } from './BelovedVideoStudio';
-import { loadBelovedFaceProfiles } from '../../lib/beloved/faceProfiles';
+import { belovedSpouseNames, loadBelovedFaceProfiles } from '../../lib/beloved/faceProfiles';
 import { errorText } from './privateChatModel';
 import { noSave, useNearScreen, usePrivatePicture } from './usePrivatePicture';
 
@@ -479,9 +479,11 @@ export default function PrivateGallery({
   // so the studio cannot start a clip before the profiles are ready, and the
   // helper always orders them wife-first for the clip backend.
   const [faceProfiles, setFaceProfiles] = useState<string[][]>([]);
+  const [spouseNames, setSpouseNames] = useState<string[]>([]);
   const [faceProfilesLoading, setFaceProfilesLoading] = useState(showVideoStudio);
   const loadFaceProfiles = useCallback(async (): Promise<string[][]> => {
     const overview = await api.getBeloved(token);
+    setSpouseNames(belovedSpouseNames(overview));
     return loadBelovedFaceProfiles({
       overview,
       openRecord: (sealed) => vault.openRecord(sealed),
@@ -1642,6 +1644,7 @@ export default function PrivateGallery({
           token={token}
           photos={videoPictures}
           faceProfiles={faceProfiles}
+          spouseNames={spouseNames}
           faceProfilesLoading={faceProfilesLoading}
           onCancel={closeVideoStudio}
           onMake={saveVideoClip}

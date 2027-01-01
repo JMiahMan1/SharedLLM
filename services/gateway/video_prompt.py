@@ -186,7 +186,7 @@ def _read_prompt_overrides(path: str | None = None) -> dict[str, object]:
     if not isinstance(raw, dict):
         return {}
     out: dict[str, object] = {}
-    for key in ("describe_system", "stitch_system"):
+    for key in ("describe_system", "stitch_system", "solo_system"):
         value = raw.get(key)
         if isinstance(value, str) and value.strip():
             out[key] = value
@@ -211,6 +211,13 @@ ROMANCE_LEVEL_NAMES: dict[int, str] = _PROMPT_OVERRIDES.get("romance_level_names
 ROMANCE_LEVELS: dict[int, str] = _PROMPT_OVERRIDES.get("romance_levels", _DEFAULT_ROMANCE_LEVELS)  # type: ignore[assignment]
 _DESCRIBE_SYSTEM: str = _PROMPT_OVERRIDES.get("describe_system", _DEFAULT_DESCRIBE_SYSTEM)  # type: ignore[assignment]
 _STITCH_SYSTEM: str = _PROMPT_OVERRIDES.get("stitch_system", _DEFAULT_STITCH_SYSTEM)  # type: ignore[assignment]
+_SOLO_SYSTEM: str = _PROMPT_OVERRIDES.get(
+    "solo_system",
+    "The scene holds exactly one person: the spouse found in the submitted picture. "
+    "No second person ever appears, enters the frame, or is invented. The camera and every "
+    "action stay on that one person alone, and the requested intimacy level becomes their "
+    "own private moment.",
+)  # type: ignore[assignment]
 
 
 def normalize_romance_level(value: object) -> int:
@@ -376,6 +383,42 @@ def _loras_system_instructions(catalog: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+async def _matched_spouse_names(
+    client: aiohttp.ClientSession,
+    base_url: str,
+    image_bytes: bytes,
+    face_profiles: list[list[bytes]],
+) -> set[str]:
+    """Which of the saved spouses the opening picture actually holds.
+
+    Asks the portrait-vision endpoint to detect faces in the submitted image and
+    match them against one photo per saved profile group. Any failure is a
+    fail-open: both spouses are assumed present (the couple scene).
+    """
+    groups = [group[0] for group in face_profiles if isinstance(group, list) and group]
+    if len(groups) < 2:
+        return {"spouse1", "spouse2"}
+    try:
+        payload = {
+            "image": _data_url(image_bytes),
+            "references": [{"name": f"spouse{idx + 1}", "images": [_data_url(raw)]} for idx, raw in enumerate(groups)],
+            "max_faces": 4,
+        }
+        async with client.post(
+            f"{base_url.rstrip('/')}/vision/faces",
+            json=payload,
+            timeout=aiohttp.ClientTimeout(total=45),
+        ) as answer:
+            if answer.status != 200:
+                return {"spouse1", "spouse2"}
+            faces = (await answer.json(content_type=None)).get("faces") or []
+        names = {str(face.get("name") or "").strip() for face in faces if isinstance(face, dict)}
+        names.discard("")
+        return names or {"spouse1", "spouse2"}
+    except Exception:
+        return {"spouse1", "spouse2"}
+
+
 async def suggest_video_prompt(
     client: aiohttp.ClientSession,
     *,
@@ -391,6 +434,7 @@ async def suggest_video_prompt(
     romance_level: object = 1,
     finish: object = "standard",
     available_loras: list[dict[str, Any]] | None = None,
+    scene_cast: object = "auto",
 ) -> dict[str, Any]:
     """Run the VL photo description pass followed by the LLM scene-stitching pass.
 
@@ -439,6 +483,21 @@ async def suggest_video_prompt(
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
 
+    # How many saved spouses does the opening picture hold? One -> the scene is
+    # a solo moment for that spouse: the stitcher must not invite anyone else.
+    # An explicit cast choice from the client overrides the auto-detection.
+    solo_scene = False
+    cast = _clean_text(scene_cast if scene_cast is not None else "auto", 12) or "auto"
+    matched_names: set[str] = {"spouse1", "spouse2"}
+    if cast in ("solo1", "solo2"):
+        solo_scene = True
+        matched_names = {cast.replace("solo", "spouse")}
+    elif cast == "couple":
+        matched_names = {"spouse1", "spouse2"}
+    elif mode == "reference" and images and (face_profiles or []):
+        matched_names = await _matched_spouse_names(client, base_url, images[0], face_profiles or [])
+        solo_scene = len(matched_names) <= 1
+
     def task_text(task: asyncio.Task[str], fallback: str) -> str:
         if not task.done() or task.cancelled():
             return fallback
@@ -469,14 +528,22 @@ async def suggest_video_prompt(
     )
     user_lines = [
         mode_note,
-        "The photos are of one married couple: the woman is the wife and the man is the husband. "
-        "Photos may show the wife alone, the husband alone, or both together. If multiple photos "
-        "show a woman, they are all the same person, the wife; if multiple photos show a man, "
-        "they are all the same person, the husband; never treat multiple photos of either spouse "
-        "as different people. Use only the wife and husband in the scene; never include or "
-        "invent any other person, even if someone appears in the background of a photo. "
-        "All affection and kissing is only between the wife and husband (one woman and one man); "
-        "never write same-sex kissing, two women kissing, two men kissing, or a same-sex couple.",
+        (
+            "The submitted opening photo holds one of the spouses alone (portrait matching found "
+            f"only {('the first saved spouse' if matched_names == {'spouse1'} else 'the second saved spouse')}). "
+            "The scene holds exactly that one person, alone: nobody else "
+            "ever appears, enters the frame, or is invented. Shape the requested romance level "
+            "as that person's own private moment, described only through them."
+            if solo_scene
+            else "The photos are of one married couple: the woman is the wife and the man is the husband. "
+            "Photos may show the wife alone, the husband alone, or both together. If multiple photos "
+            "show a woman, they are all the same person, the wife; if multiple photos show a man, "
+            "they are all the same person, the husband; never treat multiple photos of either spouse "
+            "as different people. Use only the wife and husband in the scene; never include or "
+            "invent any other person, even if someone appears in the background of a photo. "
+            "All affection and kissing is only between the wife and husband (one woman and one man); "
+            "never write same-sex kissing, two women kissing, two men kissing, or a same-sex couple."
+        ),
         f"Output format: {output_format}",
         f"Romance level: {level} ({ROMANCE_LEVEL_NAMES[level]})",
         f"Finish setting: {finish_value} - {video_loras.finish_prompt_hint(finish_value)}",
@@ -502,8 +569,11 @@ async def suggest_video_prompt(
         )
         user_lines.append(video_loras.format_catalog_for_prompt(catalog))
 
-    stitch_system = (
-        f"{_STITCH_SYSTEM}\n\nRomance level guidance ({level}, {ROMANCE_LEVEL_NAMES[level]}): {ROMANCE_LEVELS[level]}"
+    stitch_system = _STITCH_SYSTEM
+    if solo_scene:
+        stitch_system += f"\n\n{_SOLO_SYSTEM}"
+    stitch_system += (
+        f"\n\nRomance level guidance ({level}, {ROMANCE_LEVEL_NAMES[level]}): {ROMANCE_LEVELS[level]}"
         f"\n\n{_loras_system_instructions(catalog)}"
     )
     stitch_messages = [
@@ -607,6 +677,7 @@ async def suggest_video_prompt(
         "directions": directions,
         "audio_prompt": audio_prompt,
         "photo_descriptions": descriptions,
+        "scene_cast": ("solo" if solo_scene else "couple") if cast == "auto" else cast,
         "lora": chosen_loras,
         "lora_details": chosen_details,
         "warnings": warnings,

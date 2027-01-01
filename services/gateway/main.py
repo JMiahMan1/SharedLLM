@@ -15960,6 +15960,14 @@ async def sd_video_suggest_prompt(request: Request):
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": str(exc)})
 
+    raw_cast = body.get("scene_cast")
+    cast = "auto" if raw_cast is None or raw_cast == "" else str(raw_cast).strip().lower()
+    if cast not in ("auto", "solo1", "solo2", "couple"):
+        return JSONResponse(
+            status_code=400,
+            content={"status": "ERROR", "message": "scene_cast must be auto, solo1, solo2 or couple"},
+        )
+
     try:
         from services.gateway.video_prompt import suggest_video_prompt
 
@@ -15991,11 +15999,84 @@ async def sd_video_suggest_prompt(request: Request):
                 romance_level=romance_level,
                 finish=finish,
                 available_loras=available_loras,
+                scene_cast=cast,
             )
         return JSONResponse(status_code=200, content=result)
     except Exception as exc:
         log.warning("[video_prompt] suggest failed: %s", exc.__class__.__name__)
         return JSONResponse(status_code=502, content={"status": "ERROR", "message": "Could not generate a prompt right now."})
+
+
+@app.post("/api/videos/identify-cast")
+async def sd_video_identify_cast(request: Request):
+    """Which saved spouses the submitted opening picture holds.
+
+    Strictly in memory: the image and one photo per saved profile group are
+    forwarded to the portrait-vision endpoint and the matched names come back.
+    The UI uses this to show who was found and to offer the cast choice.
+    """
+    if not await _sd_request_authorized(request):
+        return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
+
+    raw, err = _video_image_bytes(body.get("image"))
+    if err:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": err})
+
+    face_profiles, face_error = _decode_video_face_profiles(body.get("face_profiles"))
+    if face_error:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": face_error})
+    assert face_profiles is not None
+
+    groups = [group[0] for group in face_profiles if isinstance(group, list) and group]
+    if len(groups) < 2:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "Both saved face profiles are required."})
+
+    try:
+        base_url = await sd_proxy_base_url()
+        payload = {
+            "image": "data:image/png;base64," + base64.b64encode(raw).decode("ascii"),
+            "references": [
+                {"name": f"spouse{idx + 1}", "images": ["data:image/png;base64," + base64.b64encode(one).decode("ascii")]}
+                for idx, one in enumerate(groups)
+            ],
+            "max_faces": 4,
+        }
+        async with get_http_client().post(
+            f"{base_url.rstrip('/')}/vision/faces",
+            json=payload,
+            timeout=aiohttp.ClientTimeout(total=45),
+        ) as resp:
+            if resp.status != 200:
+                return JSONResponse(status_code=502, content={"status": "ERROR", "message": "Portrait lookup unavailable."})
+            faces = (await resp.json()).get("faces") or []
+    except Exception as exc:
+        log.warning("[video_cast] identify failed: %s", exc.__class__.__name__)
+        return JSONResponse(status_code=502, content={"status": "ERROR", "message": "Portrait lookup unavailable."})
+
+    found: list[dict[str, Any]] = []
+    for face in faces:
+        if not isinstance(face, dict):
+            continue
+        name = str(face.get("name") or "").strip()
+        if not name:
+            continue
+        try:
+            score = round(float(face.get("score") or 0.0), 3)
+        except (TypeError, ValueError):
+            score = 0.0
+        found.append({"name": name, "score": score})
+
+    names = sorted({item["name"] for item in found})
+    return JSONResponse(
+        status_code=200,
+        content={"status": "SUCCESS", "found": found, "names": names, "cast": "solo" if len(names) <= 1 else "couple"},
+    )
 
 
 @app.get("/api/ai/capabilities")

@@ -78,3 +78,12 @@ export async function loadBelovedFaceProfiles(args: LoadBelovedFaceProfilesArgs)
   }
   return groups;
 }
+
+/** The couple's display names in the same wife-first order the profile groups use. */
+export function belovedSpouseNames(overview: Pick<BelovedOverview, 'couple'>): string[] {
+  const couple = overview.couple ?? [];
+  const rank = (role?: string) => (role === 'mother' ? 0 : role === 'father' ? 1 : 2);
+  return [...couple]
+    .sort((a, b) => rank(a.family_role) - rank(b.family_role))
+    .map((member) => member.display_name || member.username);
+}

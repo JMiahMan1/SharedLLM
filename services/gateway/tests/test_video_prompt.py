@@ -95,6 +95,8 @@ async def test_face_profile_groups_only_describe_the_first_spouse_photo():
     def handler(idx: int, payload: dict[str, Any]):
         if idx < 3:
             return 200, {"choices": [{"message": {"content": f"Description {idx + 1}"}}]}
+        if idx == 3:
+            return 200, _faces_payload(["spouse1", "spouse2"])
         return 200, {"choices": [{"message": {"content": json.dumps({
             "prompt": "The wife and husband share a warm evening at home.",
             "suggested_duration": 4,
@@ -114,8 +116,9 @@ async def test_face_profile_groups_only_describe_the_first_spouse_photo():
     )
     assert res["status"] == "SUCCESS"
     # 1 chosen photo + 1 face photo per spouse + 1 synthesis call.
-    assert len(client.calls) == 4
-    stitch_user = client.calls[3]["json"]["messages"][1]["content"]
+    assert len(client.calls) == 5  # 3 model calls, the cast lookup, then the synthesis call
+    assert client.calls[3]["url"].endswith("/vision/faces")
+    stitch_user = client.calls[4]["json"]["messages"][1]["content"]
     assert "Face reference (spouse 1, photo 1)" in stitch_user
     assert "Face reference (spouse 2, photo 1)" in stitch_user
 
@@ -533,6 +536,8 @@ async def test_prompt_suggestion_knows_the_married_couple_and_never_adds_anyone_
     def handler(idx: int, payload: dict[str, Any]):
         if idx < 3:
             return 200, {"choices": [{"message": {"content": f"Description {idx + 1}"}}]}
+        if idx == 3:
+            return 200, _faces_payload(["spouse1", "spouse2"])
         return 200, {"choices": [{"message": {"content": json.dumps({
             "prompt": "The wife and husband share a quiet moment in the kitchen.",
             "suggested_duration": 4,
@@ -551,11 +556,12 @@ async def test_prompt_suggestion_knows_the_married_couple_and_never_adds_anyone_
         face_profiles=[[_TINY_PNG], [_TINY_PNG]],
     )
     assert res["status"] == "SUCCESS"
-    assert len(client.calls) == 4
+    assert len(client.calls) == 5  # 3 model calls, the cast lookup, then the synthesis call
+    assert client.calls[3]["url"].endswith("/vision/faces")
     describe_system = client.calls[0]["json"]["messages"][0]["content"]
     describe_user = client.calls[0]["json"]["messages"][1]["content"][0]["text"]
-    stitch_system = client.calls[3]["json"]["messages"][0]["content"]
-    stitch_user = client.calls[3]["json"]["messages"][1]["content"]
+    stitch_system = client.calls[4]["json"]["messages"][0]["content"]
+    stitch_user = client.calls[4]["json"]["messages"][1]["content"]
     assert "one married couple" in describe_system
     assert "the wife" in describe_system and "the husband" in describe_system
     assert "Never invent or describe any other people" in describe_system
@@ -708,3 +714,203 @@ async def test_suggest_video_prompt_warns_and_falls_back_for_unavailable_or_exce
     joined = " ".join(res["warnings"])
     assert "gone_addon" in joined
     assert "Only 3 add-ons" in joined
+
+
+def _faces_payload(names: list[str]) -> dict[str, Any]:
+    return {"faces": [{"name": name, "score": 0.83} for name in names]}
+
+
+@pytest.mark.asyncio
+async def test_matched_spouse_names_reports_the_found_spouses():
+    client = _FakeClient(lambda idx, payload: (200, _faces_payload(["spouse1"])))
+    names = await video_prompt._matched_spouse_names(
+        client,  # type: ignore[arg-type]
+        "http://127.0.0.1:11434",
+        _TINY_PNG,
+        [[_TINY_PNG], [_TINY_PNG]],
+    )
+    assert names == {"spouse1"}
+    assert client.calls[0]["url"].endswith("/vision/faces")
+    assert client.calls[0]["json"]["references"][0]["name"] == "spouse1"
+
+
+@pytest.mark.asyncio
+async def test_matched_spouse_names_fails_open_on_errors():
+    def boom(idx: int, payload: dict[str, Any]):
+        raise RuntimeError("vision endpoint down")
+
+    for handler in (
+        lambda idx, payload: (503, {}),
+        lambda idx, payload: (200, {"faces": []}),
+        boom,
+    ):
+        client = _FakeClient(handler)
+        names = await video_prompt._matched_spouse_names(
+            client,  # type: ignore[arg-type]
+            "http://127.0.0.1:11434",
+            _TINY_PNG,
+            [[_TINY_PNG], [_TINY_PNG]],
+        )
+        assert names == {"spouse1", "spouse2"}
+
+
+@pytest.mark.asyncio
+async def test_matched_spouse_names_needs_two_groups():
+    client = _FakeClient(lambda idx, payload: (200, _faces_payload(["spouse1"])))
+    names = await video_prompt._matched_spouse_names(
+        client,  # type: ignore[arg-type]
+        "http://127.0.0.1:11434",
+        _TINY_PNG,
+        [[_TINY_PNG]],
+    )
+    assert names == {"spouse1", "spouse2"}
+    assert client.calls == []
+
+
+@pytest.mark.asyncio
+async def test_suggest_video_prompt_auto_detects_a_solo_scene():
+    """One matched spouse in the opening photo shapes the scene for that person alone."""
+    stitch_json = {
+        "prompt": "She lingers by the window in the quiet evening light.",
+        "suggested_duration": 4,
+        "directions": [{"label": "Warm & quiet", "prompt": "A quiet private evening, just her."}],
+        "audio_prompt": "",
+    }
+
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx < 3:
+            return 200, {"choices": [{"message": {"content": f"Scene description {idx + 1}"}}]}
+        if idx == 3:
+            return 200, _faces_payload(["spouse1"])
+        return 200, {"choices": [{"message": {"content": json.dumps(stitch_json)}}]}
+
+    client = _FakeClient(handler)
+    res = await video_prompt.suggest_video_prompt(
+        client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG],
+        face_profiles=[[_TINY_PNG], [_TINY_PNG]],
+    )
+    assert len(client.calls) == 5
+    assert client.calls[3]["url"].endswith("/vision/faces")
+    assert res["scene_cast"] == "solo"
+    synth_user = client.calls[4]["json"]["messages"][1]["content"]
+    assert "only the first saved spouse" in synth_user
+
+
+@pytest.mark.asyncio
+async def test_suggest_video_prompt_explicit_cast_skips_the_lookup():
+    stitch_json = {
+        "prompt": "The couple share a slow dance in the kitchen.",
+        "suggested_duration": 4,
+        "directions": [{"label": "Warm", "prompt": "The couple in the kitchen."}],
+        "audio_prompt": "",
+    }
+
+    def handler(idx: int, payload: dict[str, Any]):
+        if idx < 3:
+            return 200, {"choices": [{"message": {"content": f"Scene description {idx + 1}"}}]}
+        return 200, {"choices": [{"message": {"content": json.dumps(stitch_json)}}]}
+
+    solo_client = _FakeClient(handler)
+    solo = await video_prompt.suggest_video_prompt(
+        solo_client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG],
+        face_profiles=[[_TINY_PNG], [_TINY_PNG]],
+        scene_cast="solo2",
+    )
+    assert len(solo_client.calls) == 4  # no portrait lookup when the cast is explicit
+    assert solo["scene_cast"] == "solo2"
+    assert "only the second saved spouse" in solo_client.calls[3]["json"]["messages"][1]["content"]
+
+    couple_client = _FakeClient(handler)
+    couple = await video_prompt.suggest_video_prompt(
+        couple_client,  # type: ignore[arg-type]
+        base_url="http://127.0.0.1:11434",
+        assistant_model="assistant-llm",
+        vision_model="qwen3.5-vl:9b",
+        mode="reference",
+        images=[_TINY_PNG],
+        face_profiles=[[_TINY_PNG], [_TINY_PNG]],
+        scene_cast="couple",
+    )
+    assert len(couple_client.calls) == 4
+    assert couple["scene_cast"] == "couple"
+    assert "only the first saved spouse" not in couple_client.calls[3]["json"]["messages"][1]["content"]
+
+
+def test_identify_cast_route_reports_found_names(monkeypatch):
+    """POST /api/videos/identify-cast forwards to the portrait-vision endpoint in memory only."""
+    from fastapi.testclient import TestClient
+
+    from services.gateway import main as gw
+
+    monkeypatch.setattr(gw, "_sd_request_authorized", AsyncMock(return_value=True))
+    monkeypatch.setattr(gw, "sd_proxy_base_url", AsyncMock(return_value="http://127.0.0.1:11434"))
+
+    class _FakeHttp:
+        def __init__(self, handler):
+            self._handler = handler
+
+        def post(self, url, *, json=None, timeout=None):
+            status, body = self._handler(json)
+            return _FakeResp(status, body)
+
+    monkeypatch.setattr(
+        gw,
+        "get_http_client",
+        lambda: _FakeHttp(lambda payload: (200, _faces_payload(["spouse2", "spouse1"]))),
+    )
+
+    client = TestClient(gw.app)
+    png_b64 = "data:image/png;base64," + base64.b64encode(_TINY_PNG).decode("ascii")
+    profiles = [[png_b64], [png_b64]]
+
+    res = client.post("/api/videos/identify-cast", json={"image": png_b64, "face_profiles": profiles})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["names"] == ["spouse1", "spouse2"]
+    assert body["cast"] == "couple"
+    assert body["found"][0]["name"] == "spouse2"
+
+    solo = client.post("/api/videos/identify-cast", json={"image": png_b64, "face_profiles": profiles})
+    assert solo.status_code == 200
+
+    bad_image = client.post("/api/videos/identify-cast", json={"face_profiles": profiles})
+    assert bad_image.status_code == 400
+
+    missing = client.post("/api/videos/identify-cast", json={"image": png_b64})
+    assert missing.status_code == 400
+    assert "face_profiles" in missing.json()["message"]
+
+    one_group = client.post("/api/videos/identify-cast", json={"image": png_b64, "face_profiles": [png_b64]})
+    assert one_group.status_code == 400
+    assert "Both saved face profiles are required" in one_group.json()["message"]
+
+
+def test_identify_cast_route_reports_proxy_outage(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from services.gateway import main as gw
+
+    monkeypatch.setattr(gw, "_sd_request_authorized", AsyncMock(return_value=True))
+    monkeypatch.setattr(gw, "sd_proxy_base_url", AsyncMock(return_value="http://127.0.0.1:11434"))
+
+    class _DeadHttp:
+        def post(self, url, *, json=None, timeout=None):
+            raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(gw, "get_http_client", lambda: _DeadHttp())
+
+    client = TestClient(gw.app)
+    png_b64 = "data:image/png;base64," + base64.b64encode(_TINY_PNG).decode("ascii")
+    res = client.post("/api/videos/identify-cast", json={"image": png_b64, "face_profiles": [[png_b64], [png_b64]]})
+    assert res.status_code == 502
+    assert res.json()["message"] == "Portrait lookup unavailable."

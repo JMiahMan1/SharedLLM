@@ -24,6 +24,7 @@ import {
   updateVideoSession,
   useBelovedVideoSession,
   type BelovedVideoAddon,
+  type BelovedVideoCast,
   type BelovedVideoDirection,
   type BelovedVideoFinish,
   type BelovedVideoMode,
@@ -65,6 +66,8 @@ export interface BelovedVideoStudioProps {
   faceProfiles?: string[][];
   /** True while saved face profiles are still opening; keeps Make disabled. */
   faceProfilesLoading?: boolean;
+  /** The couple's display names, wife first, for the cast picker. */
+  spouseNames?: string[];
   /** Called when the person closes the studio without saving the clip. */
   onCancel: () => void;
   /** Receives the finished clip and the chosen destination(s). */
@@ -183,7 +186,7 @@ function Choice({ title, options, value, onChange, testId, disabled }: {
   );
 }
 
-export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLoading = false, onCancel, onMake }: BelovedVideoStudioProps) {
+export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLoading = false, spouseNames = [], onCancel, onMake }: BelovedVideoStudioProps) {
   const session = useBelovedVideoSession(token);
   const backed = Boolean(token && session);
   // Every scene must include both saved face profile groups.
@@ -192,6 +195,10 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
     && faceProfiles.length === 2
     && faceProfiles.every((group) => Array.isArray(group) && group.length > 0)
   );
+
+  const [castChoice, setCastChoiceState] = useState<BelovedVideoCast>('auto');
+  const [castNames, setCastNames] = useState<string[]>([]);
+  const [castBusy, setCastBusy] = useState(false);
 
   const [localMode, setLocalMode] = useState<BelovedVideoMode>('reference');
   const [startFromPhoto, setStartFromPhoto] = useState(true);
@@ -253,6 +260,34 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
   }, [backed, session, photos, localWorkingPhotos]);
 
   const sequence = backed && session ? session.sequence : localSequence;
+
+  // Who is in the opening photo? The saved face profiles answer, so the scene
+  // can hold one of us alone when the photo does. Nothing is stored anywhere.
+  const firstPhotoUrl = mode === 'reference' ? (workingPhotos[0]?.url ?? '') : '';
+  useEffect(() => {
+    if (!firstPhotoUrl || !hasRequiredFaces || faceProfilesLoading || !Array.isArray(faceProfiles)) {
+      setCastNames([]);
+      return;
+    }
+    let live = true;
+    setCastBusy(true);
+    api.identifyVideoCast({ image: firstPhotoUrl, face_profiles: faceProfiles as string[][] })
+      .then((res) => {
+        if (!live) return;
+        setCastNames(Array.isArray(res.names) ? res.names : []);
+        // A new photo means a fresh answer: follow it again by default.
+        setCastChoiceState('auto');
+      })
+      .catch(() => {
+        if (live) setCastNames([]);
+      })
+      .finally(() => {
+        if (live) setCastBusy(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [firstPhotoUrl, hasRequiredFaces, faceProfilesLoading, faceProfiles]);
 
   const setMode = (next: BelovedVideoMode) => (backed && token ? updateVideoSession(token, { mode: next }) : setLocalMode(next));
   const setOutputFormat = (next: BelovedVideoOutputFormat) =>
@@ -336,6 +371,26 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
       : 'Default motion and the quickest render.';
   const romanceOptions = ROMANCE_LEVELS.map(({ id, name }) => ({ id: String(id), name }));
   const romanceHint = ROMANCE_LEVELS.find((level) => level.id === romanceLevel)?.hint ?? '';
+  const [firstName, secondName] = spouseNames;
+  const castOptions = [
+    { id: 'auto', name: 'Follow the photo' },
+    { id: 'couple', name: 'Both of us' },
+    { id: 'solo1', name: firstName ? `Just ${firstName}` : 'Just the first of us' },
+    { id: 'solo2', name: secondName ? `Just ${secondName}` : 'Just the second of us' },
+  ];
+  const castHint = castBusy
+    ? 'Checking who is in the opening photo...'
+    : castChoice === 'auto'
+      ? castNames.length <= 1
+        ? (castNames.length && firstName && castNames[0] === 'spouse2' && secondName
+            ? `The opening photo reads as just ${secondName}, so the scene holds just ${secondName}.`
+            : firstName
+              ? `The opening photo reads as just ${firstName}, so the scene holds just ${firstName}.`
+              : 'The opening photo reads as one of us alone, so the scene holds just that one person.')
+        : firstName && secondName
+          ? `You are both in the opening photo, so the scene holds ${firstName} and ${secondName}.`
+          : 'Both of you are in the opening photo, so the scene holds you both.'
+      : 'The scene holds exactly who you picked, whatever the photo shows.';
   const setRomanceLevel = (next: BelovedVideoRomanceLevel) => {
     setRomanceLevelState(next);
     try {
@@ -420,6 +475,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
           romance_level: romanceLevel,
           finish,
           face_profiles: faceProfiles as string[][],
+          scene_cast: castChoice,
         },
         { signal: controller.signal },
       );
@@ -591,9 +647,17 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
                 Save both face profiles in Beloved to create a scene. Every scene uses both of you.
               </p>
             ) : (
-              <p className="mt-5 text-xs text-slate-400" role="status" data-testid="beloved-video-faces-ready">
-                Both saved face profiles will be used so every scene keeps both of you.
-              </p>
+              <>
+                <p className="mt-5 text-xs text-slate-400" role="status" data-testid="beloved-video-faces-ready">
+                  {castBusy
+                    ? 'Checking who is in the opening photo...'
+                    : castChoice === 'auto' && castNames.length <= 1
+                      ? 'The opening photo reads as one of us alone; the scene can hold just that one person.'
+                      : 'Both saved face profiles are ready; scenes follow the opening photo below.'}
+                </p>
+                <Choice title="Who is in the scene" options={castOptions} value={castChoice} onChange={(id) => setCastChoiceState(id as BelovedVideoCast)} testId="beloved-video-cast" />
+                <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-cast-hint">{castHint}</p>
+              </>
             )}
             <section className="mt-5">
               <div className="mb-2 flex items-center justify-between gap-2">
