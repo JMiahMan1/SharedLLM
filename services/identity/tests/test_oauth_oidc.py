@@ -447,13 +447,12 @@ def test_openid_requires_configured_issuer_and_discovery_is_standard(test_client
         }
         assert "jwks_uri" not in body
 
-    # A missing OIDC issuer returns a non-500 response (503) when probed by public browsers
-    # but true OIDC routes still fail safely and clearly.
+    # A missing OIDC issuer returns 404 when discovery is probed before configuration.
     monkeypatch.delenv("OAUTH_ISSUER_URL", raising=False)
     from_missing = test_client.get("/.well-known/openid-configuration")
-    assert from_missing.status_code == 503
-    assert from_missing.json()["error"] == "temporarily_unavailable"
-    assert "not configured" in from_missing.json()["error_description"]
+    assert from_missing.status_code == 404
+    assert from_missing.json()["error"] == "not_found"
+    assert "configure OAUTH_ISSUER_URL" in from_missing.json()["error_description"]
 
     session.add(GlobalSetting(key="oauth_issuer_url", value=ISSUER + "/base/",
                               description="test issuer"))

@@ -95,9 +95,10 @@ HomeHub -> POST Identity /api/oauth/token    (code + PKCE verifier + redirect_ur
   "client_secret_post", "none"]`, and `code_challenge_methods_supported:
   ["S256"]`. Claims include `mailcow_template` when requested. There is no
   `jwks_uri`: tokens use the shared HS256 secret and are verified directly by
-  Identity. Discovery and `openid` token exchange fail fast with a clear `500`
-  when no issuer is configured; there is no hardcoded fallback host or
-  address.
+  Identity. OIDC discovery returns `404` when no issuer is configured before the
+  public gateway probes it; `openid` token exchange still fails fast with a
+  clear `500` when no issuer is configured. There is no hardcoded fallback
+  host or address.
 
   Every refusal is audited (`oauth.*` events) and counted (per-IP on the token
   endpoint; the IP is the real caller's when the gateway forwards it with the

@@ -373,6 +373,13 @@ def issuer_url(session: Session, *, for_discovery: bool = False) -> str:
         parts = urlparse(raw)
         _ = parts.port
     except ValueError as exc:
+        if for_discovery:
+            raise OAuthError(
+                "temporarily_unavailable",
+                f"The OIDC issuer URL ({source}) is not a valid http(s) URL. "
+                "Fix OAUTH_ISSUER_URL or the oauth_issuer_url setting (see docs/UNIFIED_LOGIN.md).",
+                status=503,
+            ) from exc
         raise OAuthError(
             "server_error",
             f"The OIDC issuer URL ({source}) is not a valid http(s) URL. "
@@ -388,6 +395,14 @@ def issuer_url(session: Session, *, for_discovery: bool = False) -> str:
         or parts.fragment
         or any(c.isspace() for c in raw)
     ):
+        if for_discovery:
+            raise OAuthError(
+                "temporarily_unavailable",
+                f"The OIDC issuer URL ({source}) must be an http(s) base URL with a host, no credentials, "
+                "query or fragment. Fix OAUTH_ISSUER_URL or the oauth_issuer_url setting "
+                "(see docs/UNIFIED_LOGIN.md).",
+                status=503,
+            )
         raise OAuthError(
             "server_error",
             f"The OIDC issuer URL ({source}) must be an http(s) base URL with a host, no credentials, "
