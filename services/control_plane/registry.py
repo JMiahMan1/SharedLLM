@@ -56,13 +56,18 @@ def container_image_ref(container, service_name: str = "") -> str | None:
     if configured and not configured.startswith("sha256:"):
         return configured
     labels = getattr(container, "labels", None) or {}
-    if labels.get("com.docker.compose.image"):
-        return labels["com.docker.compose.image"]
+    compose = labels.get("com.docker.compose.image") or ""
+    if compose and not compose.startswith("sha256:"):
+        return compose
     image = getattr(container, "image", None)
     tags = list(getattr(image, "tags", None) or [])
-    latest = [t for t in tags if t.endswith(":latest")]
-    if latest or tags:
-        return (latest or tags)[0]
+    # Prefer a real registry tag; ignore digest-only placeholders. Locally-built
+    # images can have no tag and a sha256 compose label; returning that would be
+    # parsed as Docker Hub library/sha256 and cause bogus 401s.
+    real = [t for t in tags if t and not t.startswith("sha256:")]
+    latest = [t for t in real if t.endswith(":latest")]
+    if latest or real:
+        return (latest or real)[0]
     return infer_ghcr_ref(service_name or getattr(container, "name", ""))
 
 

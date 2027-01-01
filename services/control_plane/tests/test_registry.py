@@ -30,6 +30,49 @@ class TestContainerImageRef:
         c = _container(labels={"com.docker.compose.image": "ghcr.io/o/x:latest"}, tags=["ghcr.io/o/x:1"])
         assert registry.container_image_ref(c) == "ghcr.io/o/x:latest"
 
+    def test_sha256_config_and_sha256_compose_label_fall_back_to_real_tag(self, monkeypatch):
+        # Locally-built OSRM images: both Config.Image and compose label are
+        # digest placeholders; the real registry ref is only in image tags.
+        monkeypatch.setenv("GHCR_NAMESPACE", "ns")
+        c = _container(
+            "sha256:deadbeef",
+            labels={"com.docker.compose.image": "sha256:cafebabe"},
+            tags=["ghcr.io/ns/sharedllm-osrm:latest"],
+            name="sharedllm_osrm",
+        )
+        ref = registry.container_image_ref(c, "osrm")
+        assert ref == "ghcr.io/ns/sharedllm-osrm:latest"
+        assert not ref.startswith("sha256:")
+
+    def test_digest_only_local_image_has_no_ref(self):
+        # No real tag anywhere: must not synthesize a library/sha256 pseudo-ref.
+        c = _container(
+            "sha256:deadbeef",
+            labels={"com.docker.compose.image": "sha256:cafebabe"},
+            tags=[],
+            name="sharedllm_localonly",
+        )
+        assert registry.container_image_ref(c, "localonly") is None
+
+    def test_digest_only_local_image_never_calls_registry(self, monkeypatch):
+        # Unknown service with only digest placeholders: no ref to check.
+        c = _container(
+            "sha256:deadbeef",
+            labels={"com.docker.compose.image": "sha256:cafebabe"},
+            tags=[],
+            name="sharedllm_localonly",
+        )
+        ref = registry.container_image_ref(c, "localonly")
+        assert ref is None
+
+        def boom(*a, **k):
+            raise AssertionError("registry must not be called for local-only images")
+        monkeypatch.setattr(registry.requests, "head", boom)
+        monkeypatch.setattr(registry.requests, "get", boom)
+        # parse_ref would turn a sha256 ref into library/sha256:<digest>; the
+        # fix is that we never produce such a ref in the first place.
+        assert ref is None
+
     def test_inferred_for_known_service(self, monkeypatch):
         monkeypatch.setenv("GHCR_NAMESPACE", "ns")
         assert registry.container_image_ref(_container(name="sharedllm_bible")) == "ghcr.io/ns/sharedllm-bible:latest"

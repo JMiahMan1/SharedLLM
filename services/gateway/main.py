@@ -17870,10 +17870,11 @@ async def check_service_updates(request: Request):
             resp = await client.get(
                 f"{CONTROL_PLANE_URL}/api/admin/services/updates",
                 headers={"X-Internal-Secret": INTERNAL_SECRET},
-                timeout=aiohttp.ClientTimeout(total=60.0),  # registry checks can be slow
+                timeout=aiohttp.ClientTimeout(total=120.0),  # bounded control-plane check + server cache
             )
         except (TimeoutError, aiohttp.ClientError) as e:
-            log.error(f"Control plane unreachable for service updates: {e}")
+            reason = str(e).strip() or repr(e)
+            log.error(f"Control plane unreachable for service updates: {type(e).__name__}: {reason}")
             return JSONResponse(
                 status_code=504,
                 content={"detail": "Control plane unreachable while checking for updates", "updates_available": 0, "services": []}
