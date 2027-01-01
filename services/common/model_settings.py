@@ -169,17 +169,33 @@ def check_model_settings(
             "kind": kind,
             "status": "ok",
         }
-        if not value:
+        if key == "trainer_model" and not value:
+            # Documented fallback (Identity > AI & Compute, docs/JARVIS_TRAINER.md):
+            # an empty trainer_model falls back to coding_model, then assistant_model.
+            # That is a valid configuration, not a warning: report the fallback as
+            # effective_model, and only flag it when there is no fallback at all or
+            # the fallback model itself is not installed.
+            fallback = _clean(settings.get("coding_model")) or _clean(settings.get("assistant_model"))
+            row["effective_model"] = fallback
+            if not fallback:
+                row["status"] = "empty"
+            elif installed is not None and fallback not in installed:
+                row["status"] = "not_installed"
+        elif not value:
             row["status"] = "empty"
+            row["effective_model"] = value or assistant if kind == "text" else value
         elif kind == "local":
             # Value presence only; the owning service's health check validates it.
             row["checked_by"] = LOCAL_CHECKED_BY.get(key, "owner")
+            row["effective_model"] = value
         elif installed is not None and value not in installed:
             row["status"] = "not_installed"
-        if kind == "text":
-            row["effective_model"] = value or assistant
+            row["effective_model"] = value or assistant if kind == "text" else value
         else:
-            row["effective_model"] = value
+            if kind == "text":
+                row["effective_model"] = value or assistant
+            else:
+                row["effective_model"] = value
         rows.append(row)
     return rows
 

@@ -6,6 +6,7 @@ Alex and Sam are the parents, Robin their child.
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import asynccontextmanager
 
 import pytest
@@ -339,6 +340,53 @@ def test_a_tablet_never_takes_over_the_phones_beacon(client, env):
     # The phone's own report still registers and is the user's report.
     assert client.put("/api/phone/ble_beacon", headers=KID, json=REPORT).json()["hub"]["registered"] is True
     assert json.loads(env["redis"].data["phone_beacon:robin"])["device_name"] == "Pixel 9"
+
+
+def test_tablet_beacon_is_logged_quietly_not_as_a_warning(client, env, caplog):
+    """A report from a device that is none of the user's phones (a tablet) is
+    expected: it is stored under its own per-device key, never replaces the
+    phone, and is logged at debug, never as a WARNING."""
+    tablet = {
+        **REPORT,
+        "uuid": "11111111-2222-4333-8444-555555555555",
+        "device_name": "AMAZO KFTRWI",
+    }
+    with caplog.at_level(logging.DEBUG, logger="gateway.room_presence"):
+        r = client.put("/api/phone/ble_beacon", headers=KID, json=tablet)
+    assert r.status_code == 200
+    assert r.json()["hub"]["registered"] is False
+    assert "AMAZO KFTRWI" in r.json()["hub"]["detail"]
+    assert not any("beacon not registered" in rec.getMessage() for rec in caplog.records if rec.levelno >= logging.WARNING)
+    assert any("beacon not registered" in rec.getMessage() for rec in caplog.records if rec.levelno == logging.DEBUG)
+
+
+def test_no_phone_on_hub_still_warns(client, env, caplog):
+    """Genuine misconfiguration (no phones at all) still raises a WARNING."""
+    env["answers"][("GET", "/hub/mobile_app/phones")] = (200, {"phones": [], "settings": {}})
+    with caplog.at_level(logging.WARNING, logger="gateway.room_presence"):
+        r = client.put("/api/phone/ble_beacon", headers=KID, json=REPORT)
+    assert r.status_code == 200
+    assert r.json()["hub"]["registered"] is False
+    assert "no phone for robin" in r.json()["hub"]["detail"]
+    assert any("beacon not registered" in rec.getMessage() and rec.levelno >= logging.WARNING for rec in caplog.records)
+
+
+def test_ambiguous_phones_still_warns(client, env, caplog):
+    """Genuine misconfiguration (several phones, none clearly this one) still raises a WARNING."""
+    env["answers"][("GET", "/hub/mobile_app/phones")] = (200, {
+        "phones": [
+            {**PHONES[0], "entry_id": "01ABCDEFGHJKMNPQRSTVWXYZ01", "jarvis_user": "robin",
+             "kind": "jarvis", "app": {"model": "Pixel 9"}},
+            {**PHONES[0], "entry_id": "02ABCDEFGHJKMNPQRSTVWXYZ02", "jarvis_user": "robin",
+             "kind": "jarvis", "app": {"model": "Pixel 8"}},
+        ],
+        "settings": {},
+    })
+    with caplog.at_level(logging.WARNING, logger="gateway.room_presence"):
+        r = client.put("/api/phone/ble_beacon", headers=KID, json={**REPORT, "device_name": None})
+    assert r.status_code == 200
+    assert r.json()["hub"]["registered"] is False
+    assert any("beacon not registered" in rec.getMessage() and rec.levelno >= logging.WARNING for rec in caplog.records)
 
 
 class TestBluetoothListeners:

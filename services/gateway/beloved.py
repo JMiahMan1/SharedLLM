@@ -1325,11 +1325,17 @@ async def conflict_repair(token: str, request: Request):
 
 @router.get("/cycle-support")
 async def cycle_support(token: str, request: Request):
-    """Husband-only Beloved support view fed by wife's opt-in cycle summary."""
+    """Cycle support for the husband; every other couple member hears it is unavailable.
+
+    Outsiders and non-couple chats still hit the sealed boundary: ``_couple``
+    gives them the same 404 as every Beloved route. A mother (or any other
+    authenticated couple member) is told support is unavailable for her instead
+    of getting a 404 on every page load, and never receives cycle data.
+    """
     user, chat, people = await _couple(request, token)
     role = _beloved_role(people, user)
     if role != "father":
-        raise HTTPException(status_code=404, detail=private_chat.NOT_AVAILABLE)
+        return {"available": False, "reason": "not_available"}
     # Find the wife (mother) in this couple.
     wife = None
     for member in chat.get("members", []):

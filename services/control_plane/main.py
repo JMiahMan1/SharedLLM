@@ -3,6 +3,7 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
 
 import requests
@@ -998,19 +999,105 @@ def _github_token() -> str:
 #: CI pushes the image and the host's auto-deploy pulls it a few minutes later;
 #: reporting inside that window announces updates that are already landing.
 UPDATE_SETTLE_SECONDS = float(os.getenv("UPDATE_SETTLE_SECONDS", "600"))
+UPDATE_CHECK_TTL_SECONDS = float(os.getenv("UPDATE_CHECK_TTL_SECONDS", "90"))
+UPDATE_CHECK_TIMEOUT = float(os.getenv("UPDATE_CHECK_TIMEOUT", "5"))
+UPDATE_CHECK_WORKERS = int(os.getenv("UPDATE_CHECK_WORKERS", "8"))
 _update_first_seen: dict[tuple[str, str], float] = {}
+_update_first_seen_lock = threading.Lock()
 _registry_down = {"since": None}
+_updates_cache = {"at": 0.0, "result": None}
+_updates_cache_lock = threading.Lock()
 
 
 def settle_update(service: str, remote: str, now: float, first_seen: dict[tuple[str, str], float],
-                  settle_s: float = UPDATE_SETTLE_SECONDS) -> tuple[bool, float]:
+                  settle_s: float | None = None) -> tuple[bool, float]:
     """(is it reportable yet, seconds it has waited) for a newer remote image (pure)."""
+    if settle_s is None:
+        settle_s = UPDATE_SETTLE_SECONDS
     key = (service, remote)
     for k in [k for k in first_seen if k[0] == service and k != key]:
         first_seen.pop(k, None)  # a newer push restarts the wait
     since = first_seen.setdefault(key, now)
     waited = now - since
     return waited >= settle_s, waited
+
+
+def _check_container_update(container, token: str | None, now: float, registry_down: threading.Event) -> dict:
+    svc_name = container.labels.get("com.docker.compose.service") or container.name
+    svc_name = svc_name.removeprefix("sharedllm_").removesuffix("_1")
+    entry = {"service": svc_name, "container_name": container.name, "image": "unknown", "current_digest": None,
+             "remote_digest": None, "has_update": False, "check_error": None,
+             "status": container.status}
+    try:
+        ref = registry.container_image_ref(container, svc_name)
+        if not ref:
+            entry["check_error"] = "no_image_tag"
+            return entry
+        entry["image"] = ref
+        local = registry.local_digests(container.image)
+        entry["current_digest"] = next(iter(sorted(local)), None)
+        if registry_down.is_set():
+            entry["check_error"] = "registry_unreachable"
+            return entry
+        remote = registry.remote_digest(ref, token, timeout=UPDATE_CHECK_TIMEOUT)
+        entry["remote_digest"] = remote
+        if not local or not remote:
+            entry["check_error"] = "digest_unavailable"
+        elif remote not in local:
+            with _update_first_seen_lock:
+                ready, waited = settle_update(svc_name, remote, now, _update_first_seen)
+            entry["has_update"] = ready
+            entry["settling"] = not ready
+            entry["waiting_s"] = round(waited)
+        else:
+            with _update_first_seen_lock:
+                _update_first_seen.pop(next((k for k in _update_first_seen if k[0] == svc_name), ("", "")), None)
+    except registry.RegistryUnreachable as e:
+        if not registry_down.is_set():
+            log.warning(f"[updates] registry unreachable: {e}")
+            registry_down.set()
+        entry["check_error"] = "registry_unreachable"
+    except Exception as e:
+        log.warning(f"[updates] Failed to check {container.name}: {e}")
+        entry["check_error"] = str(e)
+    return entry
+
+
+def _compute_updates(now: float) -> dict:
+    token = _github_token() or None
+    try:
+        containers = client.containers.list(all=True)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+    targets = [c for c in containers if c.name and c.name.startswith("sharedllm_")]
+    registry_down = threading.Event()
+    updates: list[dict] = []
+    workers = max(1, min(int(UPDATE_CHECK_WORKERS), 16))
+    with ThreadPoolExecutor(max_workers=min(workers, max(1, len(targets)))) as pool:
+        futures = [pool.submit(_check_container_update, c, token, now, registry_down) for c in targets]
+        for fut in futures:
+            try:
+                updates.append(fut.result())
+            except Exception as e:
+                log.warning(f"[updates] worker failed: {e}")
+
+    # Keep stable order for the dashboard.
+    updates.sort(key=lambda u: (u.get("service") or "", u.get("container_name") or ""))
+
+    remote_error = "registry_unreachable" if registry_down.is_set() else None
+    if remote_error is None and _registry_down["since"] is not None:
+        log.info("[updates] registry reachable again")
+        _registry_down["since"] = None
+    elif remote_error is not None and _registry_down["since"] is None:
+        _registry_down["since"] = now
+    return {
+        "checked": len(updates),
+        "updates_available": sum(1 for u in updates if u["has_update"]),
+        "updates_settling": sum(1 for u in updates if u.get("settling")),
+        "services": updates,
+        "check_error": remote_error,
+    }
 
 
 @app.get("/api/admin/services/updates", dependencies=[Depends(verify_internal_secret)])
@@ -1025,68 +1112,15 @@ def check_all_updates():
     if not client:
         raise HTTPException(status_code=500, detail="Docker client not initialized")
 
-    token = _github_token() or None
-    remote_error = None
-    updates = []
     now = time.time()
-    try:
-        containers = client.containers.list(all=True)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-    for container in containers:
-        if not container.name or not container.name.startswith("sharedllm_"):
-            continue
-        svc_name = container.labels.get("com.docker.compose.service") or container.name
-        svc_name = svc_name.removeprefix("sharedllm_").removesuffix("_1")
-        entry = {"service": svc_name, "container_name": container.name, "image": "unknown", "current_digest": None,
-                 "remote_digest": None, "has_update": False, "check_error": None,
-                 "status": container.status}
-        updates.append(entry)
-        try:
-            ref = registry.container_image_ref(container, svc_name)
-            if not ref:
-                entry["check_error"] = "no_image_tag"
-                continue
-            entry["image"] = ref
-            local = registry.local_digests(container.image)
-            entry["current_digest"] = next(iter(sorted(local)), None)
-            if remote_error:
-                # The registry was unreachable for an earlier container; do not
-                # wait out the same timeout for every one of them.
-                entry["check_error"] = remote_error
-                continue
-            remote = registry.remote_digest(ref, token)
-            entry["remote_digest"] = remote
-            if not local or not remote:
-                entry["check_error"] = "digest_unavailable"
-            elif remote not in local:
-                ready, waited = settle_update(svc_name, remote, now, _update_first_seen)
-                entry["has_update"] = ready
-                entry["settling"] = not ready
-                entry["waiting_s"] = round(waited)
-            else:
-                _update_first_seen.pop(next((k for k in _update_first_seen if k[0] == svc_name), ("", "")), None)
-        except registry.RegistryUnreachable as e:
-            if _registry_down["since"] is None:
-                log.warning(f"[updates] registry unreachable: {e}")
-                _registry_down["since"] = now
-            remote_error = "registry_unreachable"
-            entry["check_error"] = remote_error
-        except Exception as e:
-            log.warning(f"[updates] Failed to check {container.name}: {e}")
-            entry["check_error"] = str(e)
-
-    if remote_error is None and _registry_down["since"] is not None:
-        log.info("[updates] registry reachable again")
-        _registry_down["since"] = None
-    return {
-        "checked": len(updates),
-        "updates_available": sum(1 for u in updates if u["has_update"]),
-        "updates_settling": sum(1 for u in updates if u.get("settling")),
-        "services": updates,
-        "check_error": remote_error,
-    }
+    with _updates_cache_lock:
+        cached = _updates_cache["result"]
+        if cached is not None and (now - _updates_cache["at"]) < UPDATE_CHECK_TTL_SECONDS:
+            return cached
+        result = _compute_updates(now)
+        _updates_cache["result"] = result
+        _updates_cache["at"] = time.time()
+        return result
 
 
 @app.post("/api/containers/{service_name}/pull", dependencies=[Depends(verify_internal_secret)])

@@ -140,6 +140,33 @@ def test_a_spouse_who_stops_being_a_parent_loses_it(couple, monkeypatch):
     assert couple["client"].get(BASE, headers=_as("alex")).status_code == 404
 
 
+# --- cycle-support: every couple member may ask, only the father gets data ---
+
+
+def test_mother_gets_available_false_instead_of_a_404(couple):
+    """The wife loads cycle-support on every page visit: 200 with
+    available:false/reason not_available, never a 404 (which warned on every load)."""
+    c = couple["client"]
+    resp = c.get(f"{BASE}/cycle-support", headers=_as("sam"))
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"available": False, "reason": "not_available"}
+
+
+def test_father_cycle_support_path_unchanged(couple):
+    """The husband still gets the existing opt-in result (wife is not opted in)."""
+    c = couple["client"]
+    resp = c.get(f"{BASE}/cycle-support", headers=_as("alex"))
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"available": False, "reason": "not_opted_in"}
+
+
+@pytest.mark.parametrize("caller", ["kid", "admin", "manager"])
+def test_outsiders_still_get_the_sealed_404_on_cycle_support(couple, caller):
+    """Non-couple callers get the same 404 as every Beloved route: the boundary is sealed."""
+    c = couple["client"]
+    assert c.get(f"{BASE}/cycle-support", headers=_as(caller)).status_code == 404
+
+
 # --- What is kept ---------------------------------------------------------------
 
 

@@ -201,3 +201,12 @@ async def test_redis_round_trip_and_raven_payload():
     assert raw is not None
     assert "job_abc123" in raw
 
+
+@pytest.mark.asyncio
+async def test_redis_load_save_require_redis_handle():
+    from services.gateway.curator_lessons import load_lessons_from_redis, save_lessons_to_redis
+
+    with pytest.raises(ValueError, match="redis is required"):
+        await load_lessons_from_redis(None)
+    with pytest.raises(ValueError, match="redis is required"):
+        await save_lessons_to_redis(None, [])

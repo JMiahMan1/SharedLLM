@@ -114,6 +114,20 @@ shared/family mailboxes, provider defaults).
 
 ### Recently closed (kept for traceability)
 
+- Curator pre-handover checks extended to more changed-file kinds
+  (`.curator/checks.json`, `scripts/check_changed.sh`,
+  `tests/unit/test_check_changed.py`): JSON (`*.json`), TOML (`*.toml`), and
+  shell (`*.sh`) syntax checks run on changed files. Owner: alpaca-curator.
+- Curator review-miss lesson record/render/Raven recall in repo
+  (`services/gateway/curator_lessons.py`,
+  `services/gateway/agent_loop.py`,
+  `services/gateway/tests/test_curator_lessons.py`,
+  `services/gateway/tests/test_curator_lessons_operator.py`): lessons can be
+  recorded, listed, rendered for briefs, and recalled by Raven
+  (`only='lessons'`); a repair is marked proven only with a failing-before
+  test. The idle look-back that files repair jobs automatically remains open.
+  Owner: alpaca-curator + gateway.
+
 - Social Workspace mode added (`services/ui/src/lib/workspaceModes.ts`,
   `services/workspace_runtime/main.py`, `services/ui/src/lib/workspaceModes.test.ts`)
   (2026-12-29): `social` added to `WORKSPACE_MODES` with label, hint, icon,
@@ -255,13 +269,13 @@ when a real decision is needed, and gets better from what it missed.
   stopped, and waiting for a free model is not reported as a problem.
 - **Pre-handover checks** (first piece done): `.curator/checks.json` and
   `scripts/check_changed.sh` run eslint (errors only) and `tsc -b` on changed
-  `services/ui` ts/tsx, `ruff check` on changed Python files, and the text-char
-  scan on every change. Still open: add more checks when new file kinds need them.
+  `services/ui` ts/tsx, `ruff check` on changed Python files, JSON/TOML/shell
+  syntax checks on changed `.json`/`.toml`/`.sh` files, and the text-char scan
+  on every change. Still open: add more checks when new file kinds need them.
 - **Learns from misses** (being built): lessons from reviews go into later
-  briefs. Review-miss lessons can be recorded/listed/rendered for briefs and
-  recalled by Raven (`only='lessons'`), and a repair is only proven with a
-  failing-before test. Next: wire the idle look-back over merged work to file
-  repair jobs automatically.
+  briefs. Next: wire the idle look-back over merged work to file repair jobs
+  automatically. (The in-repo record/list/render/brief and Raven-recall pieces,
+  and failing-before repair proof, are in place; see Recently closed.)
 
 ### MDM gaps (control_plane + gateway)
 

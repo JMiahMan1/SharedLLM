@@ -482,6 +482,8 @@ async def _redis_set(redis, key: str, value: str):
 async def load_lessons_from_redis(redis) -> list[LessonRecord]:
     """Load lessons from Redis. Returns [] when unset/empty. Fails fast on
     malformed stored content (so corruption is surfaced, not silently ignored)."""
+    if redis is None:
+        raise ValueError("redis is required")
     raw = await _redis_get(redis, RAVEN_LESSONS_REDIS_KEY)
     if raw is None:
         return []
@@ -494,6 +496,8 @@ async def load_lessons_from_redis(redis) -> list[LessonRecord]:
 
 async def save_lessons_to_redis(redis, lessons: Sequence[LessonRecord] | Sequence[Mapping[str, Any]]) -> list[LessonRecord]:
     """Persist validated lessons to Redis and return the normalized list."""
+    if redis is None:
+        raise ValueError("redis is required")
     normalized = [coerce_lesson(item) for item in lessons]
     # validate all before writing
     for item in normalized:
