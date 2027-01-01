@@ -1938,9 +1938,27 @@ async def _fuse_day(r, clean_id: str, day: str) -> int:
     return max(best_source, sum((await _fused_hours(r, clean_id, day)).values()))
 
 
+async def _deferred_notify_health_goal(clean_id: str, title: str, body: str, day: str) -> None:
+    """Send the step-goal notification in the background.
+
+    Notifications are best-effort: a failure here must not fail the request
+    that recorded the steps, so any error is logged and swallowed.
+    """
+    try:
+        await _send_notice(notify.notice(
+            clean_id, "health", title, body, link=notify.link("health", tab="fitness"), tag=f"steps:{day}",
+            once=f"step_goal:{day}", actions=[notify.view_action(notify.link("health", tab="fitness"))]))
+    except Exception as e:
+        log.warning(f"[Geo] Failed to send health goal notification: {e}")
+
+
 async def _store_fused_day(r, clean_id: str, day: str) -> int:
     """Store the day's fused total and announce the step goal the first time
-    today's total reaches it; returns the total."""
+    today's total reaches it; returns the total.
+
+    The goal notice is sent in a background task, never on the critical
+    response path: a slow or failing notify must not delay the steps sync.
+    """
     total = await _fuse_day(r, clean_id, day)
     await r.hset(f"geo:steps:{clean_id}", day, total)
     if day == _today_date().isoformat():
@@ -1948,9 +1966,7 @@ async def _store_fused_day(r, clean_id: str, day: str) -> int:
         key = health_notices.GOAL_SENT_KEY.format(user=clean_id, day=day)
         if total >= goal and await r.set(key, "1", ex=2 * 86400, nx=True):
             title, body = health_notices.goal_text(total, goal)
-            await _send_notice(notify.notice(
-                clean_id, "health", title, body, link=notify.link("health", tab="fitness"), tag=f"steps:{day}",
-                once=f"step_goal:{day}", actions=[notify.view_action(notify.link("health", tab="fitness"))]))
+            _spawn(_deferred_notify_health_goal(clean_id, title, body, day))
     return total
 
 

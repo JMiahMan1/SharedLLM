@@ -4090,26 +4090,28 @@ async def secure_logging_middleware(request: Request, call_next):
         )
     except TimeoutError as e:
         # A slow dependency timed out (or the client gave up mid-flight).
-        # One line, no traceback: a burst of concurrent timeouts used to
-        # fill the log with hundreds of ERROR lines for one slow minute.
+        # This is expected upstream slowness, not a gateway fault: one quiet
+        # line, no traceback, and a 504 with a short Retry-After so the client
+        # can retry. Identity routes keep their own route-level 503: they raise
+        # an HTTPException, which this handler never sees.
         error_id = uuid.uuid4().hex[:12]
-        log.error(
-            "[error_id=%s] Middleware timeout: %s %s: %s",
+        log.info(
+            "[error_id=%s] Upstream timeout: %s %s: %s",
             error_id,
             request.method,
             request.url.path,
-            e,
+            str(e)[:200],
         )
-        route_volume.record(request.method, _route_template(request), 500)
-        _run_in_background(emit_log("ERROR", f"RESPONSE {request.method} {request.url.path} -> 500 (TimeoutError) [error_id={error_id}]", _response_context(request)))
+        route_volume.record(request.method, _route_template(request), 504)
+        _run_in_background(emit_log("WARNING", f"RESPONSE {request.method} {request.url.path} -> 504 (TimeoutError) [error_id={error_id}]", _response_context(request)))
         return JSONResponse(
-            status_code=500,
+            status_code=504,
             content={
                 "status": "ERROR",
-                "message": "Internal Gateway Error",
+                "message": "Upstream service timeout",
                 "error_id": error_id,
             },
-            headers={"X-Error-Id": error_id},
+            headers={"X-Error-Id": error_id, "Retry-After": "10"},
         )
     except Exception as e:
         if isinstance(e, ClientDisconnect):

@@ -189,6 +189,14 @@ def test_active_hours_can_be_all_day():
 # ------------------------------------------------------------------- steps
 
 
+async def _flush_background_tasks():
+    """Wait for the background tasks the module spawned (goal notices)."""
+    import asyncio
+
+    while geo._BACKGROUND_TASKS:
+        await asyncio.gather(*list(geo._BACKGROUND_TASKS), return_exceptions=True)
+
+
 @pytest.mark.asyncio
 async def test_the_step_goal_is_announced_once_a_day(sent, monkeypatch):
     r = R()
@@ -201,6 +209,8 @@ async def test_the_step_goal_is_announced_once_a_day(sent, monkeypatch):
     await geo._store_fused_day(r, "leo", today)
     await r.hset("geo:steps_src:leo:phone", today, 9000)
     await geo._store_fused_day(r, "leo", today)
+    # The notice is sent from a background task, never on the critical path.
+    await _flush_background_tasks()
     assert len(sent) == 1
     notice = sent[0]
     assert notice["user"] == "leo" and notice["category"] == "health"
