@@ -353,7 +353,7 @@ def issuer_url(session: Session, *, for_discovery: bool = False) -> str:
         source = f"{ISSUER_SETTING} setting"
     if not raw:
         if for_discovery:
-            # Public discovery probe: issuer not configured at all → 404 Not Found
+            # Public discovery probe: issuer not configured at all -> 404 Not Found
             raise OAuthError(
                 "not_configured",
                 "The OIDC issuer URL is not configured. Jarvis Identity discovery is not available yet; "

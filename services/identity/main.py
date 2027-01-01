@@ -5751,7 +5751,7 @@ def oidc_discovery(session: Session = Depends(get_session)):
         return oauth.discovery_document(session, for_discovery=True)
     except oauth.OAuthError as exc:
         if exc.code == "not_configured":
-            # Issuer not configured at all: discovery not available → 404 Not Found
+            # Issuer not configured at all: discovery not available -> 404 Not Found
             return JSONResponse(
                 {
                     "error": "not_found",
@@ -5760,7 +5760,7 @@ def oidc_discovery(session: Session = Depends(get_session)):
                 status_code=404,
             )
         if exc.code == "temporarily_unavailable":
-            # Issuer configured but malformed: → 503 Service Unavailable
+            # Issuer configured but malformed: -> 503 Service Unavailable
             return JSONResponse(
                 {"error": exc.code, "error_description": exc.description or exc.code},
                 status_code=503,
