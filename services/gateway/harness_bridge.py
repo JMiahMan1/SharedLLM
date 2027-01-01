@@ -24,6 +24,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -872,6 +873,18 @@ _CURATOR_OPERATIONS = frozenset({
 })
 _CURATOR_HARNESSES = frozenset({"opencode", "pi", "claude-code", "codex", "antigravity"})
 
+#: Harnesses that use free/local models and are always available.
+#: Listed first so free models stay first as the brief requires.
+_CURATOR_FREE_HARNESSES = frozenset({"opencode", "pi"})
+
+#: Harnesses that use subscription models and require an explicit opt-in.
+_CURATOR_SUBSCRIPTION_HARNESSES = frozenset({"claude-code", "codex", "antigravity"})
+
+#: Environment variable enabling subscription harnesses.
+#: Comma-separated list of harness names to switch on; free harnesses never
+#: require this flag. Unset/empty means no subscription harness is enabled.
+_CURATOR_SUBSCRIPTION_HARNESSES_ENV = "CURATOR_SUBSCRIPTION_HARNESSES_ENABLED"
+
 #: A session record may state the harness that wrote it on a leading line,
 #: e.g. ``Harness: codex`` or ``- coding harness: pi``. Plain transcripts
 #: usually carry no marker; those count as shared history for every harness
@@ -896,6 +909,21 @@ def _session_harness(filename: str, content_head: str) -> str | None:
         if lowered.startswith(f"ses_{name}_") or lowered.startswith(f"ses_{name}-"):
             return name
     return None
+
+
+def _subscription_harnesses_enabled() -> frozenset[str]:
+    """Return the subscription harnesses explicitly switched on.
+
+    Reads ``CURATOR_SUBSCRIPTION_HARNESSES_ENABLED`` as a comma-separated list
+    of harness names. Free harnesses (opencode, pi) are always available and
+    never require this flag. Unset/empty means no subscription harness is
+    enabled.
+    """
+    raw = os.environ.get(_CURATOR_SUBSCRIPTION_HARNESSES_ENV, "").strip()
+    if not raw:
+        return frozenset()
+    enabled = {name.strip().lower() for name in raw.split(",") if name.strip()}
+    return frozenset(name for name in enabled if name in _CURATOR_SUBSCRIPTION_HARNESSES)
 
 
 def _curator_sessions_dirs() -> list[Path]:
@@ -1574,8 +1602,24 @@ async def delegate_to_curator(
     if clean_title:
         req_body["title"] = clean_title
     clean_harness = str(harness or "").strip().lower()
-    if clean_harness in _CURATOR_HARNESSES:
-        req_body["harness"] = clean_harness
+    if clean_harness not in _CURATOR_HARNESSES:
+        return _refused(
+            f"Unknown harness '{harness}'. Expected one of {sorted(_CURATOR_HARNESSES)}.",
+            delegated_from=source,
+        )
+    # Free models stay first: opencode and pi are always available. Subscription
+    # harnesses (claude-code, codex, antigravity) only work when explicitly
+    # switched on via CURATOR_SUBSCRIPTION_HARNESSES_ENABLED.
+    if clean_harness in _CURATOR_SUBSCRIPTION_HARNESSES:
+        enabled = _subscription_harnesses_enabled()
+        if clean_harness not in enabled:
+            return _refused(
+                f"Curator refused: harness '{harness}' uses a subscription and is not "
+                f"switched on. Set {_CURATOR_SUBSCRIPTION_HARNESSES_ENV} to enable it "
+                f"(free harnesses {sorted(_CURATOR_FREE_HARNESSES)} need no flag).",
+                delegated_from=source,
+            )
+    req_body["harness"] = clean_harness
 
     # Prior session history for the submitting harness, so the job can move
     # between harnesses and keep its history. Never added to the submit payload:

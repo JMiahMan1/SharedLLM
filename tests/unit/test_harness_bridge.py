@@ -334,8 +334,12 @@ async def test_submit_without_history_leaves_prior_fields_empty(tmp_path, monkey
 
 
 async def test_submit_for_new_harnesses(tmp_path, monkeypatch):
-    """Submitting a job for Claude Code, Codex, and Antigravity works."""
+    """Submitting a job for Claude Code, Codex, and Antigravity works when
+    the subscription harnesses are explicitly switched on."""
     monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+    monkeypatch.setenv(
+        hb._CURATOR_SUBSCRIPTION_HARNESSES_ENV, "claude-code,codex,antigravity"
+    )
 
     async def fake_curator_http(method, path, *, payload=None, timeout=15.0):
         assert method == "POST"
@@ -385,6 +389,9 @@ async def test_new_harnesses_support_full_workflow_with_history(tmp_path, monkey
         )
 
     monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+    monkeypatch.setenv(
+        hb._CURATOR_SUBSCRIPTION_HARNESSES_ENV, "claude-code,codex,antigravity"
+    )
 
     # 1. Shared harness list includes all five harnesses.
     assert "claude-code" in _CURATOR_HARNESSES
@@ -423,3 +430,104 @@ async def test_new_harnesses_support_full_workflow_with_history(tmp_path, monkey
         assert out["prior_session_count"] == len(expected)
         assert out["prior_sessions"] == expected
         assert "prior session" in out["summary"]
+
+
+async def test_free_harnesses_work_without_subscription_flag(tmp_path, monkeypatch):
+    """Free harnesses (opencode, pi) submit successfully with no subscription flag set."""
+    monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+    # Ensure no subscription env var is set.
+    monkeypatch.delenv(hb._CURATOR_SUBSCRIPTION_HARNESSES_ENV, raising=False)
+
+    async def fake_curator_http(method, path, *, payload=None, timeout=15.0):
+        assert method == "POST"
+        assert path == "/api/jobs"
+        return 200, {"job_id": f"job_{payload['harness']}", "state": "queued"}
+
+    monkeypatch.setattr(hb, "_curator_http", fake_curator_http)
+    creds = {"user": "curator-tester", "is_admin": True}
+
+    for harness in ["opencode", "pi"]:
+        out = json.loads(
+            await hb.delegate_to_curator(
+                "submit",
+                creds,
+                source_harness="chat",
+                worktree="wt-free",
+                brief="Do the non-private thing.",
+                harness=harness,
+                is_non_private_confirmed=True,
+            )
+        )
+        assert out["status"] == "SUCCESS", f"{harness} should succeed without subscription flag"
+        assert out["harness"] == harness
+
+
+async def test_subscription_harness_refused_without_flag(tmp_path, monkeypatch):
+    """Subscription harnesses (claude-code, codex, antigravity) are refused
+    when CURATOR_SUBSCRIPTION_HARNESSES_ENABLED is not set."""
+    monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+    monkeypatch.delenv(hb._CURATOR_SUBSCRIPTION_HARNESSES_ENV, raising=False)
+
+    async def fake_curator_http(method, path, *, payload=None, timeout=15.0):
+        # Should never be called because submission is refused before HTTP.
+        raise AssertionError("_curator_http should not be called for refused harness")
+
+    monkeypatch.setattr(hb, "_curator_http", fake_curator_http)
+    creds = {"user": "curator-tester", "is_admin": True}
+
+    for harness in ["claude-code", "codex", "antigravity"]:
+        out = json.loads(
+            await hb.delegate_to_curator(
+                "submit",
+                creds,
+                source_harness="chat",
+                worktree="wt-sub",
+                brief="Do the non-private thing.",
+                harness=harness,
+                is_non_private_confirmed=True,
+            )
+        )
+        assert out["status"] == "REFUSED", f"{harness} should be refused without subscription flag"
+        assert harness in str(out.get("error", ""))
+
+
+async def test_subscription_harness_works_when_partially_enabled(tmp_path, monkeypatch):
+    """Only the subscription harnesses listed in the env var are enabled."""
+    monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+    monkeypatch.setenv(hb._CURATOR_SUBSCRIPTION_HARNESSES_ENV, "claude-code")
+
+    async def fake_curator_http(method, path, *, payload=None, timeout=15.0):
+        assert method == "POST"
+        assert path == "/api/jobs"
+        return 200, {"job_id": f"job_{payload['harness']}", "state": "queued"}
+
+    monkeypatch.setattr(hb, "_curator_http", fake_curator_http)
+    creds = {"user": "curator-tester", "is_admin": True}
+
+    # claude-code is explicitly enabled.
+    out = json.loads(
+        await hb.delegate_to_curator(
+            "submit",
+            creds,
+            source_harness="chat",
+            worktree="wt-partial",
+            brief="Do the non-private thing.",
+            harness="claude-code",
+            is_non_private_confirmed=True,
+        )
+    )
+    assert out["status"] == "SUCCESS"
+
+    # codex is not listed, so it is refused.
+    out = json.loads(
+        await hb.delegate_to_curator(
+            "submit",
+            creds,
+            source_harness="chat",
+            worktree="wt-partial",
+            brief="Do the non-private thing.",
+            harness="codex",
+            is_non_private_confirmed=True,
+        )
+    )
+    assert out["status"] == "REFUSED"
