@@ -89,3 +89,24 @@ def test_private_chat_only_sender_can_edit_or_delete_own_message():
     assert denied_edit.reason == "not the sender"
     assert denied_delete.allowed is False
     assert denied_delete.reason == "not the sender"
+
+
+def test_private_chat_denies_when_participants_missing():
+    private = bound_private_chat(storage=object(), key_store=object())
+    parent = Actor(subject_id="sam", attributes={"family_role": "father"})
+
+    # Fail closed: without a confirmed participant list, no one gets access.
+    for resource in (None, {}, {"conversation_id": "c1"}):
+        for permission in (
+            Permission.READ_MESSAGES,
+            Permission.SEND_MESSAGE,
+            Permission.CREATE_CONVERSATION,
+            Permission.START_CALL,
+            Permission.JOIN_CALL,
+            Permission.END_CALL,
+            Permission.OFFER_DROP_IN,
+            Permission.ACCEPT_DROP_IN,
+        ):
+            decision = private.authorize(parent, permission, resource=resource)
+            assert decision.allowed is False, (permission, resource)
+            assert decision.reason == "participants required"
