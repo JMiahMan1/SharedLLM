@@ -1,4 +1,7 @@
 """Family calls are relayed in-app, not opened in Nextcloud Talk."""
+import asyncio
+import logging
+
 import pytest
 
 from services.gateway import calls
@@ -480,3 +483,41 @@ def test_peer_left_reason_unknown_for_older_clients(one_loop_client):
             kid_id = kid_welcome["self"]["id"]
             # Older clients don't send 'leave', so reason is 'lost'
             assert left["reason"] == "lost"
+
+
+# --- safe close after an explicit hang-up -----------------------------
+
+
+class _CloseFailingWebSocket:
+    """A minimal WebSocket stand-in: send_json records, close may raise."""
+
+    def __init__(self, close_error: Exception | None = None):
+        self.close_error = close_error
+        self.sent: list[dict[str, object]] = []
+
+    async def send_json(self, payload: dict[str, object]) -> None:
+        self.sent.append(payload)
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        if self.close_error is not None:
+            raise self.close_error
+
+
+def test_close_after_leave_swallows_disconnected_and_logs_no_warning(caplog):
+    """A close that raises WebSocketDisconnected is normal hang-up noise:
+    it is swallowed, the 'leaving' echo was still sent, and no warning is logged."""
+    ws = _CloseFailingWebSocket(
+        close_error=calls.WebSocketDisconnected("Cannot call 'send' once a close message has been sent.")
+    )
+    peer = calls.Peer(id="p1", room="family", username="mom", name="Mom", websocket=ws)
+    asyncio.run(calls._close_after_leave(peer))
+    assert ws.sent == [{"type": "leaving"}]
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_close_after_leave_propagates_unexpected_errors():
+    """A real unexpected error from close is not swallowed by the safe path."""
+    ws = _CloseFailingWebSocket(close_error=ValueError("something else entirely"))
+    peer = calls.Peer(id="p1", room="family", username="mom", name="Mom", websocket=ws)
+    with pytest.raises(ValueError, match="something else entirely"):
+        asyncio.run(calls._close_after_leave(peer))

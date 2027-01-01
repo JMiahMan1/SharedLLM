@@ -59,6 +59,13 @@ from typing import Any
 import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 
+try:
+    # Starlette >= 1.10: close/send after the peer closed raises WebSocketDisconnected
+    # (a RuntimeError subclass), which is not WebSocketDisconnect, so catch both.
+    from starlette.websockets import WebSocketDisconnected
+except ImportError:  # Starlette < 1.10 reports the same condition as a plain RuntimeError
+    WebSocketDisconnected = RuntimeError
+
 from services.gateway.config import IDENTITY_SVC, INTERNAL_SECRET
 
 log = logging.getLogger("gateway.calls")
@@ -496,6 +503,21 @@ async def _send(peer: Peer, payload: dict[str, Any]) -> None:
             await peer.websocket.send_json(payload)
     except Exception as e:  # a closed socket is normal during a call
         log.debug(f"[calls] could not send to {peer.id}: {type(e).__name__}: {e}")
+
+
+async def _close_after_leave(peer: Peer) -> None:
+    """Echo ``leaving`` and close with 1000 for an explicit hang-up.
+
+    A peer that has already gone away makes both fail with WebSocketDisconnect /
+    WebSocketDisconnected: that is normal hang-up noise, not a signalling
+    failure, so it is swallowed here. Anything else still reaches the endpoint's
+    outer handler and is logged.
+    """
+    try:
+        await _send(peer, {"type": "leaving"})
+        await peer.websocket.close(code=1000)
+    except (WebSocketDisconnect, WebSocketDisconnected):
+        pass
 
 
 async def _user_for_token(token: str) -> dict[str, Any] | None:
@@ -1051,8 +1073,7 @@ async def calls_websocket(
                 # An explicit hang-up: the app says so before it closes, so a brief
                 # connection drop (Wi-Fi to mobile) is told apart from a real hang-up.
                 peer.leaving = True
-                await _send(peer, {"type": "leaving"})
-                await websocket.close(code=1000)
+                await _close_after_leave(peer)
                 break
             if kind in ("offer", "answer", "ice", "auth"):
                 await hub.relay(peer, message)

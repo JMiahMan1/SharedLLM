@@ -212,7 +212,15 @@ async def report_beacon(request: Request):
     except HTTPException as exc:
         detail = str(exc.detail)
     if not registered:
-        log.warning("[beacon] %s's beacon not registered on the hub: %s", user, detail)
+        if detail.startswith(OTHER_DEVICE):
+            # A report from another owned device (a tablet, say) is expected:
+            # it is stored under its own per-device key and never replaces the
+            # phone's beacon, so it is not a problem. Log it quietly.
+            log.debug("[beacon] %s's beacon not registered on the hub: %s", user, detail)
+        else:
+            # Genuine misconfiguration: no phones, ambiguous phones, a hub
+            # refusal, or a hub error. Keep the honest warning.
+            log.warning("[beacon] %s's beacon not registered on the hub: %s", user, detail)
 
     record = {**report, "reported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
               "hub_registered": registered, "hub_detail": detail or None}
