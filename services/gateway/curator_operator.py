@@ -652,6 +652,26 @@ TOOL_SCHEMA: dict[str, ToolSpec] = {
             policy="read_only",
             args={"max_items": "Max lessons to include (1-20, default 10)."},
         ),
+        ToolSpec(
+            name="curator.list_repair_candidates",
+            description="List merged review-miss lessons that still need repair (open repair, no proof). Used by the idle look-back to pick what to repair next.",
+            policy="read_only",
+            args={"max_items": "Max candidates to return (1-50, default 20)."},
+        ),
+        ToolSpec(
+            name="curator.mark_repair_proven",
+            description="Mark a review-miss lesson as repaired. Requires proof: a failing-before test, its evidence, and the repair commit. Never marks proven without that proof.",
+            policy="draft",
+            args={
+                "lesson_id": "Lesson id to mark repaired.",
+                "failing_test": "Test name/command that failed before the fix.",
+                "failing_test_evidence": "Output/log proving it failed before the fix.",
+                "repair_commit": "Commit that fixed the miss.",
+                "repair_job_id": "Curator job id that performed the repair (optional).",
+                "notes": "Short note (optional).",
+            },
+            required=("lesson_id", "failing_test", "failing_test_evidence", "repair_commit"),
+        ),
     )
 }
 
@@ -1624,6 +1644,44 @@ async def _exec_lessons_for_brief(args: dict[str, Any], *, user: str) -> tuple[s
     }
 
 
+async def _exec_list_repair_candidates(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
+    max_items = max(1, min(50, _int_value(args.get("max_items", 20), 20)))
+    lessons = await _lessons.load_lessons_from_redis(_redis())
+    candidates = _lessons.select_repair_candidates(lessons, merged_only=True)
+    items = [item.to_dict() for item in candidates[:max_items]]
+    return "ok", {
+        "candidates": items,
+        "count": len(items),
+        "total_open_merged": len(candidates),
+    }
+
+
+async def _exec_mark_repair_proven(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
+    lesson_id = str(args.get("lesson_id") or "").strip()
+    if not lesson_id:
+        raise OperatorError("Missing required arguments: lesson_id")
+    lessons = await _lessons.load_lessons_from_redis(_redis())
+    by_id = {item.id: item for item in lessons}
+    target = by_id.get(lesson_id)
+    if target is None:
+        raise OperatorError(f"Unknown lesson_id: {lesson_id}")
+    proven = _lessons.mark_repair_proven(
+        target,
+        failing_test=str(args.get("failing_test") or ""),
+        failing_test_evidence=str(args.get("failing_test_evidence") or ""),
+        repair_commit=str(args.get("repair_commit") or ""),
+        repair_job_id=str(args.get("repair_job_id") or ""),
+        notes=str(args.get("notes") or ""),
+    )
+    by_id[proven.id] = proven
+    saved = await _lessons.save_lessons_to_redis(_redis(), list(by_id.values()))
+    return "ok", {
+        "lesson": proven.to_dict(),
+        "count": len(saved),
+        "open_count": sum(1 for item in saved if item.repair.status != "proven"),
+    }
+
+
 _EXECUTORS: dict[str, Callable[[dict[str, Any], Any], Awaitable[tuple[str, dict[str, Any]]]]] = {
     "curator.list_jobs": _exec_list_jobs,
     "curator.inspect_job": _exec_inspect_job,
@@ -1645,6 +1703,8 @@ _EXECUTORS: dict[str, Callable[[dict[str, Any], Any], Awaitable[tuple[str, dict[
     "curator.record_lesson": _exec_record_lesson,
     "curator.list_lessons": _exec_list_lessons,
     "curator.lessons_for_brief": _exec_lessons_for_brief,
+    "curator.list_repair_candidates": _exec_list_repair_candidates,
+    "curator.mark_repair_proven": _exec_mark_repair_proven,
 }
 
 assert set(_EXECUTORS) == TOOL_NAMES, "every tool needs exactly one executor"
