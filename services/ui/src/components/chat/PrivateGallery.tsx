@@ -431,7 +431,11 @@ export default function PrivateGallery({
   const [collageLoading, setCollageLoading] = useState(false);
   const [collageSaving, setCollageSaving] = useState(false);
 
-  const [showVideoStudio, setShowVideoStudio] = useState(() => hasOpenVideoSession(token));
+  // The studio never opens itself on mount: a leftover session used to hijack
+  // the whole gallery behind a full-screen panel, so remounts (Android rebuilds
+  // the web view during the file picker) landed people in the studio instead of
+  // their pictures. Sessions resume through the studio's own open button.
+  const [showVideoStudio, setShowVideoStudio] = useState(false);
   const [videoPictures, setVideoPictures] = useState<Array<{ id: number; url: string; name: string }>>([]);
   const [videoLoading, setVideoLoading] = useState(false);
   const [videoSaving, setVideoSaving] = useState(false);

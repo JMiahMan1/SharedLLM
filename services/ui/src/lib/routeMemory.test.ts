@@ -40,6 +40,23 @@ describe('route memory', () => {
     expect(replaced).not.toHaveBeenCalled();
   });
 
+  it('never remembers an action url, and never restores a saved one', () => {
+    // ``?answer=<room>`` joins a call on open; remembering it would re-run the
+    // call on every rebuilt web view.
+    rememberRoute('/family', '?answer=room&video=1', '');
+    rememberRoute('/family', '', '#answer=room');
+    expect(window.localStorage.getItem('jarvis_last_route')).toBeNull();
+
+    // Devices that already saved an action url before this rule must not
+    // restore it either.
+    window.localStorage.setItem('jarvis_last_route', '/family?answer=room&video=1');
+    const replaced = vi.fn();
+    vi.stubGlobal('history', { replaceState: replaced });
+    restoreBootRoute();
+    expect(replaced).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('jarvis_last_route')).toBe('/family?answer=room&video=1');
+  });
+
   it('never restores excluded or unsafe routes', () => {
     window.localStorage.setItem('jarvis_last_route', '/settings');
     const replaced = vi.fn();

@@ -148,7 +148,7 @@ export default function PrivateGalleryImport({
             type="file"
             accept="image/*"
             multiple
-            className="hidden"
+            className="sr-only"
             data-testid="private-import-phone-input"
             onChange={(event) => {
               const files = Array.from(event.target.files ?? []);
@@ -161,7 +161,7 @@ export default function PrivateGalleryImport({
             type="file"
             accept="image/*,.zip,application/zip"
             multiple
-            className="hidden"
+            className="sr-only"
             data-testid="private-import-between-input"
             onChange={(event) => {
               const files = Array.from(event.target.files ?? []);

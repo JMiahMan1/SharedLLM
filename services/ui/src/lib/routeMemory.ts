@@ -18,9 +18,19 @@ function excluded(path: string): boolean {
   return base.startsWith('/oauth');
 }
 
+/**
+ * A URL that carries an action, not a place. ``?answer=<room>`` joins a call
+ * the moment the page opens; remembering it would re-run the action on every
+ * rebuilt web view, so such URLs are never remembered and never restored.
+ */
+function isActionUrl(parts: Array<string | undefined>): boolean {
+  return parts.some((part) => typeof part === 'string' && part.includes('answer='));
+}
+
 export function rememberRoute(path: string, search: string, hash: string): void {
   try {
     if (excluded(path)) return;
+    if (isActionUrl([search, hash])) return;
     if ((path.replace(/\/+$/, '') || '/') === '/' && !search && !hash) return;
     window.localStorage.setItem(ROUTE_KEY, `${path}${search}${hash}`);
   } catch {
@@ -34,6 +44,7 @@ export function restoreBootRoute(): void {
     if (window.location.search || window.location.hash) return;
     const saved = window.localStorage.getItem(ROUTE_KEY);
     if (!saved || !saved.startsWith('/') || saved.startsWith('//')) return;
+    if (isActionUrl([saved])) return;
     const base = saved.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';
     if (base === '/' || excluded(base)) return;
     window.history.replaceState(null, '', saved);
