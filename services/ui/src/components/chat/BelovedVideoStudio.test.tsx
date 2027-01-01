@@ -31,6 +31,8 @@ const photos: BelovedVideoPhoto[] = [
   { url: HILL, name: 'On the hill' },
 ];
 const threePhotos: BelovedVideoPhoto[] = [...photos, { url: FIELD, name: 'In the field' }];
+// One group per spouse: each a data URL the gateway forwards as base64.
+const FACES = [[LAKE], [HILL]];
 
 async function open(list: BelovedVideoPhoto[] = photos) {
   const onCancel = vi.fn();
@@ -38,7 +40,7 @@ async function open(list: BelovedVideoPhoto[] = photos) {
     void _result;
     void _dest;
   });
-  render(<BelovedVideoStudio photos={list} onCancel={onCancel} onMake={onMake} />);
+  render(<BelovedVideoStudio photos={list} faceProfiles={FACES} onCancel={onCancel} onMake={onMake} />);
   await waitFor(() => expect(screen.getByTestId('beloved-video-prompt')).toBeEnabled());
   fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Move naturally' } });
   await waitFor(() => expect(screen.getByTestId('beloved-video-make')).toBeEnabled());
@@ -76,9 +78,12 @@ describe('BelovedVideoStudio', () => {
       prompt: 'She waves and laughs',
       output_format: 'video',
       duration_seconds: 8,
+      frames: 193,
+      size: '608x400',
       ephemeral: true,
       finish: 'smooth',
       ref_images: [LAKE, HILL],
+      face_profiles: FACES,
     });
     expect(screen.getByTestId('beloved-video-preview').tagName).toBe('VIDEO');
     // Video preview has required attributes for inline playback and poster frame.
@@ -128,6 +133,33 @@ describe('BelovedVideoStudio', () => {
     fireEvent.click(screen.getByTestId('beloved-video-close'));
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onMake).not.toHaveBeenCalled();
+  });
+
+  it('starts a single couple photo from its exact faces by default', async () => {
+    await open([photos[0]]);
+    expect(screen.getByTestId('beloved-video-start-from-photo')).toBeChecked();
+    fireEvent.click(screen.getByTestId('beloved-video-make'));
+    await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+    expect(createVideoJob.mock.calls[0][0]).toMatchObject({
+      mode: 'reference',
+      start_image: LAKE,
+      face_profiles: FACES,
+    });
+    expect(createVideoJob.mock.calls[0][0].ref_images).toBeUndefined();
+  });
+
+  it('can recompose a single couple photo instead of starting from it', async () => {
+    await open([photos[0]]);
+    fireEvent.click(screen.getByTestId('beloved-video-start-from-photo'));
+    expect(screen.getByTestId('beloved-video-start-from-photo')).not.toBeChecked();
+    fireEvent.click(screen.getByTestId('beloved-video-make'));
+    await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+    expect(createVideoJob.mock.calls[0][0]).toMatchObject({
+      mode: 'reference',
+      ref_images: [LAKE],
+      face_profiles: FACES,
+    });
+    expect(createVideoJob.mock.calls[0][0].start_image).toBeUndefined();
   });
 
   it('sends the keyframes in the order shown', async () => {
@@ -270,7 +302,7 @@ describe('BelovedVideoStudio', () => {
     const onCancel = vi.fn();
     const onMake = vi.fn();
 
-    const first = render(<BelovedVideoStudio token={token} photos={keyedPhotos} onCancel={onCancel} onMake={onMake} />);
+    const first = render(<BelovedVideoStudio token={token} photos={keyedPhotos} faceProfiles={FACES} onCancel={onCancel} onMake={onMake} />);
     fireEvent.click(screen.getByTestId('beloved-video-mode-keyframes'));
     fireEvent.click(screen.getByRole('button', { name: 'Move picture 1 later' }));
     fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Smooth dusk transition' } });
@@ -285,7 +317,7 @@ describe('BelovedVideoStudio', () => {
     resolveJob(videoDone);
 
     // Coming back and unlocking remounts the studio with the exact same prompt, mode, order, and finished preview.
-    render(<BelovedVideoStudio token={token} photos={keyedPhotos} onCancel={onCancel} onMake={onMake} />);
+    render(<BelovedVideoStudio token={token} photos={keyedPhotos} faceProfiles={FACES} onCancel={onCancel} onMake={onMake} />);
     await waitFor(() => expect(screen.getByTestId('beloved-video-preview')).toBeInTheDocument());
     expect(screen.getByTestId('beloved-video-prompt')).toHaveValue('Smooth dusk transition');
     expect(screen.getByTestId('beloved-video-mode-keyframes')).toHaveAttribute('aria-pressed', 'true');
@@ -304,7 +336,7 @@ describe('BelovedVideoStudio', () => {
       audio_prompt: '',
     });
 
-    render(<BelovedVideoStudio photos={photos} onCancel={vi.fn()} onMake={vi.fn()} />);
+    render(<BelovedVideoStudio photos={photos} faceProfiles={FACES} onCancel={vi.fn()} onMake={vi.fn()} />);
     fireEvent.click(screen.getByTestId('beloved-video-mode-keyframes'));
     fireEvent.click(screen.getByTestId('beloved-video-suggest'));
 
@@ -336,11 +368,8 @@ describe('BelovedVideoStudio', () => {
     );
   });
 
-  describe('face profiles', () => {
-    // One group per spouse: each a data URL the gateway forwards as base64.
-    const faces = [[LAKE], [HILL]];
-
-    async function openWithFaces() {
+  describe('face profiles and live add-ons', () => {
+    async function openWithFaces(faces = FACES) {
       const onCancel = vi.fn();
       const onMake = vi.fn();
       render(<BelovedVideoStudio photos={photos} faceProfiles={faces} onCancel={onCancel} onMake={onMake} />);
@@ -349,9 +378,20 @@ describe('BelovedVideoStudio', () => {
       return { onCancel, onMake };
     }
 
-    it('shows no face toggle when the couple has not saved profiles', async () => {
-      await open();
+    it('blocks a clip and explains why when both saved face profiles are missing', async () => {
+      render(<BelovedVideoStudio photos={photos} onCancel={vi.fn()} onMake={vi.fn()} />);
+      fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Move naturally' } });
+      expect(screen.getByTestId('beloved-video-faces-required')).toHaveTextContent('Save both face profiles');
+      expect(screen.getByTestId('beloved-video-make')).toBeDisabled();
+      expect(screen.getByTestId('beloved-video-suggest')).toBeDisabled();
       expect(screen.queryByTestId('beloved-video-faces')).not.toBeInTheDocument();
+    });
+
+    it('blocks a clip when only one face profile group is available', async () => {
+      render(<BelovedVideoStudio photos={photos} faceProfiles={[[LAKE]]} onCancel={vi.fn()} onMake={vi.fn()} />);
+      fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Move naturally' } });
+      expect(screen.getByTestId('beloved-video-faces-required')).toBeInTheDocument();
+      expect(screen.getByTestId('beloved-video-make')).toBeDisabled();
     });
 
     it('waits for saved face profiles before allowing a clip to start', async () => {
@@ -363,39 +403,73 @@ describe('BelovedVideoStudio', () => {
       fireEvent.change(screen.getByTestId('beloved-video-prompt'), { target: { value: 'Move naturally' } });
       expect(screen.getByTestId('beloved-video-faces-loading')).toBeInTheDocument();
       expect(screen.getByTestId('beloved-video-make')).toBeDisabled();
+      expect(screen.getByTestId('beloved-video-suggest')).toBeDisabled();
       view.rerender(
-        <BelovedVideoStudio photos={photos} faceProfiles={faces} onCancel={onCancel} onMake={onMake} />,
+        <BelovedVideoStudio photos={photos} faceProfiles={FACES} onCancel={onCancel} onMake={onMake} />,
       );
       await waitFor(() => expect(screen.getByTestId('beloved-video-make')).toBeEnabled());
       expect(screen.queryByTestId('beloved-video-faces-loading')).not.toBeInTheDocument();
-      expect(screen.getByTestId('beloved-video-faces')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('beloved-video-faces-ready')).toHaveTextContent('both of you');
+      expect(screen.queryByTestId('beloved-video-faces')).not.toBeInTheDocument();
     });
 
-    it('uses saved face profiles by default and sends them with the job', async () => {
+    it('always sends both saved face profiles with the job', async () => {
       await openWithFaces();
-      const toggle = screen.getByTestId('beloved-video-faces');
-      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('beloved-video-faces-ready')).toBeInTheDocument();
       fireEvent.click(screen.getByTestId('beloved-video-make'));
       await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
-      expect(createVideoJob.mock.calls[0][0]).toMatchObject({ face_profiles: faces });
+      expect(createVideoJob.mock.calls[0][0]).toMatchObject({ face_profiles: FACES });
     });
 
-    it('leaves the face profiles out when they are turned off', async () => {
-      await openWithFaces();
-      const toggle = screen.getByTestId('beloved-video-faces');
-      fireEvent.click(toggle);
-      expect(toggle).toHaveAttribute('aria-pressed', 'false');
-      fireEvent.click(screen.getByTestId('beloved-video-make'));
-      await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
-      expect(createVideoJob.mock.calls[0][0].face_profiles).toBeUndefined();
-    });
-
-    it('offers the saved face profiles to the prompt suggestions too', async () => {
+    it('offers both saved face profiles to prompt suggestions too', async () => {
       suggestVideoPrompt.mockResolvedValue({ status: 'SUCCESS', prompt: 'A warm wave on the porch.' });
       await openWithFaces();
       fireEvent.click(screen.getByTestId('beloved-video-suggest'));
       await waitFor(() => expect(suggestVideoPrompt).toHaveBeenCalled());
-      expect(suggestVideoPrompt.mock.calls[0][0]).toMatchObject({ face_profiles: faces });
+      expect(suggestVideoPrompt.mock.calls[0][0]).toMatchObject({ face_profiles: FACES });
+    });
+
+    it('shows live add-ons and warnings from prompt suggestions and sends selected add-ons with the job', async () => {
+      suggestVideoPrompt.mockResolvedValueOnce({
+        status: 'SUCCESS',
+        prompt: 'A gentle golden-hour kiss by the lake.',
+        suggested_duration: 4,
+        duration_reason: 'Matched a natural beat.',
+        directions: [{ label: 'Natural', prompt: 'A gentle golden-hour kiss by the lake.' }],
+        audio_prompt: '',
+        lora: ['kiss_addon', 'motion_addon'],
+        lora_details: [
+          { name: 'kiss_addon', label: 'Warm Kiss', about: 'A gentle kiss.', strength: 0.7, words: 'soft cue' },
+          { name: 'motion_addon', label: 'Smooth Motion', about: 'Natural motion.', strength: 0.6, words: '' },
+        ],
+        warnings: ['Requested add-on "gone_addon" is not available and was skipped.'],
+      });
+      await openWithFaces();
+      fireEvent.click(screen.getByTestId('beloved-video-suggest'));
+      await waitFor(() => expect(screen.getByTestId('beloved-video-addons')).toBeInTheDocument());
+      expect(screen.getByTestId('beloved-video-addon-kiss_addon')).toHaveTextContent('Warm Kiss');
+      expect(screen.getByTestId('beloved-video-addon-motion_addon')).toHaveTextContent('Smooth Motion');
+      expect(screen.getByTestId('beloved-video-addon-warnings')).toHaveTextContent('gone_addon');
+      fireEvent.click(screen.getByTestId('beloved-video-make'));
+      await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+      expect(createVideoJob.mock.calls[0][0]).toMatchObject({
+        face_profiles: FACES,
+        lora: ['kiss_addon', 'motion_addon'],
+      });
+    });
+
+    it('shows selected add-ons and warnings returned by the finished job', async () => {
+      createVideoJob.mockResolvedValueOnce({
+        ...videoDone,
+        lora: ['kiss_addon'],
+        lora_details: [{ name: 'kiss_addon', label: 'Warm Kiss', about: 'A gentle kiss.', strength: 0.7 }],
+        warnings: ['A requested add-on was unavailable.'],
+      });
+      await openWithFaces();
+      fireEvent.click(screen.getByTestId('beloved-video-make'));
+      await waitFor(() => expect(screen.getByTestId('beloved-video-preview')).toBeInTheDocument());
+      expect(screen.getByTestId('beloved-video-addon-kiss_addon')).toHaveTextContent('Warm Kiss');
+      expect(screen.getByTestId('beloved-video-addon-warnings')).toHaveTextContent('unavailable');
     });
 
     it('lets the couple choose a softer finish for their private scene', async () => {

@@ -110,6 +110,15 @@ class User(SQLModel, table=True):  # type: ignore
     skylight_pass_enc: str | None = None
     git_token_enc: str | None = None
     huggingface_token_enc: str | None = None
+    # Per-user social publishing credentials (Fernet-encrypted tokens).
+    # Instagram (Graph API / IG User) is primary; Facebook Page and Threads are
+    # adapter-ready so the same storage shape supports them without a migration.
+    instagram_account_id: str | None = None
+    instagram_access_token_enc: str | None = None
+    facebook_page_id: str | None = None
+    facebook_access_token_enc: str | None = None
+    threads_user_id: str | None = None
+    threads_access_token_enc: str | None = None
     # abuse.ch Auth-Key for app vetting's MalwareBazaar lookups (docs/APP_VETTING.md).
     # The system default user's key is the household default: it applies to
     # everyone who has not set their own, with no grant needed.

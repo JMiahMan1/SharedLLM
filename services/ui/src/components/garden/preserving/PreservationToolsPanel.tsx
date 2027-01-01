@@ -1,12 +1,13 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { ChefHat, Waves, Flame, FlaskConical, ShoppingCart } from 'lucide-react';
+import { ChefHat, Waves, Flame, FlaskConical, ShoppingCart, Warehouse } from 'lucide-react';
 import { CanningTool } from './CanningTool';
 import { FermentationTool } from './FermentationTool';
 import { DryingTool } from './DryingTool';
 import { TincturesOilsTool } from './TincturesOilsTool';
 import { ShoppingTool } from './ShoppingTool';
+import { CuringTrackerTool } from './CuringTrackerTool';
 
-type ToolId = 'canning' | 'fermentation' | 'drying' | 'tinctures' | 'shopping';
+type ToolId = 'canning' | 'fermentation' | 'drying' | 'tinctures' | 'curing' | 'shopping';
 
 // Each tool's <h2> carries one of these ids so focus can move into the opened
 // tool and back to the chooser for keyboard and screen reader users.
@@ -15,6 +16,7 @@ const TOOL_HEADING_ID: Record<ToolId, string> = {
   fermentation: 'fermentation-heading',
   drying: 'drying-heading',
   tinctures: 'tinctures-heading',
+  curing: 'curing-heading',
   shopping: 'shopping-heading',
 };
 
@@ -23,6 +25,7 @@ const TOOL_CARDS: { id: ToolId; icon: typeof ChefHat; title: string; description
   { id: 'fermentation', icon: Waves, title: 'Ferment', description: 'Salt and water for sauerkraut and dill pickles' },
   { id: 'drying', icon: Flame, title: 'Dry', description: 'Heat and time for herbs and jerky, and how to tell they are done' },
   { id: 'tinctures', icon: FlaskConical, title: 'Tinctures & oils', description: 'How much to use, and the day to strain' },
+  { id: 'curing', icon: Warehouse, title: 'Cure', description: 'Track garlic, onions, potatoes and squash while they cure' },
   { id: 'shopping', icon: ShoppingCart, title: 'Shopping list', description: 'Jars, lids and more, straight to your family list' },
 ];
 
@@ -89,6 +92,8 @@ export function PreservationToolsPanel({ onAddSupplies }: { onAddSupplies: (item
         return <DryingTool onBack={handleBack} />;
       case 'tinctures':
         return <TincturesOilsTool onBack={handleBack} />;
+      case 'curing':
+        return <CuringTrackerTool onBack={handleBack} />;
       case 'shopping':
         return <ShoppingTool onBack={handleBack} onAddSupplies={onAddSupplies} />;
       default:

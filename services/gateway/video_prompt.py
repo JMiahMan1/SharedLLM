@@ -111,8 +111,11 @@ _DEFAULT_STITCH_SYSTEM = (
     "When audio is enabled, audio_prompt is one sentence describing ambient sound and natural dialogue if "
     "appropriate; otherwise empty string.\n"
     "When available video add-ons are listed, set lora to an array of zero to three exact add-on names "
-    "whose metadata genuinely matches the scene and requested finish; never invent names, and return an "
-    "empty array when none fit.\n"
+    "whose live metadata genuinely matches the scene, requested finish, or the user's explicit request; "
+    "never invent names, and return an empty array when none fit. When you choose an add-on, write the "
+    "prompt and directions so the action, motion, framing, and details described by its metadata happen "
+    "in the scene, and keep its live trigger phrase consistent with the prompt. Never sanitize, censor, "
+    "or tone down requested intimacy or add-on features.\n"
     "Keep one married couple: one woman and one man, the woman is the wife and the man is the husband. "
     "Never include, add, or keep any other person, duplicates, or extra limbs; never write same-sex kissing "
     "or a same-sex couple. Keep identities and place consistent from shot to shot. Use natural clothing, "
@@ -353,6 +356,26 @@ async def describe_photo(
     return f"Photo {index + 1}"
 
 
+def _loras_system_instructions(catalog: list[dict[str, Any]]) -> str:
+    """Dynamic add-on contract appended even when a local stitch override omits it."""
+    from services.gateway import video_loras
+
+    lines = [
+        "Video add-on contract (always applies, even if the rest of this prompt does not mention add-ons):",
+        "Always include a `lora` field in the JSON object: an array of zero to three exact add-on names from the live catalog, or [] when none apply.",
+        "Choose an add-on when the user's scene direction explicitly asks for it, or when its live metadata genuinely matches the scene and finish.",
+        "Never invent an add-on name. If the user asks for something not listed, use only listed add-ons that genuinely fit; otherwise return [].",
+        "When you choose an add-on, write the prompt and each direction so the action, motion, framing, and details described by its metadata actually happen in the scene. Keep any live trigger phrase from its metadata consistent with the prompt.",
+        "Use the full expressive range requested by the active romance level. Never sanitize, censor, tone down, or omit requested intimacy or add-on features.",
+    ]
+    if not catalog:
+        lines.append("Available live video add-ons for this model: none. Return `lora: []`.")
+        return "\n".join(lines)
+    lines.append('Available live video add-ons (name, label, description, default strength, trigger phrase):')
+    lines.append(video_loras.format_catalog_for_prompt(catalog))
+    return "\n".join(lines)
+
+
 async def suggest_video_prompt(
     client: aiohttp.ClientSession,
     *,
@@ -475,11 +498,14 @@ async def suggest_video_prompt(
     if catalog:
         user_lines.append(
             "Available video add-ons from live metadata (choose zero to three whose descriptions genuinely "
-            "fit the scene and finish; exact names only, never invent one):"
+            "fit the scene and finish, or that the user's direction asks for; exact names only, never invent one):"
         )
         user_lines.append(video_loras.format_catalog_for_prompt(catalog))
 
-    stitch_system = f"{_STITCH_SYSTEM}\n\nRomance level guidance ({level}, {ROMANCE_LEVEL_NAMES[level]}): {ROMANCE_LEVELS[level]}"
+    stitch_system = (
+        f"{_STITCH_SYSTEM}\n\nRomance level guidance ({level}, {ROMANCE_LEVEL_NAMES[level]}): {ROMANCE_LEVELS[level]}"
+        f"\n\n{_loras_system_instructions(catalog)}"
+    )
     stitch_messages = [
         {"role": "system", "content": stitch_system},
         {"role": "user", "content": "\n".join(user_lines)},
@@ -555,20 +581,23 @@ async def suggest_video_prompt(
     audio_prompt = _clean_text(parsed.get("audio_prompt") if parsed else "", 240) if with_audio else ""
 
     chosen_loras: list[str] = []
+    chosen_details: list[dict[str, Any]] = []
+    warnings: list[str] = []
     if catalog:
         raw_loras = parsed.get("lora") if parsed else None
-        validated = video_loras.validate_selected_loras(raw_loras, catalog)
-        if validated:
-            chosen_loras = validated
-        elif isinstance(raw_loras, list) and not raw_loras:
-            chosen_loras = []
-        else:
+        validation = video_loras.validate_lora_selection(raw_loras, catalog)
+        warnings.extend(str(item) for item in validation.get("warnings", []) if item)
+        if validation["names"]:
+            chosen_loras = validation["names"]
+            chosen_details = validation["details"]
+        elif raw_loras is None or not (isinstance(raw_loras, list) and len(raw_loras) == 0):
             chosen_loras = video_loras.choose_video_loras(
                 catalog,
                 f"{prompt} {current_prompt.strip()}".strip(),
                 finish=finish_value,
                 with_faces=bool(face_profiles),
             )
+            chosen_details = video_loras.lora_details_for_names(catalog, chosen_loras)
 
     return {
         "status": "SUCCESS",
@@ -579,4 +608,6 @@ async def suggest_video_prompt(
         "audio_prompt": audio_prompt,
         "photo_descriptions": descriptions,
         "lora": chosen_loras,
+        "lora_details": chosen_details,
+        "warnings": warnings,
     }

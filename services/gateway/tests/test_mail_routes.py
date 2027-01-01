@@ -538,3 +538,68 @@ def test_marked_changes_lead_from_one_text_to_the_other(before, after):
 ])
 def test_a_correction_is_fine_and_a_changed_fact_is_not(before, after, changed):
     assert writing_help._changed_fact(before, after) == changed
+
+
+# --- /api/mail/mailcow/history (admin overview history proxy) ----------------
+
+
+def test_mailcow_history_requires_auth(monkeypatch):
+    """No Bearer token: 401 before telemetry is asked anything."""
+
+    async def nobody(_key: str):
+        return None
+
+    monkeypatch.setattr(gateway_main, "_resolve_strict_identity", nobody)
+    anon = TestClient(gateway_main.app)
+    resp = anon.get("/api/mail/mailcow/history")
+    assert resp.status_code == 401
+
+
+def test_mailcow_history_forwards_period_and_user(client, http):
+    """The period picker's choice reaches telemetry; the caller is the X-User-Id."""
+    state, seen = http
+    state["response"] = _Response(200, {"status": "SUCCESS", "period": "week", "points": []})
+    resp = client.get("/api/mail/mailcow/history", params={"period": "week"})
+    assert resp.status_code == 200
+    assert resp.json()["period"] == "week"
+    row = seen[0]
+    assert row["method"] == "GET"
+    assert row["url"].endswith("/api/telemetry/mailcow/history")
+    assert row["params"] == {"period": "week"}
+    assert row["headers"]["X-User-Id"] == "testuser"
+    assert row["headers"]["X-Internal-Secret"]
+
+
+def test_mailcow_history_defaults_to_day(client, http):
+    """No period given means the day window, not a wider one."""
+    state, seen = http
+    state["response"] = _Response(200, {"status": "SUCCESS", "period": "day", "points": []})
+    resp = client.get("/api/mail/mailcow/history")
+    assert resp.status_code == 200
+    assert seen[0]["params"] == {"period": "day"}
+
+
+def test_mailcow_history_90day_is_forwarded(client, http):
+    state, seen = http
+    state["response"] = _Response(200, {"status": "SUCCESS", "period": "90day", "points": []})
+    resp = client.get("/api/mail/mailcow/history", params={"period": "90day"})
+    assert resp.status_code == 200
+    assert seen[0]["params"] == {"period": "90day"}
+
+
+def test_mailcow_history_upstream_forbidden_passes_through(client, http):
+    """Telemetry's 403 (not a may_manage user) reaches the caller unchanged."""
+    state, _seen = http
+    state["response"] = _Response(403, {"detail": "Only an admin or a parent can view MailCow history"})
+    resp = client.get("/api/mail/mailcow/history", params={"period": "day"})
+    assert resp.status_code == 403
+    assert "admin" in resp.json()["detail"].lower()
+
+
+def test_mailcow_history_telemetry_down_is_a_503(client, http):
+    """Telemetry unreachable: a 503 that names no host, never a stack trace."""
+    state, _seen = http
+    state["response"] = OSError("connection refused: http://telemetry.invalid:11438")
+    resp = client.get("/api/mail/mailcow/history", params={"period": "day"})
+    assert resp.status_code == 503
+    assert "telemetry.invalid" not in resp.text

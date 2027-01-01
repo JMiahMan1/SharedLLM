@@ -81,7 +81,7 @@ function helpDialog(reduceMotion: boolean, onClose: () => void) {
                 {shortcut.keys.map((key) => (
                   <kbd
                     key={key}
-                    className="min-w-7 rounded-md border border-white/15 bg-white/5 px-1.5 py-0.5 text-center text-[11px] font-semibold text-slate-200"
+                    className="min-w-7 rounded-md border border-white/15 bg-white/5 px-1.5 py-0.5 text-center text-xs font-semibold text-slate-200"
                   >
                     {key}
                   </kbd>
@@ -91,7 +91,7 @@ function helpDialog(reduceMotion: boolean, onClose: () => void) {
             </div>
           ))}
         </dl>
-        <p className="border-t border-white/10 px-4 py-2 text-[11px] text-slate-500">
+        <p className="border-t border-white/10 px-4 py-2 text-xs text-slate-500">
           Shortcuts are off while you are typing in a field.
         </p>
       </motion.div>

@@ -168,7 +168,7 @@ function SortableRow({
         </p>
       </div>
 
-      <span className="w-10 shrink-0 text-right text-[11px] tabular-nums text-slate-500">
+      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-500">
         {entry.duration > 0 ? formatDuration(entry.duration) : ''}
       </span>
 
@@ -405,7 +405,7 @@ export default function QueueSheet({ open, onClose }: { open: boolean; onClose: 
 
               {currentEntry ? (
                 <section aria-label="Now playing">
-                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Now playing</h3>
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Now playing</h3>
                   <div className="flex items-center gap-3 rounded-xl border border-[var(--site-accent-border)] bg-[var(--site-accent-soft)] p-2">
                     <QueueArt entry={currentEntry} />
                     <div className="min-w-0 flex-1">
@@ -415,7 +415,7 @@ export default function QueueSheet({ open, onClose }: { open: boolean; onClose: 
                         {currentEntry.artist ? ` | ${currentEntry.artist}` : ''}
                       </p>
                     </div>
-                    <span className="w-10 shrink-0 text-right text-[11px] tabular-nums text-[var(--site-text-muted)]">
+                    <span className="w-10 shrink-0 text-right text-xs tabular-nums text-[var(--site-text-muted)]">
                       {currentEntry.duration > 0 ? formatDuration(currentEntry.duration) : ''}
                     </span>
                   </div>
@@ -424,7 +424,7 @@ export default function QueueSheet({ open, onClose }: { open: boolean; onClose: 
 
               <section aria-label="Up next" className="mt-4">
                 <div className="mb-1 flex items-center justify-between">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                     Up next{upNext.length > 0 ? ` | ${upNext.length}` : ''}
                   </h3>
                   {items.length > 0 ? (
@@ -479,14 +479,14 @@ export default function QueueSheet({ open, onClose }: { open: boolean; onClose: 
               </section>
 
               {upNext.length > 1 ? (
-                <p className="mt-3 text-center text-[11px] text-slate-500">
+                <p className="mt-3 text-center text-xs text-slate-500">
                   Drag the handle to reorder. With a keyboard: focus a handle, press space, then use the arrow keys.
                 </p>
               ) : null}
             </div>
 
             {items.length > 0 ? (
-              <footer className="border-t border-white/10 px-4 py-2 text-[11px] text-slate-500">
+              <footer className="border-t border-white/10 px-4 py-2 text-xs text-slate-500">
                 {items.length} {items.length === 1 ? 'track' : 'tracks'} in the queue
               </footer>
             ) : null}

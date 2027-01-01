@@ -114,6 +114,36 @@ export const INTEGRATIONS: Integration[] = [
     help: 'Free in Google Cloud Console (turn on the Books API, then create an API key). The family library fills in book details with it; turn Google Books on in Settings > Accounts & Integrations.',
     householdDefault: true,
   },
+  {
+    id: 'instagram',
+    name: 'Instagram',
+    fields: [
+      { key: 'instagram_account_id', label: 'Instagram Account ID' },
+      { key: 'instagram_access_token', label: 'Instagram Access Token', secret: true },
+    ],
+    complete: [['instagram_account_id', 'instagram_access_token']],
+    help: 'Instagram Graph API (Business/Creator) long-lived access token. Used only for explicit, confirmed social publishing actions you trigger.',
+  },
+  {
+    id: 'facebook',
+    name: 'Facebook',
+    fields: [
+      { key: 'facebook_page_id', label: 'Facebook Page ID' },
+      { key: 'facebook_access_token', label: 'Facebook Access Token', secret: true },
+    ],
+    complete: [['facebook_page_id', 'facebook_access_token']],
+    help: 'Facebook Page access token (adapter-ready). Used only for explicit, confirmed publishing actions you trigger.',
+  },
+  {
+    id: 'threads',
+    name: 'Threads',
+    fields: [
+      { key: 'threads_user_id', label: 'Threads User ID' },
+      { key: 'threads_access_token', label: 'Threads Access Token', secret: true },
+    ],
+    complete: [['threads_user_id', 'threads_access_token']],
+    help: 'Threads access token (adapter-ready). Used only for explicit, confirmed publishing actions you trigger.',
+  },
 ];
 
 /** Where the abuse.ch key a person's app checks use comes from (identity's abuse_ch_status). */

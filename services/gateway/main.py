@@ -156,6 +156,7 @@ from services.gateway import (
     recipe_images,
     room_presence,
     route_volume,
+    stealth_model_routes,
     todo_routes,
     vacuum_routes,
     voice_hold_music_routes,
@@ -1224,6 +1225,7 @@ app.include_router(admin_fix_plan_routes.router)  # Admin Fix: plan-first workfl
 app.include_router(curator_operator_routes.router)  # Curator Operator: orchestrator chat + tools (admin)
 app.include_router(curator_workspace_routes.router)  # Curator Workspace Artifacts: synced run artifacts + links (admin writes)
 app.include_router(studio_routes.router)  # Workspace Studio: profile, run, preview, assets, deck, game
+app.include_router(stealth_model_routes.router)  # Stealth models: free code-named models, development use only (admin)
 app.include_router(cloud_fallback.router)  # online model for allowlisted public features while the local AI is offline
 app.include_router(calls.router)
 app.include_router(drawing.router)
@@ -15195,6 +15197,15 @@ _VIDEO_JOB_MAX = 50
 _VIDEO_JOB_MIN_SECONDS = 1.0
 _VIDEO_JOB_MAX_SECONDS = 10.0
 _VIDEO_JOB_MAX_IMAGES = 10
+_VIDEO_DEFAULT_FPS = 24
+_VIDEO_DEFAULT_FRAME_COUNT = 49
+#: Keep a draft clip inside the memory of the local GPUs before any model is
+#: loaded. This is frames x width x height; the default-size 10s request
+#: (241 frames at 576x704) is far above it, while a 5s draft or a 10s clip at a
+#: smaller size fits. Tunable for a different host without editing the code.
+_VIDEO_PIXEL_FRAME_BUDGET = int(os.getenv("BELOVED_VIDEO_PIXEL_FRAME_BUDGET", "50000000"))
+_VIDEO_PREFLIGHT_WIDTH = 768
+_VIDEO_PREFLIGHT_HEIGHT = 512
 #: Couple face profiles: at most one group per spouse (2), each holding 1-4
 #: photos, so 8 in all. They travel beside ``ref_images`` as identity references
 #: and are never stored beyond the ephemeral job, logged, or proxied anywhere
@@ -15224,6 +15235,9 @@ def _purge_video_jobs(now: float | None = None) -> None:
 def _video_job_view(job_id: str, job: dict) -> dict:
     """A job as the UI reads it. Clips leave the process only through this view."""
     view: dict[str, Any] = {"status": job["status"], "job_id": job_id}
+    for key in ("lora", "lora_details", "warnings"):
+        if key in job and job[key] is not None:
+            view[key] = job[key]
     if job["status"] == "SUCCESS":
         for key in ("data", "mime", "model"):
             if job.get(key):
@@ -15256,13 +15270,106 @@ def _video_image_bytes(value: str) -> tuple[bytes | None, str | None]:
     return raw, None
 
 
+def _decode_video_face_profiles(raw_faces: Any) -> tuple[list[list[bytes]] | None, str | None]:
+    """Validate the two required spouse face-profile photo groups."""
+    if not isinstance(raw_faces, list):
+        return None, "Both saved face profiles are required: face_profiles must contain two photo groups (one per spouse)."
+    if len(raw_faces) != _VIDEO_JOB_MAX_FACE_GROUPS:
+        return None, "Both saved face profiles are required: face_profiles must contain exactly two photo groups (one per spouse)."
+    face_profiles: list[list[bytes]] = []
+    total_photos = 0
+    for group in raw_faces:
+        if not isinstance(group, list):
+            return None, "face_profiles must be a list of two photo groups."
+        if not group:
+            return None, "Each face_profiles group needs at least one photo."
+        if len(group) > _VIDEO_JOB_MAX_FACE_PHOTOS:
+            return None, f"face_profiles groups are limited to {_VIDEO_JOB_MAX_FACE_PHOTOS} photos."
+        total_photos += len(group)
+        if total_photos > _VIDEO_JOB_MAX_FACE_GROUPS * _VIDEO_JOB_MAX_FACE_PHOTOS:
+            return None, f"face_profiles is limited to {_VIDEO_JOB_MAX_FACE_GROUPS * _VIDEO_JOB_MAX_FACE_PHOTOS} photos in total."
+        decoded_group: list[bytes] = []
+        for value in group:
+            raw, error = _video_image_bytes(value)
+            if error:
+                return None, error.replace("A reference photo", "A face profile photo")
+            decoded_group.append(raw)
+        face_profiles.append(decoded_group)
+    return face_profiles, None
+
+
+# Chosen by wedding-photo baselines through Beloved on the current hardware:
+# vivid-int8 keeps both faces sharp and follows expression changes at ~3 min
+# per short draft clip; kova-int8 OOMs once the mandatory FaceSwap LoRA is
+# merged on the 8 GB second GPU. q4_k_m remains the faster fallback if a
+# caller explicitly asks for it.
+DEFAULT_BELOVED_VIDEO_MODEL = "ltx-2.5-studio-vivid-int8"
+
+
+def _video_preflight_error(frame_count: int | None, duration: float | None, size_value: str | None) -> str | None:
+    """Check an estimated render no larger than the local GPU budget.
+
+    Runs before a job is queued and names the exact frame count and size, so a
+    couple sees an actionable limit instead of waiting half an hour for a 502.
+    """
+    if frame_count is not None:
+        estimated_frames = frame_count
+    elif duration is not None:
+        estimated_frames = max(1, round(duration * _VIDEO_DEFAULT_FPS) + 1)
+    else:
+        estimated_frames = _VIDEO_DEFAULT_FRAME_COUNT
+    if size_value:
+        width, height = map(int, size_value.split("x", 1))
+    else:
+        width, height = _VIDEO_PREFLIGHT_WIDTH, _VIDEO_PREFLIGHT_HEIGHT
+    pixel_frames = estimated_frames * width * height
+    if pixel_frames <= _VIDEO_PIXEL_FRAME_BUDGET:
+        return None
+    max_frames = max(1, _VIDEO_PIXEL_FRAME_BUDGET // (width * height))
+    return (
+        f"This clip is too long for the local video hardware at {width}x{height}: "
+        f"{estimated_frames} frames would need about {pixel_frames / 1_000_000:.0f} million pixel-frames "
+        f"(safe limit {_VIDEO_PIXEL_FRAME_BUDGET / 1_000_000:.0f} million). "
+        f"Try {max_frames} frames or fewer, a shorter duration, or a smaller size."
+    )
+
+
+def _video_backend_error_message(status: int, body: Any) -> str:
+    """Turn a video backend error into a specific, actionable sentence."""
+    raw: Any = None
+    if isinstance(body, dict):
+        for key in ("message", "detail", "error"):
+            value = body.get(key)
+            if isinstance(value, dict):
+                value = value.get("message") or value.get("detail")
+            if value:
+                raw = value
+                break
+    text = str(raw or "").strip()
+    lowered = text.lower()
+    if any(marker in lowered for marker in (
+        "failed to allocate memory", "out of memory", "cuda malloc", "cudamalloc", "oom",
+        "diffusion compute failed",
+    )):
+        return "The video render ran out of memory on the local GPUs. Try a shorter clip, a smaller size, or fewer add-ons."
+    if "timed out" in lowered or "timeout" in lowered:
+        return "The video render timed out before it finished. Try a shorter clip or a smaller size."
+    if text and text.lower() not in ("internal server error", "bad gateway"):
+        return text[:500]
+    if status == 502 or status == 503:
+        return "The video backend could not finish the render. Try a shorter clip or a smaller size."
+    return f"The video backend returned HTTP {status}."
+
+
 def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
     """Validate a Beloved clip request and keep only the fields execution needs.
 
     ``mode`` is ``reference`` (1+ photos as style/content references, plus an
-    optional first frame) or ``keyframes`` (2+ photos, in order, stitched into
-    one motion). ``output_format`` is ``video`` (mp4/webm from the backend) or
-    ``gif`` (transcoded here, in memory).
+    optional first frame; or one ``start_image`` photo showing both spouses
+    directly, which is animated without initial reference composition) or
+    ``keyframes`` (2+ photos, in order, stitched into one motion).
+    ``output_format`` is ``video`` (mp4/webm from the backend) or ``gif``
+    (transcoded here, in memory).
     """
     mode = str(body.get("mode") or "").strip().lower()
     if mode not in ("reference", "keyframes"):
@@ -15273,10 +15380,18 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
     output_format = str(body.get("output_format") or "video").strip().lower()
     if output_format not in ("video", "gif"):
         return None, "output_format must be 'video' or 'gif'."
-    from services.gateway.video_loras import normalize_video_finish
+    from services.gateway.video_loras import (
+        MAX_SELECTED_LORAS,
+        normalize_video_finish,
+        normalize_video_quality,
+    )
 
     try:
         finish = normalize_video_finish(body.get("finish"), strict=True)
+    except ValueError as exc:
+        return None, str(exc)
+    try:
+        quality = normalize_video_quality(body.get("quality"), strict=True)
     except ValueError as exc:
         return None, str(exc)
 
@@ -15305,35 +15420,27 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
     keyframes, error = _images("keyframes")
     if error:
         return None, error
-    # ``face_profiles`` is optional: up to two groups (one per spouse), each
-    # 1-4 photos, 8 in total. It is forwarded to the clip backend as base64
-    # groups (no filenames, no metadata) and kept in memory only, like every
-    # other photo here. An absent or empty field means the couple chose not to
-    # use theirs; an invalid one is refused with a clear message.
-    face_profiles: list[list[bytes]] = []
-    raw_faces = body.get("face_profiles")
-    if raw_faces is not None:
-        if not isinstance(raw_faces, list):
-            return None, "face_profiles must be a list of photo groups."
-        if raw_faces:
-            if len(raw_faces) > _VIDEO_JOB_MAX_FACE_GROUPS:
-                return None, f"face_profiles is limited to {_VIDEO_JOB_MAX_FACE_GROUPS} groups."
-            for group in raw_faces:
-                if not isinstance(group, list):
-                    return None, "face_profiles must be a list of photo groups."
-                if not group:
-                    return None, "face_profiles groups need at least one photo."
-                if len(group) > _VIDEO_JOB_MAX_FACE_PHOTOS:
-                    return None, f"face_profiles groups are limited to {_VIDEO_JOB_MAX_FACE_PHOTOS} photos."
-                decoded_group: list[bytes] = []
-                for value in group:
-                    raw, error = _video_image_bytes(value)
-                    if error:
-                        return None, error.replace("A reference photo", "A face profile photo")
-                    decoded_group.append(raw)
-                face_profiles.append(decoded_group)
-    if mode == "reference" and not ref_images:
-        return None, "ref_images needs at least one photo in reference mode."
+    start_image: bytes | None = None
+    if body.get("start_image") is not None:
+        raw_start = body.get("start_image")
+        if not isinstance(raw_start, str):
+            return None, "start_image must be one base64 image."
+        start_image, error = _video_image_bytes(raw_start)
+        if error:
+            return None, error.replace("A reference photo", "The start photo")
+    # Every Beloved scene uses both saved spouse face profiles: exactly two
+    # groups, each 1-4 photos, 8 in total. They are forwarded as base64 groups
+    # (no filenames, no metadata) and stay in memory only.
+    face_profiles, error = _decode_video_face_profiles(body.get("face_profiles"))
+    if error:
+        return None, error
+    assert face_profiles is not None
+    if mode == "reference" and start_image is None and not ref_images:
+        return None, "ref_images or start_image needs at least one photo in reference mode."
+    if mode == "keyframes" and start_image is not None:
+        return None, "start_image is only used in reference mode."
+    if mode == "reference" and start_image is not None and ref_images:
+        return None, "Use either start_image or ref_images in reference mode, not both."
     if mode == "keyframes" and len(keyframes) < 2:
         return None, "keyframes needs at least two photos in keyframes mode."
     if mode == "reference" and keyframes:
@@ -15353,6 +15460,46 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         return None, "frames must be a whole number of frames."
     if frame_count is not None and not (1 <= frame_count <= 480):
         return None, "frames must be between 1 and 480."
+    seed_value = None
+    if body.get("seed") is not None:
+        raw_seed = body.get("seed")
+        if isinstance(raw_seed, bool) or not isinstance(raw_seed, (int, str)):
+            return None, "seed must be a whole number."
+        try:
+            seed_value = int(str(raw_seed).strip())
+        except (TypeError, ValueError):
+            return None, "seed must be a whole number."
+        if not (0 <= seed_value <= 2**32 - 1):
+            return None, "seed must be between 0 and 4294967295."
+    size_value = None
+    width_value = None
+    height_value = None
+    if body.get("size") is not None:
+        if body.get("width") is not None or body.get("height") is not None:
+            return None, "Use either size or width/height, not both."
+        raw_size = body.get("size")
+        matching = re.fullmatch(r"(\d{2,4})x(\d{2,4})", raw_size.strip().lower()) if isinstance(raw_size, str) else None
+        if not matching:
+            return None, "size must look like 576x704."
+        width_value, height_value = int(matching.group(1)), int(matching.group(2))
+        size_value = f"{width_value}x{height_value}"
+    elif body.get("width") is not None or body.get("height") is not None:
+        if body.get("width") is None or body.get("height") is None:
+            return None, "width and height must be given together."
+        for key in ("width", "height"):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, int):
+                return None, f"{key} must be a whole number."
+        width_value, height_value = body["width"], body["height"]
+        size_value = f"{width_value}x{height_value}"
+    if size_value is not None:
+        if not (128 <= width_value <= 2048 and 128 <= height_value <= 2048):
+            return None, "size dimensions must be between 128 and 2048."
+        if width_value % 8 or height_value % 8:
+            return None, "size dimensions must be multiples of 8."
+    preflight_error = _video_preflight_error(frame_count, duration, size_value)
+    if preflight_error:
+        return None, preflight_error
 
     audio_prompt = str(body.get("audio_prompt") or "").strip()
     payload: dict[str, Any] = {
@@ -15360,14 +15507,16 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         "prompt": prompt,
         "output_format": output_format,
         "finish": finish,
+        "quality": quality,
     }
     if ref_images:
         payload["ref_images"] = ref_images
     if keyframes:
         payload["keyframes"] = keyframes
-    if face_profiles:
-        payload["face_profiles"] = face_profiles
-    if mode == "reference" and (ref_images or face_profiles):
+    if start_image is not None:
+        payload["start_image"] = start_image
+    payload["face_profiles"] = face_profiles
+    if mode == "reference" and start_image is None:
         from services.gateway.video_prompt import build_composition_prompt
 
         payload["composition_prompt"] = build_composition_prompt(prompt, len(ref_images), len(face_profiles))
@@ -15375,6 +15524,10 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["duration_seconds"] = duration
     if frame_count is not None:
         payload["frames"] = frame_count
+    if seed_value is not None:
+        payload["seed"] = seed_value
+    if size_value is not None:
+        payload["size"] = size_value
     if audio_prompt:
         payload["audio_prompt"] = audio_prompt
     if body.get("with_audio") is not None:
@@ -15408,12 +15561,16 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
                 cleaned_loras.append(entry)
             else:
                 return None, "lora must be a list of names."
-        if len(cleaned_loras) > 4:
-            return None, "lora can name at most four selections."
+        if len(cleaned_loras) > MAX_SELECTED_LORAS:
+            return None, f"lora can name at most {MAX_SELECTED_LORAS} selections."
         if cleaned_loras:
             payload["lora"] = cleaned_loras
-    if str(body.get("model") or "").strip():
-        payload["model"] = str(body.get("model")).strip()
+    # Beloved clips use the best model that fits the local dual-GPU host with
+    # its mandatory face-swap add-on. Callers may still override `model`
+    # explicitly (the benchmark harness does), but normal UI jobs do not need
+    # to know a model name.
+    explicit_model = str(body.get("model") or "").strip()
+    payload["model"] = explicit_model or DEFAULT_BELOVED_VIDEO_MODEL
     if str(body.get("request_id") or "").strip():
         payload["request_id"] = str(body.get("request_id")).strip()[:128]
     return payload, None
@@ -15519,6 +15676,8 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
         sent["keyframes"] = [base64.b64encode(frame).decode("ascii") for frame in sent["keyframes"]]
     if isinstance(sent.get("ref_images"), list):
         sent["ref_images"] = [base64.b64encode(frame).decode("ascii") for frame in sent["ref_images"]]
+    if isinstance(sent.get("start_image"), (bytes, bytearray)):
+        sent["init_image"] = base64.b64encode(bytes(sent["start_image"])).decode("ascii")
     if isinstance(sent.get("face_profiles"), list):
         # Each group goes over as base64 strings only: no filenames, no MIME,
         # nothing identifying beyond the pixels themselves. Never logged.
@@ -15528,41 +15687,78 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
             if isinstance(group, list)
         ]
     async with shared_http_client() as client:
-        selected_loras = sent.get("lora")
-        if not selected_loras:
-            from services.gateway.video_loras import choose_video_loras, normalize_video_finish
+        from services.gateway.video_loras import (
+            choose_video_loras,
+            lora_details_for_names,
+            normalize_video_finish,
+            validate_lora_selection,
+        )
 
-            catalog = await _load_video_loras(client, base_url, model=str(sent.get("model") or ""))
+        catalog = await _load_video_loras(client, base_url, model=str(sent.get("model") or ""))
+        requested_loras = sent.get("lora") if isinstance(sent.get("lora"), list) else None
+        selected_items: list[Any] = []
+        selected_details: list[dict[str, Any]] = []
+        warnings: list[str] = []
+        face_swap_name = "studio_face_swap_ltx"
+        if requested_loras:
+            validation = validate_lora_selection(requested_loras, catalog)
+            selected_items = validation["items"]
+            selected_details = validation["details"]
+            warnings.extend(str(item) for item in validation.get("warnings", []) if item)
+            if sent.get("face_profiles") and not any(
+                str(detail.get("name") or "").lower() == face_swap_name
+                for detail in selected_details
+            ):
+                face_swap_entry = next(
+                    (
+                        entry for entry in (catalog or [])
+                        if isinstance(entry, dict)
+                        and str(entry.get("name") or "").strip().lower() == face_swap_name
+                    ),
+                    None,
+                )
+                if face_swap_entry is not None:
+                    canonical = str(face_swap_entry.get("name") or "").strip()
+                    while len(selected_items) >= 3:
+                        selected_items.pop()
+                        selected_details.pop()
+                    selected_items.insert(0, canonical)
+                    selected_details.insert(0, lora_details_for_names(catalog, [canonical])[0])
+        else:
             chosen = choose_video_loras(
                 catalog,
                 " ".join(str(part) for part in (sent.get("prompt"), sent.get("composition_prompt")) if part),
                 finish=normalize_video_finish(sent.get("finish")),
                 with_faces=bool(sent.get("face_profiles")),
             )
-            if chosen:
-                selected_loras = chosen
+            selected_items = list(chosen)
+            selected_details = lora_details_for_names(catalog, chosen)
+        payload["_result_meta"] = {
+            "lora": [str(detail.get("name")) for detail in selected_details if detail.get("name")],
+            "lora_details": selected_details,
+            "warnings": warnings,
+        }
         wire = {
             "mode": sent.get("mode"),
             "prompt": sent.get("prompt"),
             "composition_prompt": sent.get("composition_prompt"),
             "ref_images": sent.get("ref_images"),
             "keyframes": sent.get("keyframes"),
+            "init_image": sent.get("init_image"),
             "face_profiles": sent.get("face_profiles"),
             "duration_seconds": sent.get("duration_seconds"),
             "frames": sent.get("frames"),
+            "seed": sent.get("seed"),
+            "size": sent.get("size"),
             "audio_prompt": sent.get("audio_prompt"),
             "with_audio": sent.get("with_audio"),
             "ephemeral": sent.get("ephemeral", True),
             "model": sent.get("model"),
-            "lora": selected_loras,
+            "quality": sent.get("quality"),
+            "lora": selected_items or None,
         }
         wire = {key: value for key, value in wire.items() if value is not None}
-        if (
-            isinstance(wire.get("face_profiles"), list)
-            and len(wire["face_profiles"]) >= 2
-            and isinstance(wire.get("prompt"), str)
-            and _VIDEO_COUPLE_CAST_GUARD.strip() not in wire["prompt"]
-        ):
+        if isinstance(wire.get("prompt"), str) and _VIDEO_COUPLE_CAST_GUARD.strip() not in wire["prompt"]:
             wire["prompt"] = f"{wire['prompt'].rstrip()}{_VIDEO_COUPLE_CAST_GUARD}"
         resp = await client.post(
             f"{base_url}/v1/videos/generations",
@@ -15605,13 +15801,19 @@ async def _run_video_job(job_id: str) -> None:
     if job is None:
         return
     job["status"] = "RUNNING"
+    payload = job.pop("payload", {}) or {}
     try:
-        status, body, content_type = await _execute_video_job(job.pop("payload", {}) or {})
+        status, body, content_type = await _execute_video_job(payload)
     except Exception as exc:  # a task must not die with the job PENDING
         status, body, content_type = 502, {"status": "ERROR", "message": f"Video generation failed: {exc}"}, ""
+    meta = payload.get("_result_meta") if isinstance(payload, dict) else None
     job = _VIDEO_JOBS.get(job_id)
     if job is None:
         return
+    if isinstance(meta, dict):
+        for key in ("lora", "lora_details", "warnings"):
+            if key in meta:
+                job[key] = meta[key]
     if status == 200:
         raw_video = body if isinstance(body, bytes) else None
         answer = _video_backend_answer(body if isinstance(body, dict) else {}, raw_video, content_type)
@@ -15626,10 +15828,9 @@ async def _run_video_job(job_id: str) -> None:
                 answer = {"status": "FAILURE", "message": error or "GIF conversion failed."}
         job.update(answer)
     else:
-        message = (body or {}).get("message") if isinstance(body, dict) else ""
         job.update({
             "status": "FAILURE",
-            "message": message or f"The video backend returned {status}.",
+            "message": _video_backend_error_message(status, body),
         })
     job["updated_at"] = time.monotonic()
     _purge_video_jobs(time.monotonic())
@@ -15726,31 +15927,12 @@ async def sd_video_suggest_prompt(request: Request):
             return JSONResponse(status_code=400, content={"status": "ERROR", "message": err})
         decoded.append(raw)
 
-    # Optional couple face profiles: same shape and limits as /api/videos/jobs.
-    # They are passed to the describer alongside the chosen photos so the
-    # suggested prompt can mention the couple; kept in memory only.
-    face_profiles: list[list[bytes]] = []
-    raw_faces = body.get("face_profiles")
-    if raw_faces is not None:
-        if not isinstance(raw_faces, list) or (raw_faces and len(raw_faces) > _VIDEO_JOB_MAX_FACE_GROUPS):
-            return JSONResponse(status_code=400, content={
-                "status": "ERROR",
-                "message": f"face_profiles must be a list of at most {_VIDEO_JOB_MAX_FACE_GROUPS} photo groups.",
-            })
-        for group in raw_faces:
-            if not isinstance(group, list) or not group or len(group) > _VIDEO_JOB_MAX_FACE_PHOTOS:
-                return JSONResponse(status_code=400, content={
-                    "status": "ERROR",
-                    "message": f"face_profiles groups need 1 to {_VIDEO_JOB_MAX_FACE_PHOTOS} photos.",
-                })
-            decoded_group: list[bytes] = []
-            for item in group:
-                raw, err = _video_image_bytes(item)
-                if err:
-                    message = err.replace("A reference photo", "A face profile photo")
-                    return JSONResponse(status_code=400, content={"status": "ERROR", "message": message})
-                decoded_group.append(raw)
-            face_profiles.append(decoded_group)
+    # Every suggested scene uses both saved spouse face profiles, same shape
+    # and limits as /api/videos/jobs; kept in memory only.
+    face_profiles, face_error = _decode_video_face_profiles(body.get("face_profiles"))
+    if face_error:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": face_error})
+    assert face_profiles is not None
 
     current_prompt = str(body.get("current_prompt") or "").strip()[:500]
     with_audio = bool(body.get("with_audio", False))
@@ -15803,7 +15985,7 @@ async def sd_video_suggest_prompt(request: Request):
                 current_prompt=current_prompt,
                 output_format=output_format,
                 with_audio=with_audio,
-                face_profiles=face_profiles or None,
+                face_profiles=face_profiles,
                 romance_level=romance_level,
                 finish=finish,
                 available_loras=available_loras,

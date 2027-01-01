@@ -93,6 +93,12 @@ class ResolvedCredentials(BaseModel):
     git_user: str | None = None
     git_token: str | None = None
     huggingface_token: str | None = None
+    instagram_account_id: str | None = None
+    instagram_access_token: str | None = None
+    facebook_page_id: str | None = None
+    facebook_access_token: str | None = None
+    threads_user_id: str | None = None
+    threads_access_token: str | None = None
     #: The abuse.ch Auth-Key app vetting looks app file hashes up with: the
     #: user's own, else the household default (the system default user's), with
     #: no grant needed. credential_sources["abuse_ch"] says which.
@@ -181,6 +187,12 @@ class UserCreate(BaseModel):
     mass_url: str | None = None
     mass_token: str | None = None
     huggingface_token: str | None = None
+    instagram_account_id: str | None = None
+    instagram_access_token: str | None = None
+    facebook_page_id: str | None = None
+    facebook_access_token: str | None = None
+    threads_user_id: str | None = None
+    threads_access_token: str | None = None
     malwarebazaar_key: str | None = None
     skylight_url: str | None = None
     skylight_email: str | None = None
@@ -218,6 +230,12 @@ class UserUpdate(BaseModel):
     mailcow_address: str | None = None
     mail_pass: str | None = None
     email: str | None = None
+    instagram_account_id: str | None = None
+    instagram_access_token: str | None = None
+    facebook_page_id: str | None = None
+    facebook_access_token: str | None = None
+    threads_user_id: str | None = None
+    threads_access_token: str | None = None
     mass_url: str | None = None
     mass_token: str | None = None
     git_url: str | None = None
@@ -284,6 +302,9 @@ CREDENTIAL_COLUMNS: dict[str, str] = {
     "skylight_pass": "skylight_pass_enc",
     "malwarebazaar_key": "malwarebazaar_key_enc",
     "google_books_key": "google_books_key_enc",
+    "instagram_access_token": "instagram_access_token_enc",
+    "facebook_access_token": "facebook_access_token_enc",
+    "threads_access_token": "threads_access_token_enc",
 }
 
 #: Credentials that are written and cleared but never read back, not even by
@@ -308,6 +329,9 @@ PLAIN_CREDENTIAL_FIELDS: tuple[str, ...] = (
     "git_url",
     "skylight_url",
     "skylight_email",
+    "instagram_account_id",
+    "facebook_page_id",
+    "threads_user_id",
 )
 
 
@@ -413,6 +437,9 @@ class UserRead(BaseModel):
     git_user: str | None = None
     #: Branch patterns Jarvis must never push to directly (see ResolvedCredentials).
     forbidden_branches: list[str] = []
+    instagram_account_id: str | None = None
+    facebook_page_id: str | None = None
+    threads_user_id: str | None = None
     skylight_url: str | None = None
     skylight_email: str | None = None
     skylight_enabled: bool = True

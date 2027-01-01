@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { FolderHeart, Images, Loader2, Users } from 'lucide-react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { FolderHeart, Image as Picture, Images, Loader2, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { MemoryPhoto, MemorySource } from '../../types/api';
@@ -49,9 +49,12 @@ export default function FamilyPhotos() {
   const [face, setFace] = useState('');
   const [open, setOpen] = useState<{ photos: MemoryPhoto[] | null; at: number } | null>(null);
   const [away, setAway] = useState(readAway);
-  const [mode, setMode] = useState<'share' | 'album' | null>(null);
+  const [mode, setMode] = useState<'share' | 'album' | 'frame' | null>(null);
   const [chosen, setChosen] = useState<MemoryPhoto[]>([]);
   const [sharing, setSharing] = useState(0);
+  const [frameSending, setFrameSending] = useState(0);
+  const [frameId, setFrameId] = useState('');
+  const [frameCaption, setFrameCaption] = useState('');
   const [picking, setPicking] = useState(false);
   // An album's "Add photos" comes here: /memories?addto=3, and goes back to it afterwards.
   const [address, setAddress] = useSearchParams();
@@ -60,7 +63,10 @@ export default function FamilyPhotos() {
   const target = wanted ? albums.data?.find((album) => album.id === wanted) : undefined;
   const choosing = wanted ? 'album' : mode;
   const { left: adding, fill } = useFillAlbum();
-  const working = sharing > 0 || adding > 0;
+  const working = sharing > 0 || adding > 0 || frameSending > 0;
+  const cache = useQueryClient();
+  const frames = useQuery({ queryKey: ['picture-frames'], queryFn: () => api.getFrames(), staleTime: 60_000, retry: false });
+  const frameReady = (frames.data ?? []).filter((frame) => frame.paired);
   const top = useRef<HTMLElement>(null);
   useEffect(() => {
     if (wanted) top.current?.scrollIntoView?.({ block: 'start' });
@@ -69,6 +75,8 @@ export default function FamilyPhotos() {
     setChosen([]);
     setMode(null);
     setPicking(false);
+    setFrameId('');
+    setFrameCaption('');
     if (wanted) setAddress({ album: String(wanted) }, { replace: true });
   };
   const stories = useMemoryStories();
@@ -143,11 +151,46 @@ export default function FamilyPhotos() {
       void query.refetch();
     }
   };
+  const sendToFrame = async () => {
+    const frame = frameReady.find((one) => one.id === frameId);
+    if (!frame) return;
+    const sendable = chosen.filter((one) => !one.video);
+    const skipped = chosen.length - sendable.length;
+    if (!sendable.length) {
+      toast.error('Videos cannot be sent to a picture frame.');
+      return;
+    }
+    const left = [...sendable];
+    let sent = 0;
+    let queued = 0;
+    try {
+      while (left.length) {
+        setFrameSending(left.length);
+        const { status } = await api.sendMemoryToFrame(frame.id, left[0], frameCaption.trim() || undefined);
+        if (status === 'queued') queued += 1;
+        else sent += 1;
+        left.shift();
+      }
+      const total = sent + queued;
+      const where = `${total} ${total === 1 ? 'photo' : 'photos'}`;
+      const tail = skipped ? ` (${skipped} video${skipped === 1 ? '' : 's'} skipped)` : '';
+      if (queued > 0 && sent === 0) toast.success(`${frame.name} is off right now. ${where} will be sent when it is on again.${tail}`);
+      else if (queued > 0) toast.success(`${sent} sent to ${frame.name}, and ${queued} more will be sent when it is on again.${tail}`);
+      else toast.success(`${where} sent to ${frame.name}.${tail}`);
+      stop();
+    } catch (error) {
+      setChosen([...left, ...chosen.filter((one) => one.video)]);
+      toast.error(errorText(error, (sent + queued) ? `Sent ${sent + queued}, but the rest could not be sent to ${frame.name}` : `The photos could not be sent to ${frame.name}`));
+    } finally {
+      setFrameSending(0);
+      void cache.invalidateQueries({ queryKey: ['picture-frames'] });
+    }
+  };
   const pick = (source_: MemorySource | '') => {
     setSource(source_);
     setMonth('');
     setFace('');
-    if (mode === 'share') stop();
+    if (mode === 'share' || mode === 'frame') stop();
   };
 
   const accounts = Object.entries(first?.sources ?? {}) as Array<[MemorySource, { state: string; count: number; message: string }]>;
@@ -211,25 +254,43 @@ export default function FamilyPhotos() {
       </div>
 
       {choosing ? (
-        <div className="sticky top-2 z-30 mb-4 flex w-full flex-wrap items-center gap-2 rounded-xl border border-rose-400/30 bg-slate-950 p-2 pl-3" data-testid={choosing === 'share' ? 'share-bar' : 'album-bar'}>
+        <div className="sticky top-2 z-30 mb-4 flex w-full flex-wrap items-center gap-2 rounded-xl border border-rose-400/30 bg-slate-950 p-2 pl-3" data-testid={choosing === 'share' ? 'share-bar' : choosing === 'frame' ? 'frame-send-bar' : 'album-bar'}>
           <p className="min-w-0 flex-1 basis-40 break-words text-sm text-slate-100">
             {choosing === 'share'
               ? (chosen.length ? `${chosen.length} chosen. The family gets a copy.` : 'Tap your photos the family should have.')
-              : chosen.length
-                ? `${chosen.length} chosen.${chosen.some((one) => one.source === 'mine') ? ' The family gets a copy of your own.' : ''}`
-                : `Tap the photos for ${target ? `"${target.title}"` : 'the album'}.`}
+              : choosing === 'frame'
+                ? (chosen.length ? `${chosen.length} chosen to send to a picture frame.` : 'Tap the photos to send to a picture frame.')
+                : chosen.length
+                  ? `${chosen.length} chosen.${chosen.some((one) => one.source === 'mine') ? ' The family gets a copy of your own.' : ''}`
+                  : `Tap the photos for ${target ? `"${target.title}"` : 'the album'}.`}
           </p>
+          {choosing === 'frame' && (
+            <>
+              <label className="flex min-w-0 items-center gap-2 text-sm text-slate-200">
+                Frame
+                <select value={frameId} onChange={(event) => setFrameId(event.target.value)} aria-label="Picture frame" className="min-h-11 min-w-0 rounded-xl border border-white/10 bg-slate-900 px-3 text-sm text-slate-100">
+                  <option value="">Choose a frame</option>
+                  {frameReady.map((frame) => <option key={frame.id} value={frame.id}>{frame.name}</option>)}
+                </select>
+              </label>
+              <label className="flex min-w-0 items-center gap-2 text-sm text-slate-200">
+                Caption
+                <input value={frameCaption} maxLength={300} onChange={(event) => setFrameCaption(event.target.value)} placeholder="Optional" className="min-h-11 min-w-0 rounded-xl border border-white/10 bg-slate-900 px-3 text-sm text-slate-100" />
+              </label>
+            </>
+          )}
           <button type="button" onClick={stop} disabled={working} className="min-h-11 rounded-xl px-3 text-sm font-medium text-slate-200 hover:bg-white/10">Cancel</button>
           <button
-            type="button" disabled={!chosen.length || working || (wanted > 0 && !target)}
+            type="button" disabled={!chosen.length || working || (wanted > 0 && !target) || (choosing === 'frame' && !frameId)}
             onClick={() => {
               if (choosing === 'share') void share();
+              else if (choosing === 'frame') void sendToFrame();
               else if (target) void fill(target, chosen).then((done) => done && stop());
               else setPicking(true);
             }}
             className="flex min-h-11 items-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white disabled:opacity-50"
           >
-            {working && <Loader2 size={16} className="animate-spin" aria-hidden />} {working ? `${sharing || adding} to go` : choosing === 'share' ? 'Share' : 'Add'}
+            {working && <Loader2 size={16} className="animate-spin" aria-hidden />} {working ? `${sharing || adding || frameSending} to go` : choosing === 'share' ? 'Share' : choosing === 'frame' ? 'Send' : 'Add'}
           </button>
         </div>
       ) : photos.length > 0 || accounts.some(([name]) => name === 'mine') ? (
@@ -246,6 +307,11 @@ export default function FamilyPhotos() {
           {photos.length > 0 && (
             <button type="button" onClick={() => setMode('album')} data-testid="choose-for-album" className={BUTTON}>
               <FolderHeart size={16} className="shrink-0" aria-hidden /> Add to an album
+            </button>
+          )}
+          {photos.length > 0 && frameReady.length > 0 && (
+            <button type="button" onClick={() => { setFrameId(frameReady.length === 1 ? frameReady[0].id : ''); setMode('frame'); }} data-testid="choose-for-frame" className={BUTTON}>
+              <Picture size={16} className="shrink-0" aria-hidden /> Send to a frame
             </button>
           )}
         </div>

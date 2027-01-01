@@ -14,6 +14,7 @@ import { useBackCloses } from '../../hooks/useBackCloses';
 import { api, type VideoJobResult } from '../../services/api';
 import { fromBase64 } from '../../lib/privateChatCrypto';
 import { readClip } from '../../lib/privateVideoMedia';
+import { prepareVideoRequest } from '../../lib/belovedVideoRequest';
 import {
   clearVideoSession,
   moveVideoPhoto,
@@ -22,6 +23,7 @@ import {
   stopVideoGeneration,
   updateVideoSession,
   useBelovedVideoSession,
+  type BelovedVideoAddon,
   type BelovedVideoDirection,
   type BelovedVideoFinish,
   type BelovedVideoMode,
@@ -58,9 +60,8 @@ export interface BelovedVideoStudioProps {
   token?: string;
   /** The chosen photos, as data URLs. */
   photos: BelovedVideoPhoto[];
-  /** The couple's saved face profiles, ready to send: up to two groups (one
-   *  per spouse) of 1-4 face photos as data URLs. Absent or empty means the
-   *  couple has not saved profiles yet, so nothing face-related shows. */
+  /** The couple's two saved face profile groups (one per spouse, 1-4 photos
+   *  each) as data URLs. Both are required for every scene. */
   faceProfiles?: string[][];
   /** True while saved face profiles are still opening; keeps Make disabled. */
   faceProfilesLoading?: boolean;
@@ -185,12 +186,15 @@ function Choice({ title, options, value, onChange, testId, disabled }: {
 export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLoading = false, onCancel, onMake }: BelovedVideoStudioProps) {
   const session = useBelovedVideoSession(token);
   const backed = Boolean(token && session);
-  // Saved face profiles are used by default; the couple can leave them out of
-  // a clip with one tap. The toggle only exists when profiles are ready.
-  const [facesOn, setFacesOn] = useState(true);
-  const hasFaces = Boolean(faceProfiles?.length);
+  // Every scene must include both saved face profile groups.
+  const hasRequiredFaces = (
+    Array.isArray(faceProfiles)
+    && faceProfiles.length === 2
+    && faceProfiles.every((group) => Array.isArray(group) && group.length > 0)
+  );
 
   const [localMode, setLocalMode] = useState<BelovedVideoMode>('reference');
+  const [startFromPhoto, setStartFromPhoto] = useState(true);
   const [localOutputFormat, setLocalOutputFormat] = useState<BelovedVideoOutputFormat>('video');
   const [localFinish, setLocalFinish] = useState<BelovedVideoFinish>('smooth');
   const [romanceLevel, setRomanceLevelState] = useState<BelovedVideoRomanceLevel>(readRomanceLevel);
@@ -200,6 +204,8 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
   const [localDuration, setLocalDuration] = useState(5);
   const [localDurationReason, setLocalDurationReason] = useState('');
   const [localDirections, setLocalDirections] = useState<BelovedVideoDirection[]>([]);
+  const [localAddons, setLocalAddons] = useState<BelovedVideoAddon[]>([]);
+  const [localWarnings, setLocalWarnings] = useState<string[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const suggestAbortRef = useRef<AbortController | null>(null);
   const [localWorkingPhotos, setLocalWorkingPhotos] = useState<WorkingPhoto[]>(() =>
@@ -225,6 +231,8 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
   const duration = backed ? session!.duration : localDuration;
   const durationReason = backed ? session!.durationReason : localDurationReason;
   const directions = backed ? session!.directions : localDirections;
+  const addons = backed ? session!.addons : localAddons;
+  const warnings = backed ? session!.warnings : localWarnings;
   const generating = backed ? session!.generating : localGenerating;
   const problem = backed ? session!.problem : localProblem;
   const result = backed ? session!.result : localResult;
@@ -259,6 +267,10 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
     (backed && token ? updateVideoSession(token, { durationReason: next }) : setLocalDurationReason(next));
   const setDirections = (next: BelovedVideoDirection[]) =>
     (backed && token ? updateVideoSession(token, { directions: next }) : setLocalDirections(next));
+  const setAddons = (next: BelovedVideoAddon[]) =>
+    (backed && token ? updateVideoSession(token, { addons: next }) : setLocalAddons(next));
+  const setWarnings = (next: string[]) =>
+    (backed && token ? updateVideoSession(token, { warnings: next }) : setLocalWarnings(next));
   const setProblemMessage = (next: string) =>
     (backed && token ? updateVideoSession(token, { problem: next }) : setLocalProblem(next));
   const setSaveToGallery = (next: boolean) =>
@@ -290,16 +302,24 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
   useBackCloses(close);
 
   const photosReady = workingPhotos.length > 0 && workingPhotos.every((photo) => Boolean(photo.url));
-  const canMake = photosReady && !faceProfilesLoading && prompt.trim().length > 0 && (mode === 'reference' || workingPhotos.length >= 2);
+  const canMake = (
+    photosReady
+    && !faceProfilesLoading
+    && hasRequiredFaces
+    && prompt.trim().length > 0
+    && (mode === 'reference' || workingPhotos.length >= 2)
+  );
   const modeOptions = [
-    { id: 'reference', name: workingPhotos.length >= 2 ? 'Combine into one scene' : 'Recreate this moment' },
+    { id: 'reference', name: workingPhotos.length >= 2 ? 'Combine into one scene' : 'Animate this photo' },
     { id: 'keyframes', name: 'Stitch motion across photos', disabled: workingPhotos.length < 2 },
   ];
   const modeHint = mode === 'keyframes'
     ? 'Transitions smoothly from one photo to the next in order.'
     : workingPhotos.length >= 2
       ? 'Combines people, places, or things from your photos into one living memory.'
-      : 'Brings this photo to life with natural movement.';
+      : startFromPhoto
+        ? 'Opens on this exact photo and lets the moment move naturally.'
+        : 'Reimagines this photo as a fresh scene with you two at its heart.';
   const formatOptions = [
     { id: 'video', name: 'Short Video' },
     { id: 'gif', name: 'GIF' },
@@ -380,7 +400,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
   };
 
   const suggestPrompt = async () => {
-    if (!photosReady || generating || suggesting) return;
+    if (!photosReady || !hasRequiredFaces || faceProfilesLoading || generating || suggesting) return;
     suggestAbortRef.current?.abort();
     const controller = new AbortController();
     suggestAbortRef.current = controller;
@@ -399,7 +419,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
           with_audio: outputFormat === 'video' && withAudio,
           romance_level: romanceLevel,
           finish,
-          ...(facesOn && faceProfiles?.length ? { face_profiles: faceProfiles } : {}),
+          face_profiles: faceProfiles as string[][],
         },
         { signal: controller.signal },
       );
@@ -415,6 +435,21 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
       }
       setDurationReason(res.duration_reason || '');
       setDirections(Array.isArray(res.directions) ? res.directions : []);
+      const nextAddons: BelovedVideoAddon[] = Array.isArray(res.lora_details) && res.lora_details.length > 0
+        ? res.lora_details
+            .filter((item) => item && typeof item.name === 'string')
+            .map((item) => ({
+              name: item.name,
+              label: item.label || item.name.replace(/[_-]+/g, ' '),
+              about: item.about,
+              strength: item.strength,
+              words: item.words,
+            }))
+        : Array.isArray(res.lora)
+          ? res.lora.map((name) => ({ name, label: name.replace(/[_-]+/g, ' ') }))
+          : [];
+      setAddons(nextAddons);
+      setWarnings(Array.isArray(res.warnings) ? res.warnings.filter((item): item is string => typeof item === 'string') : []);
       if (outputFormat === 'video' && withAudio && res.audio_prompt && !audioPrompt.trim()) {
         setAudioPrompt(res.audio_prompt);
       }
@@ -439,15 +474,22 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
       finish,
     };
     if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
+    else if (workingPhotos.length === 1 && startFromPhoto) payload.start_image = workingPhotos[0].url;
     else payload.ref_images = workingPhotos.map((photo) => photo.url);
-    if (facesOn && faceProfiles?.length) payload.face_profiles = faceProfiles;
+    payload.face_profiles = faceProfiles as string[][];
+    if (addons.length > 0) payload.lora = addons.map((addon) => addon.name);
     if (outputFormat === 'video' && withAudio) {
       payload.with_audio = true;
       if (audioPrompt.trim()) payload.audio_prompt = audioPrompt.trim();
     }
+    const prepared = prepareVideoRequest(payload);
+    if (!prepared.ok) {
+      setProblemMessage(prepared.message);
+      return;
+    }
 
     if (backed && token) {
-      await startVideoGeneration(token, payload, { outputFormat, withAudio });
+      await startVideoGeneration(token, prepared.payload, { outputFormat, withAudio });
       return;
     }
 
@@ -458,8 +500,25 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
     setLocalSaveToGallery(false);
     setLocalSendToChat(false);
     try {
-      const job: VideoJobResult = await api.createVideoJob(payload, { signal: controller.signal });
+      const job: VideoJobResult = await api.createVideoJob(prepared.payload, { signal: controller.signal });
       if (controller.signal.aborted) return;
+      const jobAddons: BelovedVideoAddon[] = Array.isArray(job.lora_details) && job.lora_details.length > 0
+        ? job.lora_details
+            .filter((item) => item && typeof item.name === 'string')
+            .map((item) => ({
+              name: item.name,
+              label: item.label || item.name.replace(/[_-]+/g, ' '),
+              about: item.about,
+              strength: item.strength,
+              words: item.words,
+            }))
+        : Array.isArray(job.lora)
+          ? job.lora.map((name) => ({ name, label: name.replace(/[_-]+/g, ' ') }))
+          : [];
+      if (Array.isArray(job.lora_details) || Array.isArray(job.lora)) setLocalAddons(jobAddons);
+      if (Array.isArray(job.warnings)) {
+        setLocalWarnings(job.warnings.filter((item): item is string => typeof item === 'string'));
+      }
       if (job.status !== 'SUCCESS' || !job.data?.[0]?.b64_json) {
         setLocalProblem(job.message || 'The clip could not be made.');
         return;
@@ -523,30 +582,18 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
             <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-finish-hint">{finishHint}</p>
             <Choice title="Romance level" options={romanceOptions} value={String(romanceLevel)} onChange={(id) => setRomanceLevel(Number(id) as BelovedVideoRomanceLevel)} testId="beloved-video-romance" />
             <p className="mt-1.5 text-xs text-slate-400" data-testid="beloved-video-romance-hint">{romanceHint}</p>
-            {faceProfilesLoading && (
+            {faceProfilesLoading ? (
               <p className="mt-5 text-xs text-slate-400" role="status" data-testid="beloved-video-faces-loading">
                 Loading saved face photos...
               </p>
-            )}
-            {hasFaces && (
-              <section className="mt-5">
-                <h3 className="mb-2 text-sm font-semibold text-rose-100">Our faces</h3>
-                <button
-                  type="button"
-                  aria-pressed={facesOn}
-                  onClick={() => setFacesOn((value) => !value)}
-                  data-testid="beloved-video-faces"
-                  className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-semibold transition ${facesOn ? 'bg-rose-600 text-white' : 'bg-white/10 text-white/80 hover:bg-white/15'}`}
-                >
-                  <span>Use our saved face photos</span>
-                  <span aria-hidden>{facesOn ? 'On' : 'Off'}</span>
-                </button>
-                <p className="mt-1.5 text-xs text-slate-400">
-                  {facesOn
-                    ? 'Your faces stay consistent in this clip. Only the two of you see these photos.'
-                    : 'This clip is made without your saved face photos.'}
-                </p>
-              </section>
+            ) : !hasRequiredFaces ? (
+              <p className="mt-5 text-xs text-amber-200" role="status" data-testid="beloved-video-faces-required">
+                Save both face profiles in Beloved to create a scene. Every scene uses both of you.
+              </p>
+            ) : (
+              <p className="mt-5 text-xs text-slate-400" role="status" data-testid="beloved-video-faces-ready">
+                Both saved face profiles will be used so every scene keeps both of you.
+              </p>
             )}
             <section className="mt-5">
               <div className="mb-2 flex items-center justify-between gap-2">
@@ -554,7 +601,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
                 <button
                   type="button"
                   onClick={() => void suggestPrompt()}
-                  disabled={!photosReady || faceProfilesLoading || generating || suggesting}
+                  disabled={!photosReady || !hasRequiredFaces || faceProfilesLoading || generating || suggesting}
                   data-testid="beloved-video-suggest"
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-semibold text-rose-100 transition hover:bg-white/15 disabled:opacity-40"
                 >
@@ -568,13 +615,41 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
               </div>
               <textarea
                 value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
+                onChange={(event) => {
+                  setPrompt(event.target.value);
+                  if (addons.length > 0 || warnings.length > 0) {
+                    setAddons([]);
+                    setWarnings([]);
+                  }
+                }}
                 placeholder="Describe the scene or moment to recreate, or Generate prompt ideas for suggestions"
                 aria-label="Describe the scene or moment to recreate"
                 data-testid="beloved-video-prompt"
                 rows={3}
                 className="min-h-14 w-full rounded-xl bg-white/10 px-3 py-2 text-base text-white placeholder:text-slate-400"
               />
+              {addons.length > 0 && (
+                <div className="mt-2" data-testid="beloved-video-addons">
+                  <span className="mb-1.5 block text-xs font-medium text-rose-100/80">Live add-ons for this scene</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {addons.map((addon) => (
+                      <span
+                        key={addon.name}
+                        title={addon.about || addon.label}
+                        data-testid={`beloved-video-addon-${addon.name}`}
+                        className="rounded-full bg-rose-500/20 px-2.5 py-1 text-xs font-medium text-rose-100"
+                      >
+                        {addon.label || addon.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {warnings.length > 0 && (
+                <ul className="mt-2 space-y-1 text-xs text-amber-200" role="status" data-testid="beloved-video-addon-warnings">
+                  {warnings.map((warning, idx) => <li key={`${idx}-${warning}`}>{warning}</li>)}
+                </ul>
+              )}
               <div className="mt-2" role="group" aria-label="Scene ideas" data-testid="beloved-video-ideas">
                 <span className="mb-1.5 block text-xs font-medium text-rose-100/80">Scene ideas</span>
                 <div className="flex flex-wrap gap-1.5">
@@ -587,6 +662,8 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
                         setPrompt(idea.prompt);
                         setFinish(idea.finish);
                         setRomanceLevel(idea.level);
+                        setAddons([]);
+                        setWarnings([]);
                       }}
                       data-testid={`beloved-video-idea-${idea.id}`}
                       className={chip(prompt.trim() === idea.prompt)}
@@ -711,6 +788,25 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
             )}
             {mode === 'reference' && (
               <Section title={`Reference photos (${workingPhotos.length})`}>
+                {workingPhotos.length === 1 && (
+                  <div className="mb-3 rounded-2xl border border-rose-400/20 bg-rose-500/10 p-3">
+                    <label className="flex min-h-11 items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={startFromPhoto}
+                        onChange={(event) => setStartFromPhoto(event.target.checked)}
+                        className="h-5 w-5 shrink-0 accent-rose-500"
+                        data-testid="beloved-video-start-from-photo"
+                      />
+                      <span className="text-sm font-semibold text-rose-50">Start from this exact photo</span>
+                    </label>
+                    <p className="mt-1 text-xs text-slate-300" data-testid="beloved-video-start-from-photo-hint">
+                      {startFromPhoto
+                        ? 'The scene opens on this photo and brings the moment to life.'
+                        : 'Reimagine this photo as a fresh scene instead.'}
+                    </p>
+                  </div>
+                )}
                 <ul className="flex gap-3 overflow-x-auto pb-2" data-testid="beloved-video-reference-photos">
                   {workingPhotos.map((photo) => (
                     <li key={photo.id} className="shrink-0">

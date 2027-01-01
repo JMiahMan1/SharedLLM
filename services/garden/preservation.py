@@ -43,7 +43,7 @@ from typing import Any, Iterable
 
 from sqlmodel import Session, select
 
-from services.garden.models import PantryBatch, PantryBatchOut, PantryGoal, Plant
+from services.garden.models import CuringEntry, CuringEntryOut, PantryBatch, PantryBatchOut, PantryGoal, Plant
 from services.garden.species_lookup import resolve_species
 
 log = logging.getLogger("garden.preservation")
@@ -782,5 +782,87 @@ def build_pantry_view(
     }
 
 
+CURING_STATUSES = ("curing", "ready", "stored", "discarded")
 
 
+def curing_profiles() -> list[dict]:
+    """Root-cellar curing profiles (data-driven, from the preservation catalog)."""
+    profiles = catalog().get("curing_profiles") or {}
+    out = []
+    for key, value in profiles.items():
+        item = {"key": key}
+        item.update(value)
+        out.append(item)
+    return out
+
+
+def curing_profile_for(crop: str) -> dict | None:
+    """Best matching curing profile for a crop name, or None."""
+    needle = (crop or "").strip().lower()
+    if not needle:
+        return None
+    profiles = catalog().get("curing_profiles") or {}
+    if needle in profiles:
+        return {"key": needle, **profiles[needle]}
+    # token overlap: "hardneck garlic" matches "garlic"
+    needle_tokens = _tokens(needle.replace("_", " "))
+    best: dict | None = None
+    best_score = 0
+    for key, value in profiles.items():
+        key_tokens = _tokens(key.replace("_", " ")) | _tokens(value.get("label"))
+        score = len(needle_tokens & key_tokens)
+        if score > best_score:
+            best = {"key": key, **value}
+            best_score = score
+    return best if best_score > 0 else None
+
+
+def compute_ready_date(start_date: str | None, target_days: int | None) -> str | None:
+    """ISO ready date from a start date + target days."""
+    started = _iso(start_date)
+    if not started or target_days is None or target_days < 1:
+        return None
+    return (started + timedelta(days=int(target_days))).isoformat()
+
+
+def curing_entry_flags(entry: CuringEntry, *, today: date) -> dict:
+    """Computed status flags for a curing entry."""
+    ready = _iso(entry.ready_date)
+    days_left = (ready - today).days if ready else None
+    is_ready = bool(entry.status == "curing" and days_left is not None and days_left <= 0)
+    # keep status stable for stored/discarded; "curing" past due is "ready"
+    effective_status = entry.status
+    if is_ready:
+        effective_status = "ready"
+    return {
+        "days_left": days_left,
+        "is_ready": is_ready,
+        "effective_status": effective_status,
+    }
+
+
+def build_curing_view(session: Session, *, today: date | None = None, include_done: bool = False) -> dict:
+    """Root-cellar curing tracker: active entries with ready-date countdown."""
+    today = today or date.today()
+    query = select(CuringEntry)
+    if not include_done:
+        query = query.where(CuringEntry.status.not_in(["stored", "discarded"]))
+    rows = list(session.exec(query).all())
+    out: list[dict] = []
+    for row in rows:
+        flags = curing_entry_flags(row, today=today)
+        out.append({**CuringEntryOut.model_validate(row).model_dump(), **flags})
+    # ready/overdue first, then soonest ready date, then newest
+    out.sort(key=lambda r: (
+        0 if r["effective_status"] == "ready" else 1 if r["effective_status"] == "curing" else 2,
+        r["days_left"] if r["days_left"] is not None else 10**6,
+        r["start_date"] or "",
+    ))
+    return {
+        "generated_on": today.isoformat(),
+        "include_done": include_done,
+        "count": len(out),
+        "ready_count": sum(1 for r in out if r["effective_status"] == "ready"),
+        "entries": out,
+        "profiles": curing_profiles(),
+    }

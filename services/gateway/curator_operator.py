@@ -37,6 +37,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from services.common import audit as audit_mod
+from services.gateway import curator_lessons as _lessons
 from services.gateway import harness_bridge as _bridge
 from services.gateway import llm_providers, workspace_api
 
@@ -623,6 +624,34 @@ TOOL_SCHEMA: dict[str, ToolSpec] = {
                 "require_confirmation": "Comma-separated extra tools to gate (optional).",
             },
         ),
+        ToolSpec(
+            name="curator.record_lesson",
+            description="Record a review miss as a lesson (idempotent). Lessons feed later briefs and Raven recall.",
+            policy="draft",
+            args={
+                "job_id": "Job id the miss came from.",
+                "miss": "What was missed (concrete).",
+                "lesson": "Actionable lesson to apply in later briefs.",
+                "source": "Origin of the lesson (e.g. review, post-merge, operator).",
+                "workspace_id": "Workspace id (optional).",
+                "evidence": "Short evidence/proof the miss happened (optional).",
+                "severity": "info|warning|error (default error).",
+                "merged": "true if the missed work was merged (enables repair tracking).",
+            },
+            required=("job_id", "miss", "lesson", "source"),
+        ),
+        ToolSpec(
+            name="curator.list_lessons",
+            description="List recorded review-miss lessons (open and proven).",
+            policy="read_only",
+            args={"limit": "Max lessons to return (1-50, default 20)."},
+        ),
+        ToolSpec(
+            name="curator.lessons_for_brief",
+            description="Render recorded lessons as a brief section for later jobs.",
+            policy="read_only",
+            args={"max_items": "Max lessons to include (1-20, default 10)."},
+        ),
     )
 }
 
@@ -943,6 +972,34 @@ async def list_messages(session_id: str, *, limit: int = 50, before_ts: float | 
 # --------------------------------------------------------------------------- #
 
 
+PROMPT_FIT_RESPONSE_RESERVE_TOKENS = 256
+
+
+def estimate_prompt_tokens(messages: list[dict[str, str]]) -> int:
+    """Conservative rough token estimate (no tokenizer dependency).
+
+    Overestimates slightly so a prompt that only borderline-fits on this
+    estimate is not sent to a model whose real context is smaller.
+    """
+    chars = 0
+    for msg in messages:
+        chars += len(str(msg.get("role") or ""))
+        chars += len(str(msg.get("content") or ""))
+        chars += 8
+    return max(1, (chars + 2) // 3)
+
+
+def prompt_fits_model(messages: list[dict[str, str]], context_window: int) -> bool:
+    """Return True when the prompt fits the model context.
+
+    Unknown context (0 or negative) is treated as compatible so discovery gaps
+    do not block a model that may work; known-small contexts are refused.
+    """
+    if context_window <= 0:
+        return True
+    return estimate_prompt_tokens(messages) + PROMPT_FIT_RESPONSE_RESERVE_TOKENS <= context_window
+
+
 async def resolve_models(settings: dict[str, Any], session_id: str = "") -> tuple[ModelCandidate | None, list[ModelCandidate], str]:
     """Discover + select for one session: live list, override, policy, chain."""
     runtime_policy = await load_runtime_policy()
@@ -987,14 +1044,62 @@ async def run_turn(session_id: str, *, user: str, settings: dict[str, Any], prom
 
     primary, chain, reason = await resolve_models(settings, session_id)
     if primary is None:
-        _audit("curator_operator.model_resolution", user=user, session_id=session_id, outcome="no_eligible_models")
-        raise AllModelsFailedError(
-            "No eligible models available. Check the local model server is running and reachable "
-            "(llm_local_url setting), and review the operator model policy."
+        # No eligible models - this is not an error if the operator is still
+        # starting up or waiting for models to become available. Mark as 'waiting'
+        # rather than 'failed' so the UI shows "working is not stuck".
+        _audit(
+            "curator_operator.model_resolution",
+            user=user,
+            session_id=session_id,
+            outcome="waiting_for_models",
         )
+        _emit_evaluation(
+            "model_waiting", {"session_id": session_id, "outcome": "waiting_for_models"}
+        )
+        return {
+            "message": {"role": "assistant", "content": "Waiting for models to become available..."},
+            "resolved_model": None,
+            "resolved_provider": None,
+            "selection_reason": "waiting_for_models",
+            "fallbacks": [],
+            "waiting": True,
+        }
     fallbacks: list[dict[str, Any]] = []
     errors: list[str] = []
+    refused_for_fit: set[str] = set()
     for candidate in chain:
+        if not prompt_fits_model(messages, candidate.context_window):
+            if candidate.name in refused_for_fit:
+                continue
+            refused_for_fit.add(candidate.name)
+            detail = (
+                f"prompt does not fit model context ({estimate_prompt_tokens(messages)} tokens estimated, "
+                f"context_window={candidate.context_window})"
+            )
+            errors.append(f"{candidate.provider}/{candidate.name}: {detail}")
+            fallbacks.append({"model": candidate.name, "provider": candidate.provider, "error": detail, "reason": "prompt_does_not_fit"})
+            _audit(
+                "curator_operator.model_refused",
+                user=user,
+                session_id=session_id,
+                refused_model=candidate.name,
+                refused_provider=candidate.provider,
+                reason="prompt_does_not_fit",
+                estimated_prompt_tokens=estimate_prompt_tokens(messages),
+                context_window=candidate.context_window,
+            )
+            _emit_evaluation(
+                "model_refused",
+                {
+                    "session_id": session_id,
+                    "refused_model": candidate.name,
+                    "provider": candidate.provider,
+                    "reason": "prompt_does_not_fit",
+                    "estimated_prompt_tokens": estimate_prompt_tokens(messages),
+                    "context_window": candidate.context_window,
+                },
+            )
+            continue
         try:
             content = await _generate_with_candidate(candidate, settings, messages)
         except Exception as exc:
@@ -1474,6 +1579,51 @@ async def _exec_model_policy_change(args: dict[str, Any], *, user: str) -> tuple
     return "ok", {"policy": policy}
 
 
+async def _exec_record_lesson(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
+    # Required fields are validated by make_lesson (fail fast, no silent defaults).
+    lesson = _lessons.make_lesson(
+        job_id=str(args.get("job_id") or ""),
+        miss=str(args.get("miss") or ""),
+        lesson=str(args.get("lesson") or ""),
+        source=str(args.get("source") or ""),
+        workspace_id=str(args.get("workspace_id") or ""),
+        evidence=str(args.get("evidence") or ""),
+        severity=str(args.get("severity") or "error"),
+        merged=_truthy(args.get("merged")),
+    )
+    lessons = await _lessons.record_lesson_to_redis(_redis(), lesson)
+    return "ok", {
+        "lesson": lesson.to_dict(),
+        "count": len(lessons),
+        "open_count": sum(1 for item in lessons if item.repair.status != "proven"),
+    }
+
+
+async def _exec_list_lessons(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
+    limit = max(1, min(50, _int_value(args.get("limit", 20), 20)))
+    lessons = await _lessons.load_lessons_from_redis(_redis())
+    items = [item.to_dict() for item in lessons[:limit]]
+    return "ok", {
+        "lessons": items,
+        "count": len(items),
+        "total": len(lessons),
+        "open_count": sum(1 for item in lessons if item.repair.status != "proven"),
+    }
+
+
+async def _exec_lessons_for_brief(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
+    max_items = max(1, min(20, _int_value(args.get("max_items", 10), 10)))
+    lessons = await _lessons.load_lessons_from_redis(_redis())
+    section = _lessons.render_lessons_for_brief(lessons, max_items=max_items)
+    raven = _lessons.lessons_for_raven(lessons, max_items=max_items)
+    return "ok", {
+        "brief_section": section,
+        "lesson_count": len(lessons),
+        "open_count": raven["open_count"],
+        "raven_summary": raven["summary"],
+    }
+
+
 _EXECUTORS: dict[str, Callable[[dict[str, Any], Any], Awaitable[tuple[str, dict[str, Any]]]]] = {
     "curator.list_jobs": _exec_list_jobs,
     "curator.inspect_job": _exec_inspect_job,
@@ -1492,6 +1642,9 @@ _EXECUTORS: dict[str, Callable[[dict[str, Any], Any], Awaitable[tuple[str, dict[
     "curator.cancel_job": _exec_cancel_job,
     "curator.capacity_change": _exec_capacity_change,
     "curator.model_policy_change": _exec_model_policy_change,
+    "curator.record_lesson": _exec_record_lesson,
+    "curator.list_lessons": _exec_list_lessons,
+    "curator.lessons_for_brief": _exec_lessons_for_brief,
 }
 
 assert set(_EXECUTORS) == TOOL_NAMES, "every tool needs exactly one executor"

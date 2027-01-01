@@ -536,6 +536,9 @@ import type {
   PantryBatch,
   PantryBatchIn,
   PantryViewResponse,
+  CuringEntry,
+  CuringEntryIn,
+  CuringViewResponse,
   GardenIdentifyResult,
   GardenDiagnoseResult,
   GardenPhotoList,
@@ -993,6 +996,14 @@ export type ImageEditResult = {
   job_id?: string;
 };
 
+export type VideoLoraDetail = {
+  name: string;
+  label?: string;
+  about?: string;
+  strength?: number | null;
+  words?: string;
+};
+
 export type VideoJobResult = {
   status: string;
   job_id?: string;
@@ -1000,6 +1011,9 @@ export type VideoJobResult = {
   mime?: string;
   model?: string;
   message?: string;
+  lora?: string[];
+  lora_details?: VideoLoraDetail[];
+  warnings?: string[];
 };
 
 function isNotFound(error: unknown): boolean {
@@ -3164,8 +3178,9 @@ export const api = {
   },
 
   /** "queued": the frame is off and gets the picture when it is on again. */
-  async sendMemoryToFrame(frame: string, photo: MemoryPhotoRef): Promise<{ status: 'sent' | 'queued' }> {
-    return (await apiClient.post(`/api/frames/${frame}/memories`, { source: photo.source, file_id: photo.id }, { timeout: 330_000 })).data;
+  async sendMemoryToFrame(frame: string, photo: MemoryPhotoRef, caption?: string): Promise<{ status: 'sent' | 'queued' }> {
+    const text = caption?.trim();
+    return (await apiClient.post(`/api/frames/${frame}/memories`, { source: photo.source, file_id: photo.id, ...(text ? { caption: text } : {}) }, { timeout: 330_000 })).data;
   },
 
   /** One clip's bytes (the audio element cannot send the API key, so fetch it first). */
@@ -4446,6 +4461,32 @@ export const api = {
 
   async gardenDeletePantryBatch(batchId: string): Promise<void> {
     await apiClient.delete(`/api/garden/pantry-batches/${encodeURIComponent(batchId)}`);
+  },
+
+  // --- Root-cellar curing tracker ---
+
+  async gardenListCuringEntries(params?: { include_done?: boolean }): Promise<CuringViewResponse> {
+    const resp = await apiClient.get('/api/garden/curing', { params });
+    return resp.data;
+  },
+
+  async gardenListCuringProfiles(): Promise<{ profiles: import('../types/api').CuringProfile[] }> {
+    const resp = await apiClient.get('/api/garden/curing/profiles');
+    return resp.data;
+  },
+
+  async gardenCreateCuringEntry(body: CuringEntryIn): Promise<CuringEntry> {
+    const resp = await apiClient.post('/api/garden/curing', body);
+    return resp.data;
+  },
+
+  async gardenPatchCuringEntry(entryId: string, body: Partial<CuringEntryIn>): Promise<CuringEntry> {
+    const resp = await apiClient.patch(`/api/garden/curing/${encodeURIComponent(entryId)}`, body);
+    return resp.data;
+  },
+
+  async gardenDeleteCuringEntry(entryId: string): Promise<void> {
+    await apiClient.delete(`/api/garden/curing/${encodeURIComponent(entryId)}`);
   },
 
   // --- Herbal Batches ---
@@ -6080,8 +6121,8 @@ export const api = {
   },
 
   /** The card of a link in the family chat, or null when the page gives none. */
-  async getChatLinkPreview(room: string, url: string): Promise<unknown> {
-    const resp = await apiClient.post(`/api/chat/rooms/${encodeURIComponent(room)}/link-preview`, { url }, { timeout: 20_000 });
+  async getChatLinkPreview(room: string, url: string, signal?: AbortSignal): Promise<unknown> {
+    const resp = await apiClient.post(`/api/chat/rooms/${encodeURIComponent(room)}/link-preview`, { url }, { signal, timeout: 20_000 });
     return resp.data?.preview ?? null;
   },
 
@@ -8688,10 +8729,17 @@ export const api = {
       mode: 'reference' | 'keyframes';
       prompt: string;
       ref_images?: string[];
+      /** Single couple photo to animate directly, keeping its faces from frame one. */
+      start_image?: string;
       keyframes?: string[];
       output_format?: 'video' | 'gif';
       duration_seconds?: number;
       frames?: number;
+      /** Safe render dimensions chosen by the studio preflight. */
+      size?: string;
+      width?: number;
+      height?: number;
+      seed?: number;
       audio_prompt?: string;
       with_audio?: boolean;
       ephemeral?: boolean;
@@ -8700,7 +8748,9 @@ export const api = {
       face_profiles?: string[][];
       /** Beloved finish setting; the gateway chooses matching live add-ons. */
       finish?: 'standard' | 'smooth' | 'tender';
-      /** Optional explicit video add-ons, validated by the proxy. */
+      /** Render quality; Beloved defaults to the high-quality two-stage path. */
+      quality?: 'draft' | 'high';
+      /** Optional explicit live video add-ons, validated by the gateway/proxy. */
       lora?: string[];
     },
     options: { signal?: AbortSignal; onJobStarted?: (jobId: string) => void } = {},
@@ -8743,6 +8793,8 @@ export const api = {
     directions?: Array<{ label: string; prompt: string }>;
     audio_prompt?: string;
     lora?: string[];
+    lora_details?: VideoLoraDetail[];
+    warnings?: string[];
     message?: string;
   }> {
     const resp = await apiClient.post('/api/videos/suggest-prompt', payload, {

@@ -174,4 +174,35 @@ describe('belovedVideoSession', () => {
     await vi.waitFor(() => expect(getVideoSession('chatDeviceB')?.generating).toBe(false));
     expect(getVideoSession('chatDeviceB')?.result).toMatchObject({ kind: 'video', mime: 'video/mp4' });
   });
+
+  it('keeps selected live add-ons and warnings, and adopts job metadata', async () => {
+    openVideoSession('chatLora', [{ id: 0, blob: 'b0', mime: 'image/png', name: 'One' }]);
+    updateVideoSession('chatLora', {
+      addons: [{ name: 'synthetic_motion', label: 'Synthetic motion', strength: 0.5 }],
+      warnings: ['Requested add-on is not available.'],
+    });
+    expect(getVideoSession('chatLora')?.addons).toEqual([
+      { name: 'synthetic_motion', label: 'Synthetic motion', strength: 0.5 },
+    ]);
+    expect(getVideoSession('chatLora')?.warnings).toEqual(['Requested add-on is not available.']);
+
+    createVideoJob.mockResolvedValue({
+      status: 'SUCCESS',
+      data: [{ b64_json: 'QUJD' }],
+      mime: 'video/mp4',
+      lora: ['live_motion'],
+      lora_details: [{ name: 'live_motion', label: 'Live motion', about: 'Natural movement.', strength: 0.5 }],
+      warnings: ['One add-on was skipped.'],
+    });
+    await startVideoGeneration(
+      'chatLora',
+      { mode: 'reference', prompt: 'Walk together', output_format: 'video', duration_seconds: 3 },
+      { outputFormat: 'video', withAudio: false },
+    );
+    const snap = getVideoSession('chatLora');
+    expect(snap?.addons).toEqual([
+      { name: 'live_motion', label: 'Live motion', about: 'Natural movement.', strength: 0.5, words: undefined },
+    ]);
+    expect(snap?.warnings).toEqual(['One add-on was skipped.']);
+  });
 });

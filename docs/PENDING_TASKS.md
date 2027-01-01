@@ -71,12 +71,6 @@ shared/family mailboxes, provider defaults).
   signatures, OpenPGP, import from K-9, and AI help with composing, replying
   and summing up. The complete list and order is in the plan under "A full mail
   client, like K-9 Mail". Android first. Owner: mail + gateway + ui.
-- MailCow overview for admins, third piece (requested 2026-12-23; the numbers
-  card and logs with filter are done, see FEATURE_MAP.md): history charts —
-  DONE: hourly number-only snapshots kept 90 days in telemetry, admin-only
-  day/week/90-day route thinned to 200 points, charts on the overview with
-  Day/Week/90-day picker, "no history yet" and "not connected" states.
-  Owner: mail + gateway + identity + ui + telemetry.
 - MailCow as one household integration, like the Audiobookshelf admin key
   (requested 2026-12-23; follows the mail setup work above):
   1. One default MailCow connection for the household, set up once by an admin.
@@ -264,8 +258,10 @@ when a real decision is needed, and gets better from what it missed.
   `services/ui` ts/tsx, `ruff check` on changed Python files, and the text-char
   scan on every change. Still open: add more checks when new file kinds need them.
 - **Learns from misses** (being built): lessons from reviews go into later
-  briefs. Next: look back over merged work when idle and repair what was missed,
-  each repair proven by a test that failed before; share the lessons with Raven.
+  briefs. Review-miss lessons can be recorded/listed/rendered for briefs and
+  recalled by Raven (`only='lessons'`), and a repair is only proven with a
+  failing-before test. Next: wire the idle look-back over merged work to file
+  repair jobs automatically.
 
 ### MDM gaps (control_plane + gateway)
 
@@ -657,8 +653,8 @@ existing Nextcloud private calendars need migration.
   backup in the Android app are done. Still open: a try on the family's own phones.
   Never automatic to the family, and nothing of Beloved.
 - **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
-  Memories. Adding a frame and sending one picture are done. Still open: a whole
-  selection at once, a caption, and a try with the frame in the house.
+  Memories. Adding a frame, sending one picture, sending a whole selection at
+  once, and a caption are done. Still open: a try with the frame in the house.
 
 - **Frame around every page: labels large enough to read** (asked 2026-12-26):
   still open: other frame surfaces (sidebar, banners/dialogs not in the first

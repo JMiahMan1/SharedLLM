@@ -16,8 +16,11 @@ test('a parent adds a picture frame, sends a photo to it, renames and removes it
     const { pathname } = new URL(route.request().url());
     if (/photos\/family\/\d+$/.test(pathname)) return route.fulfill({ contentType: 'image/svg+xml', body: PHOTO });
     if (pathname.endsWith('/stories')) return route.fulfill({ json: { sources: {}, stories: [], hidden: [] } });
-    return route.fulfill({ json: { sources: { family: { state: 'ready', count: 1, message: '' } }, total: 1, months: [], offset: 0, next_offset: null, on_this_day: [],
-      photos: [{ id: 7, source: 'family', name: 'IMG_7.jpg', taken: 1_790_000_000 }] } });
+    return route.fulfill({ json: { sources: { family: { state: 'ready', count: 2, message: '' } }, total: 2, months: [], offset: 0, next_offset: null, on_this_day: [],
+      photos: [
+        { id: 7, source: 'family', name: 'IMG_7.jpg', taken: 1_790_000_000 },
+        { id: 8, source: 'family', name: 'IMG_8.jpg', taken: 1_789_000_000 },
+      ] } });
   });
   await page.route('**/api/frames**', async (route) => {
     const request = route.request();
@@ -58,13 +61,30 @@ test('a parent adds a picture frame, sends a photo to it, renames and removes it
   await page.getByTestId('memory-photo').first().click();
   const viewer = page.getByTestId('photo-viewer');
   await viewer.getByRole('button', { name: 'More' }).click();
+  await viewer.getByLabel('Caption (optional)').fill('From the lake');
   await viewer.getByRole('button', { name: /Send to Living room/ }).click();
   await expect(page.getByText('Living room has the photo')).toBeVisible();
   await viewer.getByRole('button', { name: /Send to Grandma/ }).click();
   await expect(page.getByText(/is off right now. It gets the photo/)).toBeVisible();
-  expect(sent).toEqual([{ id: 'f2', source: 'family', file_id: 7 }, { id: 'f1', source: 'family', file_id: 7 }]);
+  expect(sent).toEqual([
+    { id: 'f2', source: 'family', file_id: 7, caption: 'From the lake' },
+    { id: 'f1', source: 'family', file_id: 7 },
+  ]);
   await snap(page, info, 'picture-frames-send');
   await viewer.getByRole('button', { name: 'Close' }).click();
+
+  await page.getByRole('button', { name: 'Send to a frame' }).click();
+  const bar = page.getByTestId('frame-send-bar');
+  await bar.getByLabel('Picture frame').selectOption('f2');
+  await bar.getByLabel('Caption').fill('Holiday');
+  await page.getByTestId('memory-photo').nth(0).click();
+  await page.getByTestId('memory-photo').nth(1).click();
+  await bar.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('2 photos sent to Living room.')).toBeVisible();
+  expect(sent.slice(2)).toEqual([
+    { id: 'f2', source: 'family', file_id: 7, caption: 'Holiday' },
+    { id: 'f2', source: 'family', file_id: 8, caption: 'Holiday' },
+  ]);
 
   await enlargeText(page, 1.3);
   await box.getByRole('button', { name: 'Rename Living room' }).click();

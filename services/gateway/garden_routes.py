@@ -1272,6 +1272,46 @@ async def garden_delete_pantry_batch(batch_id: str, request: Request):
     return await _call("DELETE", f"/pantry-batches/{seg(batch_id)}", headers=headers)
 
 
+# --------------------------------------------------------------------------- Root-cellar curing tracker (Preserving tools, part 2)
+
+
+@router.get("/curing")
+async def garden_list_curing_entries(request: Request):
+    headers = await _verified_headers(request)
+    return await _call(
+        "GET",
+        "/curing",
+        params={k: v for k, v in request.query_params.items() if k in ("include_done",)},
+        headers=headers,
+    )
+
+
+@router.get("/curing/profiles")
+async def garden_list_curing_profiles(request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", "/curing/profiles", headers=headers)
+
+
+@router.post("/curing")
+async def garden_create_curing_entry(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/curing", json=body, headers=headers)
+
+
+@router.patch("/curing/{entry_id}")
+async def garden_patch_curing_entry(entry_id: str, request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request, required=False)
+    return await _call("PATCH", f"/curing/{seg(entry_id)}", json=body, headers=headers)
+
+
+@router.delete("/curing/{entry_id}")
+async def garden_delete_curing_entry(entry_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("DELETE", f"/curing/{seg(entry_id)}", headers=headers)
+
+
 # --------------------------------------------------------------------------- Herbal Batches
 
 

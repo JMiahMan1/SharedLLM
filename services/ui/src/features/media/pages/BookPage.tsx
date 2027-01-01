@@ -184,7 +184,7 @@ export default function BookPage() {
                 showArt={false}
                 subtitle={`Starts at ${formatDuration(starts[i])}`}
                 badge={i === activeChapter ? (
-                  <span className="rounded-full bg-[var(--site-accent)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--site-accent-text)]">
+                  <span className="rounded-full bg-[var(--site-accent)]/15 px-2 py-0.5 text-xs font-medium text-[var(--site-accent-text)]">
                     Playing
                   </span>
                 ) : undefined}

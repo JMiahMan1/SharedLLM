@@ -43,6 +43,15 @@ export interface BelovedVideoDirection {
   prompt: string;
 }
 
+/** A live-catalog video add-on selected for the current scene. */
+export interface BelovedVideoAddon {
+  name: string;
+  label: string;
+  about?: string;
+  strength?: number | null;
+  words?: string;
+}
+
 export interface BelovedVideoSessionSnapshot {
   open: boolean;
   photoRefs: BelovedVideoPhotoRef[];
@@ -56,6 +65,8 @@ export interface BelovedVideoSessionSnapshot {
   duration: number;
   durationReason: string;
   directions: BelovedVideoDirection[];
+  addons: BelovedVideoAddon[];
+  warnings: string[];
   saveToGallery: boolean;
   sendToChat: boolean;
   generating: boolean;
@@ -245,6 +256,8 @@ function persistSnapshot(token: string, next: InternalSession): void {
     duration: next.duration,
     durationReason: next.durationReason,
     directions: next.directions,
+    addons: next.addons,
+    warnings: next.warnings,
     saveToGallery: next.saveToGallery,
     sendToChat: next.sendToChat,
   };
@@ -285,6 +298,8 @@ function snapshotOf(next: InternalSession): BelovedVideoSessionSnapshot {
     duration: next.duration,
     durationReason: next.durationReason,
     directions: next.directions,
+    addons: next.addons,
+    warnings: next.warnings,
     saveToGallery: next.saveToGallery,
     sendToChat: next.sendToChat,
     generating: next.generating,
@@ -340,6 +355,14 @@ function restoreSession(token: string): InternalSession | null {
         (item) => item && typeof item.label === 'string' && typeof item.prompt === 'string',
       )
     : [];
+  const addons = Array.isArray(stored?.addons)
+    ? (stored.addons as BelovedVideoAddon[]).filter(
+        (item) => item && typeof item.name === 'string' && typeof item.label === 'string',
+      )
+    : [];
+  const warnings = Array.isArray(stored?.warnings)
+    ? stored.warnings.filter((item): item is string => typeof item === 'string')
+    : [];
 
   const session: InternalSession = {
     open: Boolean(stored?.open) || Boolean(job) || Boolean(place.studioOpen),
@@ -354,6 +377,8 @@ function restoreSession(token: string): InternalSession | null {
     duration: typeof stored?.duration === 'number' ? stored.duration : 5,
     durationReason: typeof stored?.durationReason === 'string' ? stored.durationReason : '',
     directions,
+    addons,
+    warnings,
     saveToGallery: Boolean(stored?.saveToGallery),
     sendToChat: Boolean(stored?.sendToChat),
     generating: Boolean(job),
@@ -413,6 +438,8 @@ export function openVideoSession(token: string, photoRefs: BelovedVideoPhotoRef[
     duration: 5,
     durationReason: '',
     directions: [],
+    addons: [],
+    warnings: [],
     saveToGallery: false,
     sendToChat: false,
     generating: false,
@@ -437,6 +464,8 @@ export function updateVideoSession(
     | 'duration'
     | 'durationReason'
     | 'directions'
+    | 'addons'
+    | 'warnings'
     | 'saveToGallery'
     | 'sendToChat'
     | 'problem'
@@ -467,6 +496,24 @@ export function removeVideoPhoto(token: string, id: number): void {
   publish(token, { ...current, photoRefs: nextRefs, sequence: nextSeq, mode: nextMode });
 }
 
+function addonsFromJob(job: VideoJobResult): BelovedVideoAddon[] | null {
+  if (Array.isArray(job.lora_details) && job.lora_details.length > 0) {
+    return job.lora_details
+      .filter((item) => item && typeof item.name === 'string')
+      .map((item) => ({
+        name: item.name,
+        label: item.label || item.name.replace(/[_-]+/g, ' '),
+        about: item.about,
+        strength: item.strength,
+        words: item.words,
+      }));
+  }
+  if (Array.isArray(job.lora)) {
+    return job.lora.map((name) => ({ name, label: name.replace(/[_-]+/g, ' ') }));
+  }
+  return null;
+}
+
 async function finishVideoJob(
   token: string,
   controller: AbortController,
@@ -476,6 +523,8 @@ async function finishVideoJob(
 ): Promise<void> {
   const latest = sessions.get(token);
   if (controller.signal.aborted || !latest || latest.runSeq !== runSeq) return;
+  const jobAddons = addonsFromJob(job);
+  const jobWarnings = Array.isArray(job.warnings) ? job.warnings.filter((item): item is string => typeof item === 'string') : null;
   if (job.status !== 'SUCCESS' || !job.data?.[0]?.b64_json) {
     clearActiveJob(token);
     publish(token, {
@@ -484,6 +533,8 @@ async function finishVideoJob(
       controller: null,
       jobId: null,
       problem: job.message || 'The clip could not be made.',
+      ...(jobAddons ? { addons: jobAddons } : {}),
+      ...(jobWarnings ? { warnings: jobWarnings } : {}),
     });
     return;
   }
@@ -513,6 +564,8 @@ async function finishVideoJob(
     generating: false,
     controller: null,
     result,
+    ...(jobAddons ? { addons: jobAddons } : {}),
+    ...(jobWarnings ? { warnings: jobWarnings } : {}),
   });
 }
 

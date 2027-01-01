@@ -1391,7 +1391,7 @@ function PinToggleButton({ peerId, pinned, onPin, extraClass = '' }: { peerId: s
       onClick={onPin}
       aria-label={pinned ? 'Unpin from main stage' : 'Pin to main stage'}
       aria-pressed={pinned}
-      className={`flex items-center gap-1 rounded-full bg-white/10 px-3 py-2 text-[10px] font-medium text-white hover:bg-white/20 transition min-h-11 min-w-11 ${pinned ? 'bg-emerald-500/20 text-emerald-200' : ''} ${extraClass}`}
+      className={`flex items-center gap-1 rounded-full bg-white/10 px-3 py-2 text-xs font-medium text-white hover:bg-white/20 transition min-h-11 min-w-11 ${pinned ? 'bg-emerald-500/20 text-emerald-200' : ''} ${extraClass}`}
       data-testid={`call-pin-${peerId}`}
     >
       {pinned ? <PinOff size={12} /> : <Pin size={12} />}
@@ -1421,7 +1421,7 @@ function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPe
           <UserAvatar username={person?.username || peer.username || name} avatar={person?.avatar} name={name} size={large ? 72 : 44} />
           <span className="max-w-full break-words px-3 text-center text-sm font-semibold text-slate-100">{name}</span>
           {peer.connection === 'connected' && (
-            <span className="text-[11px] text-slate-400" data-testid={`call-peer-connection-${peer.id}`}>
+            <span className="text-xs text-slate-400" data-testid={`call-peer-connection-${peer.id}`}>
               Connected | Audio
             </span>
           )}
@@ -1512,7 +1512,7 @@ function CallPipBody({
           <UserAvatar username={swappedPerson?.username || mainStagePeer.username || swappedName} name={swappedName} avatar={swappedPerson?.avatar} size={32} />
         </div>
       )}
-      <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
+      <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-xs font-semibold text-white">
         {swappedName}
       </span>
       {mainStagePeer.muted && (
@@ -1524,7 +1524,7 @@ function CallPipBody({
   ) : (
     <>
       {localStream && <CallVideo stream={localStream} muted className="h-full w-full object-cover" />}
-      <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
+      <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-xs font-semibold text-white">
         You
       </span>
       {muted && (
@@ -2054,7 +2054,7 @@ function CallOverlay({
                       </span>
                     )}
                     <span className="block truncate text-xs font-semibold text-white">You</span>
-                    <span className="shrink-0 text-[10px] text-slate-300">Self view</span>
+                    <span className="shrink-0 text-xs text-slate-300">Self view</span>
                   </div>
                 </>
               ) : (
@@ -2082,7 +2082,7 @@ function CallOverlay({
                     {/* One message at a time: while a peer is not connected the banner
                         below the header says so; this line only confirms a live peer. */}
                     {mainStagePeer.connection === 'connected' && (
-                      <span className="text-[11px] text-slate-400" data-testid={`call-peer-connection-${mainStagePeer.id}`}>
+                      <span className="text-xs text-slate-400" data-testid={`call-peer-connection-${mainStagePeer.id}`}>
                         Connected | Audio
                       </span>
                     )}
@@ -2143,7 +2143,7 @@ function CallOverlay({
             </span>
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold leading-tight text-white">{label}</p>
-              <p className="truncate text-[11px] leading-tight text-slate-300" data-testid="call-status-pill">
+              <p className="truncate text-xs leading-tight text-slate-300" data-testid="call-status-pill">
                 {statusText}
               </p>
             </div>
@@ -2152,7 +2152,7 @@ function CallOverlay({
             <span
               data-testid="call-timer"
               aria-label="Call timer"
-              className="pointer-events-none inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/60 px-2.5 text-[11px] font-medium tabular-nums text-slate-200 backdrop-blur-md"
+              className="pointer-events-none inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/60 px-2.5 text-xs font-medium tabular-nums text-slate-200 backdrop-blur-md"
             >
               <Clock3 size={11} aria-hidden />
               {elapsed(call.startedAt, now)}
@@ -2263,7 +2263,7 @@ function CallOverlay({
                 </p>
               )}
 
-              <div className="mx-auto mb-3 flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl bg-slate-950/70 p-1 text-[11px]" data-testid="call-state-indicators">
+              <div className="mx-auto mb-3 flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl bg-slate-950/70 p-1 text-xs" data-testid="call-state-indicators">
                 <span
                   className={`inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 font-medium ${
                     muted ? 'bg-rose-500/15 text-rose-200' : 'bg-emerald-500/15 text-emerald-200'
@@ -2308,7 +2308,7 @@ function CallOverlay({
 
               {call.private ? (
                 <p
-                  className={`mx-auto mt-3 flex w-fit items-center justify-center gap-1.5 rounded-2xl bg-slate-950/70 px-3 py-1 text-center text-[11px] ${allVerified ? 'text-emerald-300' : 'text-slate-300'}`}
+                  className={`mx-auto mt-3 flex w-fit items-center justify-center gap-1.5 rounded-2xl bg-slate-950/70 px-3 py-1 text-center text-xs ${allVerified ? 'text-emerald-300' : 'text-slate-300'}`}
                   data-testid="call-private-status"
                 >
                   {allVerified ? <ShieldCheck size={13} aria-hidden /> : <Loader2 size={13} className="animate-spin" aria-hidden />}
@@ -2317,7 +2317,7 @@ function CallOverlay({
                     : peers.length > 0 ? 'Checking this call with your private chat key...' : 'Private chat call. Nothing is recorded.'}
                 </p>
               ) : talking && (
-                <p className="mx-auto mt-3 w-fit rounded-full bg-slate-950/70 px-3 py-1 text-center text-[11px] text-slate-300">
+                <p className="mx-auto mt-3 w-fit rounded-full bg-slate-950/70 px-3 py-1 text-center text-xs text-slate-300">
                   Audio runs directly between your devices. Nothing is recorded.
                 </p>
               )}
@@ -3188,7 +3188,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-white">{bannerCall.name || (bannerCall.private ? 'Call' : 'Family call')}</p>
-            <p className="truncate text-[11px] text-emerald-300">
+            <p className="truncate text-xs text-emerald-300">
               {bannerCall.participants.map((person) => person.name).join(', ') || 'Someone'} on a call
             </p>
           </div>
