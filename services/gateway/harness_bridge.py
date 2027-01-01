@@ -1602,6 +1602,10 @@ async def delegate_to_curator(
     if clean_title:
         req_body["title"] = clean_title
     clean_harness = str(harness or "").strip().lower()
+    if not clean_harness:
+        # No harness requested: default to a free model so free models stay first
+        # as the brief requires. opencode is the first free harness.
+        clean_harness = "opencode"
     if clean_harness not in _CURATOR_HARNESSES:
         return _refused(
             f"Unknown harness '{harness}'. Expected one of {sorted(_CURATOR_HARNESSES)}.",

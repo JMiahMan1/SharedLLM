@@ -333,6 +333,43 @@ async def test_submit_without_history_leaves_prior_fields_empty(tmp_path, monkey
     assert out["prior_sessions"] == []
 
 
+async def test_submit_without_harness_defaults_to_free_opencode(tmp_path, monkeypatch):
+    """Submitting without a harness defaults to a free model (opencode).
+
+    This mirrors the origin/microservices harness-bridge tests which call
+    submit without passing ``harness=`` and expect SUCCESS: before this fix
+    they were refused with "Unknown harness ''". Free models stay first, so
+    the default harness is opencode.
+    """
+    monkeypatch.setattr(hb, "CURATOR_WORKTREE_PREFIX", str(tmp_path))
+
+    seen: dict[str, str] = {}
+
+    async def fake_curator_http(method, path, *, payload=None, timeout=15.0):
+        assert method == "POST"
+        assert path == "/api/jobs"
+        seen["harness"] = str(payload.get("harness"))
+        return 200, {"job_id": "job_default", "state": "queued"}
+
+    monkeypatch.setattr(hb, "_curator_http", fake_curator_http)
+    creds = {"user": "curator-tester", "is_admin": True}
+
+    out = json.loads(
+        await hb.delegate_to_curator(
+            "submit",
+            creds,
+            source_harness="chat",
+            worktree="wt-default",
+            brief="Do the non-private thing.",
+            is_non_private_confirmed=True,
+        )
+    )
+    assert out["status"] == "SUCCESS"
+    # Defaulted to the first free harness, not refused as unknown.
+    assert seen["harness"] == "opencode"
+    assert out["harness"] == "opencode"
+
+
 async def test_submit_for_new_harnesses(tmp_path, monkeypatch):
     """Submitting a job for Claude Code, Codex, and Antigravity works when
     the subscription harnesses are explicitly switched on."""
