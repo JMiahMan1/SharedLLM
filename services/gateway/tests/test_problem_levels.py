@@ -49,3 +49,13 @@ def test_a_bot_guessing_api_paths_is_not_a_problem_but_the_app_missing_one_is(mo
     levels = {message.split()[2]: level for level, message in logged if "RESPONSE" in message}
     assert levels["/api/v1/foundation-models"] == "INFO"
     assert levels["/api/old-route"] == "WARNING"
+
+
+def test_video_validation_400s_are_info_not_warnings():
+    """Expected client validation failures on video routes should be INFO, not WARNING.
+    A wrong image, missing prompt, or invalid clip is the caller's fix, not a server problem.
+    """
+    assert _response_log_level(400, "/api/videos/jobs") == "INFO"
+    assert _response_log_level(400, "/api/videos/suggest-prompt") == "INFO"
+    assert _response_log_level(400, "/api/videos/models") == "WARNING"
+    assert _response_log_level(400, "/api/sessions") == "WARNING"
