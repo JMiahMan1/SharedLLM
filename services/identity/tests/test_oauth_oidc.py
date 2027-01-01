@@ -454,6 +454,15 @@ def test_openid_requires_configured_issuer_and_discovery_is_standard(test_client
     assert from_missing.json()["error"] == "not_found"
     assert "configure OAUTH_ISSUER_URL" in from_missing.json()["error_description"]
 
+    # A malformed issuer URL returns 503 Service Unavailable during discovery probes.
+    monkeypatch.setenv("OAUTH_ISSUER_URL", "not-a-valid-url")
+    from_malformed = test_client.get("/.well-known/openid-configuration")
+    assert from_malformed.status_code == 503
+    assert from_malformed.json()["error"] == "temporarily_unavailable"
+    assert "http(s) base URL" in from_malformed.json()["error_description"]
+
+    # Clear the malformed env var so the setting can take effect.
+    monkeypatch.delenv("OAUTH_ISSUER_URL", raising=False)
     session.add(GlobalSetting(key="oauth_issuer_url", value=ISSUER + "/base/",
                               description="test issuer"))
     session.commit()

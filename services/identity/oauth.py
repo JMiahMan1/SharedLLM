@@ -353,13 +353,13 @@ def issuer_url(session: Session, *, for_discovery: bool = False) -> str:
         source = f"{ISSUER_SETTING} setting"
     if not raw:
         if for_discovery:
-            # Public discovery probe: return 503 Service Unavailable with actionable detail
+            # Public discovery probe: issuer not configured at all → 404 Not Found
             raise OAuthError(
-                "temporarily_unavailable",
+                "not_configured",
                 "The OIDC issuer URL is not configured. Jarvis Identity discovery is not available yet; "
                 "set OAUTH_ISSUER_URL or the oauth_issuer_url setting to the public base URL of Jarvis Identity "
-                "(see docs/UNIFIED_LOGIN.md). Public browsers will see a 503, not a 500.",
-                status=503,
+                "(see docs/UNIFIED_LOGIN.md).",
+                status=404,
             )
         else:
             # Internal OAuth flow requires a configured issuer

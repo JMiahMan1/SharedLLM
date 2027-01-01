@@ -5750,13 +5750,21 @@ def oidc_discovery(session: Session = Depends(get_session)):
     try:
         return oauth.discovery_document(session, for_discovery=True)
     except oauth.OAuthError as exc:
-        if exc.code == "temporarily_unavailable":
+        if exc.code == "not_configured":
+            # Issuer not configured at all: discovery not available → 404 Not Found
             return JSONResponse(
                 {
                     "error": "not_found",
                     "error_description": "OIDC discovery not available; configure OAUTH_ISSUER_URL or oauth_issuer_url setting to the public base URL of Jarvis Identity.",
                 },
                 status_code=404,
+            )
+        if exc.code == "temporarily_unavailable":
+            # Issuer configured but malformed: → 503 Service Unavailable
+            return JSONResponse(
+                {"error": exc.code, "error_description": exc.description or exc.code},
+                status_code=503,
+                headers=exc.headers,
             )
         return JSONResponse(
             {"error": exc.code, "error_description": exc.description or exc.code},
