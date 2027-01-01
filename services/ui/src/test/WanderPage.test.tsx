@@ -168,36 +168,42 @@ describe('Wander page', () => {
   });
 
   it('lists the five most recent trips, then each period on its own tab', async () => {
-    const day = 86_400;
-    const now = new Date();
-    const noon = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).getTime() / 1000;
-    // One trip today, the rest a week or more apart.
-    const many = Array.from({ length: 8 }, (_, i) =>
-      trip({ id: `t${i}`, start_time: noon - i * day * 8, end_time: noon - i * day * 8 + 600 }),
-    );
-    useWanderHandlers({ trips: () => HttpResponse.json({ trips: many, total_trips: many.length }) });
-    const user = userEvent.setup();
-    renderWithProviders(<Wander />);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 5, 10, 12, 0, 0));
+    try {
+      const day = 86_400;
+      const now = new Date();
+      const noon = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).getTime() / 1000;
+      // One trip today, the rest a week or more apart.
+      const many = Array.from({ length: 8 }, (_, i) =>
+        trip({ id: `t${i}`, start_time: noon - i * day * 8, end_time: noon - i * day * 8 + 600 }),
+      );
+      useWanderHandlers({ trips: () => HttpResponse.json({ trips: many, total_trips: many.length }) });
+      const user = userEvent.setup();
+      renderWithProviders(<Wander />);
 
-    const seeAll = await screen.findByTestId('see-all-trips');
-    expect(seeAll).toHaveTextContent('See all 8 trips');
-    expect(screen.getAllByTestId('trip-card')).toHaveLength(5);
+      const seeAll = await screen.findByTestId('see-all-trips');
+      expect(seeAll).toHaveTextContent('See all 8 trips');
+      expect(screen.getAllByTestId('trip-card')).toHaveLength(5);
 
-    await user.click(seeAll);
-    expect(await screen.findByTestId('all-trips')).toBeInTheDocument();
-    // Week tab: only this week's trip.
-    expect(screen.getByTestId('period-title')).toHaveTextContent('This week');
-    expect(screen.getAllByTestId('trip-card')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Next week' })).toBeDisabled();
+      await user.click(seeAll);
+      expect(await screen.findByTestId('all-trips')).toBeInTheDocument();
+      // Week tab: only this week's trip.
+      expect(screen.getByTestId('period-title')).toHaveTextContent('This week');
+      expect(screen.getAllByTestId('trip-card')).toHaveLength(1);
+      expect(screen.getByRole('button', { name: 'Next week' })).toBeDisabled();
 
-    // A week back: no trips (they are 8 days apart and today is in this week).
-    await user.click(screen.getByRole('button', { name: 'Previous week' }));
-    expect(screen.getByTestId('period-title')).toHaveTextContent(/Last week/);
+      // A week back: no trips (they are 8 days apart and today is in this week).
+      await user.click(screen.getByRole('button', { name: 'Previous week' }));
+      expect(screen.getByTestId('period-title')).toHaveTextContent(/Last week/);
 
-    // Day tab keeps the date: back to today via next, then only today's trip.
-    await user.click(screen.getByRole('radio', { name: 'day' }));
-    await user.click(screen.getByRole('radio', { name: 'year' }));
-    expect(screen.getByTestId('period-title')).toHaveTextContent(String(now.getFullYear()));
+      // Day tab keeps the date: back to today via next, then only today's trip.
+      await user.click(screen.getByRole('radio', { name: 'day' }));
+      await user.click(screen.getByRole('radio', { name: 'year' }));
+      expect(screen.getByTestId('period-title')).toHaveTextContent(String(now.getFullYear()));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('labels the trip owner by name rather than a raw entity id', async () => {
