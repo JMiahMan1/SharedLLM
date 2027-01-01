@@ -23,6 +23,7 @@ VIDEO_FINISHES = ("standard", "smooth", "tender")
 DEFAULT_VIDEO_FINISH = "standard"
 VIDEO_QUALITIES = ("draft", "high")
 DEFAULT_VIDEO_QUALITY = "high"
+FACE_SWAP_LORA = "studio_face_swap_ltx"
 MAX_SELECTED_LORAS = 3
 
 _FINISH_PROMPT_HINTS: dict[str, str] = {
@@ -318,9 +319,17 @@ def choose_video_loras(
     if not ranked:
         return []
     ranked.sort(key=lambda item: (-item[0], item[1]))
-    top = ranked[0][0]
+    top = ranked[0][0] if ranked else 0.0
     cutoff = max(1.5, top * 0.6)
+    # Face-swap identity lock is mandatory whenever both spouse face profiles
+    # travel with a job; it reserves one of the three slots ahead of ranking.
     chosen: list[str] = []
+    if with_faces:
+        for entry in entries:
+            name = _clean_name(entry.get("name"))
+            if name.lower() == FACE_SWAP_LORA:
+                chosen.append(name)
+                break
     for score, name in ranked:
         if score < cutoff:
             break
@@ -328,7 +337,7 @@ def choose_video_loras(
             chosen.append(name)
         if len(chosen) >= max_items:
             break
-    return chosen
+    return chosen[:max_items]
 
 
 def _selected_name(value: Any) -> str:

@@ -1069,6 +1069,25 @@ class TestVerdict:
         assert resp.status_code == 400
         assert "requires a body or comments" in resp.json()["detail"]
 
+    def test_verdict_send_back_uses_comments_as_reason_when_body_empty(self, route_env):
+        route_env.client.post(
+            "/api/curator-workspace/links", json={"workspace_id": WS_ID, "job_id": JOB_ID}
+        )
+        resp = route_env.client.post(
+            f"/api/curator-workspace/jobs/{JOB_ID}/verdict?workspace_id={WS_ID}",
+            json={
+                "verdict": "send_back",
+                "body": "",
+                "comments": "Missing test coverage for the new branch",
+                "head_sha": "abc123def456",
+                "idempotency_key": "test-key-sendback-comments-only",
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.json()["decision"] == "fixup_queued"
+        forwarded = route_env.curator.verdicts[JOB_ID][-1]["payload"]
+        assert forwarded["body"] == "Missing test coverage for the new branch"
+
     def test_verdict_disapprove(self, route_env):
         route_env.client.post(
             "/api/curator-workspace/links", json={"workspace_id": WS_ID, "job_id": JOB_ID}

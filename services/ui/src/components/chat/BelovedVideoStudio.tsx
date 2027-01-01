@@ -14,6 +14,7 @@ import { useBackCloses } from '../../hooks/useBackCloses';
 import { api, type VideoJobResult } from '../../services/api';
 import { fromBase64 } from '../../lib/privateChatCrypto';
 import { readClip } from '../../lib/privateVideoMedia';
+import { prepareVideoRequest } from '../../lib/belovedVideoRequest';
 import {
   clearVideoSession,
   moveVideoPhoto,
@@ -193,6 +194,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
   );
 
   const [localMode, setLocalMode] = useState<BelovedVideoMode>('reference');
+  const [startFromPhoto, setStartFromPhoto] = useState(true);
   const [localOutputFormat, setLocalOutputFormat] = useState<BelovedVideoOutputFormat>('video');
   const [localFinish, setLocalFinish] = useState<BelovedVideoFinish>('smooth');
   const [romanceLevel, setRomanceLevelState] = useState<BelovedVideoRomanceLevel>(readRomanceLevel);
@@ -308,14 +310,16 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
     && (mode === 'reference' || workingPhotos.length >= 2)
   );
   const modeOptions = [
-    { id: 'reference', name: workingPhotos.length >= 2 ? 'Combine into one scene' : 'Recreate this moment' },
+    { id: 'reference', name: workingPhotos.length >= 2 ? 'Combine into one scene' : 'Animate this photo' },
     { id: 'keyframes', name: 'Stitch motion across photos', disabled: workingPhotos.length < 2 },
   ];
   const modeHint = mode === 'keyframes'
     ? 'Transitions smoothly from one photo to the next in order.'
     : workingPhotos.length >= 2
       ? 'Combines people, places, or things from your photos into one living memory.'
-      : 'Brings this photo to life with natural movement.';
+      : startFromPhoto
+        ? 'Opens on this exact photo and lets the moment move naturally.'
+        : 'Reimagines this photo as a fresh scene with you two at its heart.';
   const formatOptions = [
     { id: 'video', name: 'Short Video' },
     { id: 'gif', name: 'GIF' },
@@ -470,6 +474,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
       finish,
     };
     if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
+    else if (workingPhotos.length === 1 && startFromPhoto) payload.start_image = workingPhotos[0].url;
     else payload.ref_images = workingPhotos.map((photo) => photo.url);
     payload.face_profiles = faceProfiles as string[][];
     if (addons.length > 0) payload.lora = addons.map((addon) => addon.name);
@@ -477,9 +482,14 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
       payload.with_audio = true;
       if (audioPrompt.trim()) payload.audio_prompt = audioPrompt.trim();
     }
+    const prepared = prepareVideoRequest(payload);
+    if (!prepared.ok) {
+      setProblemMessage(prepared.message);
+      return;
+    }
 
     if (backed && token) {
-      await startVideoGeneration(token, payload, { outputFormat, withAudio });
+      await startVideoGeneration(token, prepared.payload, { outputFormat, withAudio });
       return;
     }
 
@@ -490,7 +500,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
     setLocalSaveToGallery(false);
     setLocalSendToChat(false);
     try {
-      const job: VideoJobResult = await api.createVideoJob(payload, { signal: controller.signal });
+      const job: VideoJobResult = await api.createVideoJob(prepared.payload, { signal: controller.signal });
       if (controller.signal.aborted) return;
       const jobAddons: BelovedVideoAddon[] = Array.isArray(job.lora_details) && job.lora_details.length > 0
         ? job.lora_details
@@ -778,6 +788,25 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
             )}
             {mode === 'reference' && (
               <Section title={`Reference photos (${workingPhotos.length})`}>
+                {workingPhotos.length === 1 && (
+                  <div className="mb-3 rounded-2xl border border-rose-400/20 bg-rose-500/10 p-3">
+                    <label className="flex min-h-11 items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={startFromPhoto}
+                        onChange={(event) => setStartFromPhoto(event.target.checked)}
+                        className="h-5 w-5 shrink-0 accent-rose-500"
+                        data-testid="beloved-video-start-from-photo"
+                      />
+                      <span className="text-sm font-semibold text-rose-50">Start from this exact photo</span>
+                    </label>
+                    <p className="mt-1 text-xs text-slate-300" data-testid="beloved-video-start-from-photo-hint">
+                      {startFromPhoto
+                        ? 'The scene opens on this photo and brings the moment to life.'
+                        : 'Reimagine this photo as a fresh scene instead.'}
+                    </p>
+                  </div>
+                )}
                 <ul className="flex gap-3 overflow-x-auto pb-2" data-testid="beloved-video-reference-photos">
                   {workingPhotos.map((photo) => (
                     <li key={photo.id} className="shrink-0">

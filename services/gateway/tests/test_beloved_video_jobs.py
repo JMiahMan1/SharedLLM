@@ -46,7 +46,7 @@ def _patch_video_backend(
 
     class _Resp:
         def __init__(self, response_payload=None, response_content_type: str | None = None):
-            self.status = status if response_content_type is not None else 200
+            self.status = status
             self.headers = {"Content-Type": response_content_type or content_type}
             self.content_type = response_content_type or content_type
             self._payload = payload if response_payload is None else response_payload
@@ -233,6 +233,69 @@ def test_reference_mode_needs_at_least_one_photo(client, monkeypatch):
     resp = client.post("/api/videos/jobs", json={"mode": "reference", "prompt": "move", "face_profiles": _faces()})
     assert resp.status_code == 400
     assert "ref_images" in resp.json()["message"]
+
+
+def test_reference_mode_can_animate_a_start_photo_without_initial_composition(client, monkeypatch):
+    seen = _patch_video_backend(
+        monkeypatch,
+        200,
+        {"status": "SUCCESS", "data": [{"b64_json": "U1RBUlQ="}]},
+    )
+    _do_not_schedule(monkeypatch)
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "hold each other close",
+            "start_image": _png_url(),
+            "face_profiles": _faces(),
+        },
+    )
+    assert started.status_code == 202
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+    assert client.get(f"/api/videos/jobs/{job_id}").json()["status"] == "SUCCESS"
+    wire = seen["json"]
+    assert wire["init_image"] == _TINY_PNG
+    assert "ref_images" not in wire
+    assert "composition_prompt" not in wire
+    assert wire["face_profiles"] == [[_TINY_PNG], [_TINY_PNG]]
+
+
+def test_start_photo_still_requires_both_face_profiles(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "start_image": _png_url()},
+    )
+    assert resp.status_code == 400
+    assert "face_profiles" in resp.json()["message"]
+
+
+def test_start_photo_cannot_be_mixed_with_reference_photos(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "move",
+            "start_image": _png_url(),
+            "ref_images": [_png_url()],
+            "face_profiles": _faces(),
+        },
+    )
+    assert resp.status_code == 400
+    assert "start_image" in resp.json()["message"]
+
+
+def test_start_photo_must_be_a_valid_image(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS"})
+    resp = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "start_image": "bad", "face_profiles": _faces()},
+    )
+    assert resp.status_code == 400
+    assert "start photo" in resp.json()["message"]
 
 
 def test_keyframes_mode_stitches_two_or_more_ordered_photos(client, monkeypatch):
@@ -795,6 +858,33 @@ def test_more_than_three_loras_are_rejected(client, monkeypatch):
     assert "3" in resp.json()["message"]
 
 
+def test_video_jobs_default_to_vivid_and_allow_explicit_model_override(client, monkeypatch):
+    seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
+    _do_not_schedule(monkeypatch)
+    started = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()], "face_profiles": _faces()},
+    )
+    assert started.status_code == 202
+    _run_job(started.json()["job_id"])
+    assert seen["json"]["model"] == gateway_main.DEFAULT_BELOVED_VIDEO_MODEL
+    assert gateway_main.DEFAULT_BELOVED_VIDEO_MODEL == "ltx-2.5-studio-vivid-int8"
+
+    override = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "move",
+            "ref_images": [_png_url()],
+            "face_profiles": _faces(),
+            "model": "ltx-2.5-22b-distilled--q4_k_m",
+        },
+    )
+    assert override.status_code == 202
+    _run_job(override.json()["job_id"])
+    assert seen["json"]["model"] == "ltx-2.5-22b-distilled--q4_k_m"
+
+
 def test_video_quality_defaults_to_high_and_accepts_explicit_draft(client, monkeypatch):
     seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
     _do_not_schedule(monkeypatch)
@@ -811,6 +901,129 @@ def test_video_quality_defaults_to_high_and_accepts_explicit_draft(client, monke
     )
     assert bad.status_code == 400
     assert "quality" in bad.json()["message"]
+
+
+def test_video_seed_is_optional_validated_and_forwarded(client, monkeypatch):
+    seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
+    _do_not_schedule(monkeypatch)
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "move",
+            "ref_images": [_png_url()],
+            "face_profiles": _faces(),
+            "seed": "12345",
+        },
+    )
+    assert started.status_code == 202
+    _run_job(started.json()["job_id"])
+    assert seen["json"]["seed"] == 12345
+
+    for bad_seed in (True, "abc", -1, 2**32, 1.5):
+        bad = client.post(
+            "/api/videos/jobs",
+            json={
+                "mode": "reference",
+                "prompt": "move",
+                "ref_images": [_png_url()],
+                "face_profiles": _faces(),
+                "seed": bad_seed,
+            },
+        )
+        assert bad.status_code == 400
+        assert "seed" in bad.json()["message"]
+
+
+def test_video_size_is_optional_validated_and_forwarded(client, monkeypatch):
+    seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
+    _do_not_schedule(monkeypatch)
+    base = {
+        "mode": "reference",
+        "prompt": "move",
+        "ref_images": [_png_url()],
+        "face_profiles": _faces(),
+    }
+    started = client.post("/api/videos/jobs", json={**base, "size": "384x464"})
+    assert started.status_code == 202
+    _run_job(started.json()["job_id"])
+    assert seen["json"]["size"] == "384x464"
+
+    by_dimensions = client.post("/api/videos/jobs", json={**base, "width": 432, "height": 528})
+    assert by_dimensions.status_code == 202
+    _run_job(by_dimensions.json()["job_id"])
+    assert seen["json"]["size"] == "432x528"
+
+    for extra in (
+        {"size": "384"},
+        {"size": "385x464"},
+        {"size": "64x64"},
+        {"size": "384x464", "width": 384, "height": 464},
+        {"width": 384},
+        {"width": True, "height": 464},
+    ):
+        bad = client.post("/api/videos/jobs", json={**base, **extra})
+        assert bad.status_code == 400
+        assert "size" in bad.json()["message"] or "width" in bad.json()["message"] or "height" in bad.json()["message"]
+
+
+def test_video_preflight_rejects_oversized_clip_with_specific_guidance(client, monkeypatch):
+    _do_not_schedule(monkeypatch)
+    base = {
+        "mode": "reference",
+        "prompt": "move",
+        "ref_images": [_png_url()],
+        "face_profiles": _faces(),
+    }
+    too_big = client.post("/api/videos/jobs", json={**base, "frames": 241, "size": "576x704"})
+    assert too_big.status_code == 400
+    message = too_big.json()["message"]
+    assert "too long" in message and "241 frames" in message and "576x704" in message
+    assert "Try" in message and "smaller size" in message
+
+    default_too_long = client.post("/api/videos/jobs", json={**base, "duration_seconds": 10})
+    assert default_too_long.status_code == 400
+    assert "too long" in default_too_long.json()["message"]
+
+    fits = client.post("/api/videos/jobs", json={**base, "frames": 241, "size": "384x464"})
+    assert fits.status_code == 202
+    five_seconds = client.post("/api/videos/jobs", json={**base, "frames": 121, "size": "576x704"})
+    assert five_seconds.status_code == 202
+
+
+def test_video_backend_errors_are_specific_and_actionable(client, monkeypatch):
+    _do_not_schedule(monkeypatch)
+    base = {
+        "mode": "reference",
+        "prompt": "move",
+        "ref_images": [_png_url()],
+        "face_profiles": _faces(),
+    }
+    _patch_video_backend(monkeypatch, 502, {"detail": "CUDA out of memory while sampling"})
+    oom = client.post("/api/videos/jobs", json=base)
+    assert oom.status_code == 202
+    _run_job(oom.json()["job_id"])
+    oom_view = client.get(f"/api/videos/jobs/{oom.json()['job_id']}").json()
+    assert oom_view["status"] == "FAILURE"
+    assert "ran out of memory" in oom_view["message"]
+    assert "shorter clip" in oom_view["message"]
+
+    _patch_video_backend(monkeypatch, 502, {
+        "code": "generation_failed",
+        "message": "line 113, column 14: diffusion compute failed",
+    })
+    compute = client.post("/api/videos/jobs", json=base)
+    _run_job(compute.json()["job_id"])
+    compute_view = client.get(f"/api/videos/jobs/{compute.json()['job_id']}").json()
+    assert compute_view["status"] == "FAILURE"
+    assert "ran out of memory" in compute_view["message"]
+    assert "smaller size" in compute_view["message"]
+
+    _patch_video_backend(monkeypatch, 502, {"detail": "The start photo could not be read."})
+    readable = client.post("/api/videos/jobs", json=base)
+    _run_job(readable.json()["job_id"])
+    view = client.get(f"/api/videos/jobs/{readable.json()['job_id']}").json()
+    assert view["message"] == "The start photo could not be read."
 
 
 def test_video_jobs_auto_select_matching_addons_from_live_catalog(client, monkeypatch):
@@ -905,7 +1118,60 @@ def test_video_jobs_auto_select_matching_addons_from_live_catalog(client, monkey
     assert view["lora"] == ["kiss_addon"]
     assert view["lora_details"][0]["label"] == "Kissing"
     assert "finish" not in seen["json"]
-    assert any(url.endswith("/v1/images/loras?model=ltx-test-model") for url in seen["get_urls"])
+    assert any(
+        url.endswith(f"/v1/images/loras?model={gateway_main.DEFAULT_BELOVED_VIDEO_MODEL}")
+        for url in seen["get_urls"]
+    )
+
+
+def test_auto_selected_addons_always_include_face_swap_when_faces_are_present(client, monkeypatch):
+    _do_not_schedule(monkeypatch)
+    catalog = [
+        {"name": "studio_face_swap_ltx", "label": "Studio Face Swap", "about": "Identity lock.", "video": True, "beloved_only": True, "strength": 0.8},
+        {"name": "kiss_addon", "label": "Kissing", "about": "Gentle couple kissing and embrace motion.", "video": True, "beloved_only": True, "strength": 0.8},
+        {"name": "motion_addon", "label": "Motion", "about": "Smooth natural motion.", "video": True, "beloved_only": True, "strength": 0.6},
+        {"name": "extra_addon", "label": "Extra", "about": "Extra motion polish.", "video": True, "beloved_only": True, "strength": 0.6},
+    ]
+    seen = _patch_video_backend(monkeypatch, 200, {"data": [{"b64_json": base64.b64encode(b"clip").decode()}]}, catalog=catalog)
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "a gentle kiss with smooth natural motion",
+            "start_image": _png_url(),
+            "face_profiles": _faces(),
+        },
+    )
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+    assert seen["json"]["lora"][0] == "studio_face_swap_ltx"
+    assert len(seen["json"]["lora"]) <= 3
+    view = client.get(f"/api/videos/jobs/{job_id}").json()
+    assert view["lora"][0] == "studio_face_swap_ltx"
+
+
+def test_explicit_addons_keep_face_swap_and_stay_within_three(client, monkeypatch):
+    _do_not_schedule(monkeypatch)
+    catalog = [
+        {"name": "studio_face_swap_ltx", "label": "Studio Face Swap", "about": "Identity lock.", "video": True, "beloved_only": True, "strength": 0.8},
+        {"name": "kiss_addon", "label": "Kissing", "about": "Gentle couple kissing.", "video": True, "beloved_only": True, "strength": 0.8},
+        {"name": "motion_addon", "label": "Motion", "about": "Smooth natural motion.", "video": True, "beloved_only": True, "strength": 0.6},
+        {"name": "extra_addon", "label": "Extra", "about": "Extra motion polish.", "video": True, "beloved_only": True, "strength": 0.6},
+    ]
+    seen = _patch_video_backend(monkeypatch, 200, {"data": [{"b64_json": base64.b64encode(b"clip").decode()}]}, catalog=catalog)
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "dance",
+            "start_image": _png_url(),
+            "face_profiles": _faces(),
+            "lora": ["kiss_addon", "motion_addon", "extra_addon"],
+        },
+    )
+    job_id = started.json()["job_id"]
+    _run_job(job_id)
+    assert seen["json"]["lora"] == ["studio_face_swap_ltx", "kiss_addon", "motion_addon"]
 
 
 def test_an_unknown_finish_setting_is_rejected(client, monkeypatch):

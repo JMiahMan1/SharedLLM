@@ -168,8 +168,8 @@ describe('Wander page', () => {
   });
 
   it('lists the five most recent trips, then each period on its own tab', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 5, 10, 12, 0, 0));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-06-15T12:00:00'));
     try {
       const day = 86_400;
       const now = new Date();
@@ -179,7 +179,7 @@ describe('Wander page', () => {
         trip({ id: `t${i}`, start_time: noon - i * day * 8, end_time: noon - i * day * 8 + 600 }),
       );
       useWanderHandlers({ trips: () => HttpResponse.json({ trips: many, total_trips: many.length }) });
-      const user = userEvent.setup();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       renderWithProviders(<Wander />);
 
       const seeAll = await screen.findByTestId('see-all-trips');
