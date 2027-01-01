@@ -2134,8 +2134,15 @@ function CallOverlay({
             ) : (
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950" />
             )}
-            {/* Floating reactions layer: renders emojis from the reactions array */}
-            <div className="absolute inset-0 pointer-events-none">
+            {/* Floating reactions layer: renders emojis from the reactions array.
+                Clip bottom to avoid overlapping the control bar so elementFromPoint
+                on small screens doesn't hit empty reaction container spans. */}
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                bottom: controlsVisible ? controlsHeight + 16 : 16,
+              }}
+            >
               {reactions.map((r) => (
                 <span
                   key={r.id}
@@ -2395,15 +2402,27 @@ function CallOverlay({
         )}
 
         {!finished && (
-          <footer
-            ref={controlsRef}
-            data-testid="call-controls"
-            data-visible={controlsVisible ? 'true' : 'false'}
-            aria-hidden={!controlsVisible}
-            className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-center px-3 pt-8 transition-opacity duration-200 sm:px-4 ${controlsVisible ? 'opacity-100' : 'opacity-0'}`}
-            style={{ paddingBottom: 'max(1rem, var(--safe-bottom))', background: 'linear-gradient(to top, rgba(2,6,23,0.92), rgba(2,6,23,0.0))' }}
-          >
-            <div className={`${controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'} flex w-full max-w-md flex-col items-center gap-2 rounded-3xl border border-white/10 bg-slate-950/70 px-3 py-3 shadow-2xl backdrop-blur-md sm:px-4`}>
+          <>
+            {/* Gradient backdrop for the control bar - separate pointer-events-none layer */}
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pt-8 sm:px-4"
+              style={{
+                paddingBottom: 'max(1rem, var(--safe-bottom))',
+                background: 'linear-gradient(to top, rgba(2,6,23,0.92), rgba(2,6,23,0.0))',
+                opacity: controlsVisible ? 1 : 0,
+                transition: 'opacity 200ms',
+              }}
+              aria-hidden="true"
+            />
+            {/* Control bar footer - no pointer-events-none ancestor so buttons are hittable */}
+            <footer
+              ref={controlsRef}
+              data-testid="call-controls"
+              data-visible={controlsVisible ? 'true' : 'false'}
+              aria-hidden={!controlsVisible}
+              className={`absolute inset-x-0 bottom-0 z-20 flex items-end justify-center px-3 pt-8 transition-opacity duration-200 sm:px-4 ${controlsVisible ? 'opacity-100' : 'opacity-0'}`}
+            >
+              <div className={`${controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'} flex w-full max-w-md flex-col items-center gap-2 rounded-3xl border border-white/10 bg-slate-950/70 px-3 py-3 shadow-2xl backdrop-blur-md sm:px-4`}>
               {cameraOn && videoDevices.length > 1 && (
                 <label className="flex w-full min-w-0 items-center gap-2 text-xs text-slate-300">
                   <span className="shrink-0 font-medium">Camera</span>
@@ -2494,6 +2513,7 @@ function CallOverlay({
               </div>
             </div>
           </footer>
+        </>
         )}
       </section>
     </div>
