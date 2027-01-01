@@ -5495,7 +5495,7 @@ def _oauth_issue_tokens(
     if scopes:
         response_body["scope"] = " ".join(scopes)
     if oidc:
-        issuer = oauth.issuer_url(session)
+        issuer = oauth.issuer_url(session, for_discovery=False)
         id_claims: dict[str, Any] = {
             "iss": issuer,
             "sub": str(user.id),
@@ -5748,9 +5748,13 @@ def oauth_userinfo(
 def oidc_discovery(session: Session = Depends(get_session)):
     """Standard OIDC discovery metadata for the configured public issuer."""
     try:
-        return oauth.discovery_document(session)
+        return oauth.discovery_document(session, for_discovery=True)
     except oauth.OAuthError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.description or exc.code) from exc
+        return JSONResponse(
+            {"error": exc.code, "error_description": exc.description or exc.code},
+            status_code=exc.status,
+            headers=exc.headers
+        )
 
 
 @app.post("/api/auth/change-password")
