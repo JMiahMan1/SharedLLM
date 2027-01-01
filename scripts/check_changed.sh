@@ -187,5 +187,82 @@ if [ "$mode" = "browser" ]; then
   exit "$failed"
 fi
 
-echo "Usage: $0 {eslint|tsc|ruff|browser} [files...]" >&2
+if [ "$mode" = "json" ]; then
+  if [ "$#" -eq 0 ]; then
+    echo "check_changed.sh json: no files provided" >&2
+    exit 1
+  fi
+  cd "$caller_cwd"
+  failed=0
+  for f in "$@"; do
+    [ -f "$f" ] || continue
+    if ! python3 - "$f" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+try:
+    with open(path, "r", encoding="utf-8") as fh:
+        json.load(fh)
+except Exception as exc:
+    sys.stderr.write(f"{path}: invalid JSON: {exc}\n")
+    sys.exit(1)
+PY
+    then
+      failed=1
+    fi
+  done
+  exit "$failed"
+fi
+
+if [ "$mode" = "toml" ]; then
+  if [ "$#" -eq 0 ]; then
+    echo "check_changed.sh toml: no files provided" >&2
+    exit 1
+  fi
+  cd "$caller_cwd"
+  failed=0
+  for f in "$@"; do
+    [ -f "$f" ] || continue
+    if ! python3 - "$f" <<'PY'
+import sys
+import tomllib
+
+path = sys.argv[1]
+try:
+    with open(path, "rb") as fh:
+        tomllib.load(fh)
+except Exception as exc:
+    sys.stderr.write(f"{path}: invalid TOML: {exc}\n")
+    sys.exit(1)
+PY
+    then
+      failed=1
+    fi
+  done
+  exit "$failed"
+fi
+
+if [ "$mode" = "sh-syntax" ]; then
+  if [ "$#" -eq 0 ]; then
+    echo "check_changed.sh sh-syntax: no files provided" >&2
+    exit 1
+  fi
+  cd "$caller_cwd"
+  failed=0
+  for f in "$@"; do
+    [ -f "$f" ] || continue
+    if ! err=$(bash -n "$f" 2>&1); then
+      if [ -n "$err" ]; then
+        printf '%s\n' "$err" | sed "s|^|$f: |" >&2
+      else
+        echo "$f: shell syntax check failed" >&2
+      fi
+      failed=1
+    fi
+  done
+  exit "$failed"
+fi
+
+echo "Usage: $0 {eslint|tsc|ruff|browser|json|toml|sh-syntax} [files...]" >&2
 exit 2
