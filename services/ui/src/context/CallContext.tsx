@@ -28,6 +28,13 @@ import {
   storeDeviceDropIn,
 } from '../lib/callSettings';
 import { getDeviceKey } from '../lib/deviceRegistration';
+import { CALL_REACTIONS, isCallReaction } from '../lib/callReactions';
+
+const FLOAT_REACTION_CSS = `
+@keyframes float-up {
+  0% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-80px); opacity: 0; }
+}`;
 import { listenForDropIn, nativeDropInStatus, reportDropInEnded, reportDropInJoined } from '../lib/dropIn';
 import { DROP_IN_PREROLL_MS, playCallBanner, playCallRing, playDropInAlert } from '../lib/callSounds';
 import UserAvatar from '../components/UserAvatar';
@@ -177,6 +184,12 @@ function worseQuality(a: ConnectionQuality, b: ConnectionQuality): ConnectionQua
   return qualityRank(b.level) > qualityRank(a.level) ? b : a;
 }
 
+/** A playful emoji tossed in the live call, floating up over the stage for a moment. */
+export interface CallReaction {
+  id: number;
+  emoji: string;
+}
+
 interface CallContextValue {
   call: CallInfo | null;
   peers: CallPeer[];
@@ -184,6 +197,10 @@ interface CallContextValue {
   activeCalls: ActiveCall[];
   muted: boolean;
   cameraOn: boolean;
+  /** The reactions floating in the current call, newest last. */
+  reactions: CallReaction[];
+  /** Toss a playful emoji to the others in the call (it floats here too). */
+  sendReaction: (emoji: string) => void;
   /** Available camera inputs (populated when camera is on / devices can be enumerated). */
   videoDevices: VideoInputDevice[];
   /** The active camera device id, when known. */
@@ -214,6 +231,8 @@ export const callFallback: CallContextValue = {
   activeCalls: [],
   muted: false,
   cameraOn: false,
+  reactions: [],
+  sendReaction: () => {},
   videoDevices: [],
   activeVideoDeviceId: null,
   connectionQuality: UNKNOWN_CONNECTION_QUALITY,
@@ -293,6 +312,8 @@ interface CallEvents {
   onEnded: (message: string, problem?: CallProblem) => void;
   onDeclined?: (name: string) => void;
   onPeerLeft?: (reason: 'hangup' | 'lost' | 'unknown', peerName: string) => void;
+  /** Someone in the call tossed a playful emoji. */
+  onReaction?: (emoji: string) => void;
 }
 
 /**
@@ -858,6 +879,10 @@ export class CallSession {
       this.events.onDeclined?.(typeof message.name === 'string' && message.name ? message.name : 'Someone');
       return;
     }
+    if (type === 'reaction') {
+      if (isCallReaction(message.emoji)) this.events.onReaction?.(message.emoji);
+      return;
+    }
     const from = signalSender(message);
     if (!from) return;
 
@@ -1345,6 +1370,12 @@ export class CallSession {
     this.send({ type: 'state', muted: this.muted, camera: this.camera });
   }
 
+  /** Toss a playful emoji to the others in the call (the relay only passes the known ones). */
+  sendReaction(emoji: string): void {
+    if (!isCallReaction(emoji)) return;
+    this.send({ type: 'react', emoji });
+  }
+
   private send(payload: Record<string, unknown>): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(payload));
@@ -1652,6 +1683,8 @@ function CallOverlay({
   onSelectCamera,
   onHangup,
   onOpenChat,
+  reactions,
+  sendReaction,
   reconnecting,
   reconnectingName,
 }: {
@@ -1671,6 +1704,10 @@ function CallOverlay({
   onHangup: () => void;
   /** Open the private chat to unlock it (shown when a private call needs the chat unlocked). */
   onOpenChat?: () => void;
+  /** The reactions floating in the current call, newest last. */
+  reactions: CallReaction[];
+  /** Toss a playful emoji to the others in the call. */
+  sendReaction: (emoji: string) => void;
   /** Whether we are waiting for a lost peer to reconnect (shows "Reconnecting to <name>"). */
   reconnecting?: boolean;
   /** The name of the peer we're trying to reconnect to. */
@@ -2097,6 +2134,26 @@ function CallOverlay({
             ) : (
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950" />
             )}
+            {/* Floating reactions layer: renders emojis from the reactions array.
+                Clip bottom to avoid overlapping the control bar so elementFromPoint
+                on small screens doesn't hit empty reaction container spans. */}
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                bottom: controlsVisible ? controlsHeight + 16 : 16,
+              }}
+            >
+              {reactions.map((r) => (
+                <span
+                  key={r.id}
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-3xl animate-float-up pointer-events-none"
+                  style={{ animationDelay: `${r.id % 300}ms` }}
+                >
+                  {r.emoji}
+                </span>
+              ))}
+            </div>
+            <style>{`@keyframes float-up { 0% { transform: translateY(0) scale(1); opacity: 1; } 100% { transform: translateY(-80px) scale(1.2); opacity: 0; } }`}</style>
           </div>
         )}
 
@@ -2345,15 +2402,27 @@ function CallOverlay({
         )}
 
         {!finished && (
-          <footer
-            ref={controlsRef}
-            data-testid="call-controls"
-            data-visible={controlsVisible ? 'true' : 'false'}
-            aria-hidden={!controlsVisible}
-            className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-center px-3 pt-8 transition-opacity duration-200 sm:px-4 ${controlsVisible ? 'opacity-100' : 'opacity-0'}`}
-            style={{ paddingBottom: 'max(1rem, var(--safe-bottom))', background: 'linear-gradient(to top, rgba(2,6,23,0.92), rgba(2,6,23,0.0))' }}
-          >
-            <div className={`${controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'} flex w-full max-w-md flex-col items-center gap-2 rounded-3xl border border-white/10 bg-slate-950/70 px-3 py-3 shadow-2xl backdrop-blur-md sm:px-4`}>
+          <>
+            {/* Gradient backdrop for the control bar - separate pointer-events-none layer */}
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pt-8 sm:px-4"
+              style={{
+                paddingBottom: 'max(1rem, var(--safe-bottom))',
+                background: 'linear-gradient(to top, rgba(2,6,23,0.92), rgba(2,6,23,0.0))',
+                opacity: controlsVisible ? 1 : 0,
+                transition: 'opacity 200ms',
+              }}
+              aria-hidden="true"
+            />
+            {/* Control bar footer - no pointer-events-none ancestor so buttons are hittable */}
+            <footer
+              ref={controlsRef}
+              data-testid="call-controls"
+              data-visible={controlsVisible ? 'true' : 'false'}
+              aria-hidden={!controlsVisible}
+              className={`absolute inset-x-0 bottom-0 z-20 flex items-end justify-center px-3 pt-8 transition-opacity duration-200 sm:px-4 ${controlsVisible ? 'opacity-100' : 'opacity-0'}`}
+            >
+              <div className={`${controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'} flex w-full max-w-md flex-col items-center gap-2 rounded-3xl border border-white/10 bg-slate-950/70 px-3 py-3 shadow-2xl backdrop-blur-md sm:px-4`}>
               {cameraOn && videoDevices.length > 1 && (
                 <label className="flex w-full min-w-0 items-center gap-2 text-xs text-slate-300">
                   <span className="shrink-0 font-medium">Camera</span>
@@ -2374,7 +2443,8 @@ function CallOverlay({
                   </select>
                 </label>
               )}
-              <div className="flex items-center justify-center gap-3">
+              {/* The row wraps: with the reaction picker the buttons no longer fit one line on a small phone, and a control that is pushed past the card's edge cannot be tapped. */}
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
                 <button
                   type="button"
                   onClick={onMute}
@@ -2414,6 +2484,23 @@ function CallOverlay({
                     <SwitchCamera size={20} />
                   </button>
                 )}
+                {/* Reaction picker: row of emoji buttons for playful touches */}
+                {!connecting && (
+                  <div className="flex items-center justify-center gap-1">
+                    {CALL_REACTIONS.map((reaction) => (
+                      <button
+                        key={reaction.emoji}
+                        type="button"
+                        onClick={() => sendReaction(reaction.emoji)}
+                        disabled={connecting}
+                        aria-label={`Send reaction: ${reaction.label}`}
+                        className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.08] text-slate-100 transition hover:bg-white/[0.14] disabled:opacity-40 text-lg"
+                      >
+                        {reaction.emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={onHangup}
@@ -2426,6 +2513,7 @@ function CallOverlay({
               </div>
             </div>
           </footer>
+        </>
         )}
       </section>
     </div>
@@ -2536,6 +2624,25 @@ export function CallProvider({ children }: { children: ReactNode }) {
   /** The name of the last peer when we became alone, for "Reconnecting to <name>". */
   const lastPeerNameRef = useRef<string>('');
   const [now, setNow] = useState(() => Date.now());
+  /** The playful emojis floating in the current call (theirs and mine). */
+  const [reactions, setReactions] = useState<CallReaction[]>([]);
+  const reactionId = useRef(0);
+
+  /** Add one floating reaction and take it away when its moment is over. */
+  const floatReaction = useCallback((emoji: string) => {
+    reactionId.current += 1;
+    const id = reactionId.current;
+    setReactions((current) => [...current.slice(-5), { id, emoji }]);
+    window.setTimeout(() => {
+      setReactions((current) => current.filter((item) => item.id !== id));
+    }, 2600);
+  }, []);
+
+  /** Toss a playful emoji: it floats here and the relay carries it to the others. */
+  const sendReaction = useCallback((emoji: string) => {
+    sessionRef.current?.sendReaction(emoji);
+    if (sessionRef.current) floatReaction(emoji);
+  }, [floatReaction]);
 
   // An automatic app update restarts the app: never in the middle of a call.
   useEffect(() => {
@@ -2819,6 +2926,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
       onPeerLeft: (reason, peerName) => {
         lastPeerLeftReasonRef.current = reason;
         if (peerName) lastPeerNameRef.current = peerName;
+      },
+      onReaction: (emoji) => {
+        if (sessionRef.current === session) floatReaction(emoji);
       },
     }, { private: privateRoom, callKey });
     sessionRef.current = session;
@@ -3152,6 +3262,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     activeCalls,
     muted,
     cameraOn,
+    reactions,
+    sendReaction,
     videoDevices,
     activeVideoDeviceId,
     connectionQuality,
@@ -3161,10 +3273,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
     toggleCamera,
     switchCamera,
     selectCamera,
-  }), [call, peers, localStream, activeCalls, muted, cameraOn, videoDevices, activeVideoDeviceId, connectionQuality, startCall, endCall, toggleMute, toggleCamera, switchCamera, selectCamera]);
+  }), [call, peers, localStream, activeCalls, muted, cameraOn, reactions, sendReaction, videoDevices, activeVideoDeviceId, connectionQuality, startCall, endCall, toggleMute, toggleCamera, switchCamera, selectCamera]);
 
   return (
-    <CallContext.Provider value={value}>
+    <>
+      <style>{FLOAT_REACTION_CSS}</style>
+      <CallContext.Provider value={value}>
       {children}
       {incomingCall && typeof document !== 'undefined' && createPortal(
         <IncomingCall
@@ -3229,9 +3343,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
           onOpenChat={call.problem === 'locked' ? () => openPrivateChat() : undefined}
           reconnecting={alone && (lastPeerLeftReasonRef.current === 'lost' || lastPeerLeftReasonRef.current === 'unknown')}
           reconnectingName={lastPeerNameRef.current}
+          reactions={reactions}
+          sendReaction={sendReaction}
         />,
         document.body,
       )}
     </CallContext.Provider>
+    </>
   );
 }

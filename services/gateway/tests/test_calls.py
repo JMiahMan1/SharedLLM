@@ -80,6 +80,31 @@ def test_two_people_join_the_same_room_and_exchange_signals(one_loop_client):
             assert left == {"type": "peer-left", "from": kid_id, "id": kid_id, "reason": "lost"}
 
 
+def test_a_call_reaction_reaches_the_others_and_only_them(one_loop_client):
+    """A playful emoji toss is relayed to the room's others; an unknown one goes nowhere."""
+    c = one_loop_client
+
+    with c.websocket_connect("/api/communication/calls/ws?token=mom-token&room=family&name=Family") as mom:
+        mom_welcome = mom.receive_json()
+
+        with c.websocket_connect("/api/communication/calls/ws?token=kid-token&room=family&name=Family") as kid:
+            kid_welcome = kid.receive_json()
+            mom.receive_json()  # peer-joined
+
+            mom.send_json({"type": "react", "emoji": "❤️"})
+            reaction = kid.receive_json()
+            assert reaction == {"type": "reaction", "from": mom_welcome["self"]["id"], "emoji": "❤️"}
+            # The tosser is not told about their own toss.
+
+            # A word outside the allowlist never leaves the room.
+            mom.send_json({"type": "react", "emoji": "turn off the lights"})
+            mom.send_json({"type": "state", "muted": True, "camera": False})
+            state = kid.receive_json()
+            assert state["type"] == "peer-state"
+
+            kid.send({"type": "websocket.disconnect", "code": 1000})
+
+
 def test_rooms_do_not_relay_between_each_other(one_loop_client):
     c = one_loop_client
 
