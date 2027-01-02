@@ -979,6 +979,37 @@ def test_video_seed_is_optional_validated_and_forwarded(client, monkeypatch):
         assert "seed" in bad.json()["message"]
 
 
+def test_video_scene_cast_is_forwarded_to_the_backend(client, monkeypatch):
+    seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
+    _do_not_schedule(monkeypatch)
+    started = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "move",
+            "ref_images": [_png_url()],
+            "face_profiles": _faces(),
+            "scene_cast": "solo1",
+        },
+    )
+    assert started.status_code == 202
+    _run_job(started.json()["job_id"])
+    assert seen["json"]["scene_cast"] == "solo1"
+
+    bad = client.post(
+        "/api/videos/jobs",
+        json={
+            "mode": "reference",
+            "prompt": "move",
+            "ref_images": [_png_url()],
+            "face_profiles": _faces(),
+            "scene_cast": "crowd",
+        },
+    )
+    assert bad.status_code == 400
+    assert "scene_cast" in bad.json()["message"]
+
+
 def test_video_size_is_optional_validated_and_forwarded(client, monkeypatch):
     seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
     _do_not_schedule(monkeypatch)

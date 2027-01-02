@@ -531,9 +531,11 @@ async def suggest_video_prompt(
         (
             "The submitted opening photo holds one of the spouses alone (portrait matching found "
             f"only {('the first saved spouse' if matched_names == {'spouse1'} else 'the second saved spouse')}). "
-            "The scene holds exactly that one person, alone: nobody else "
-            "ever appears, enters the frame, or is invented. Shape the requested romance level "
-            "as that person's own private moment, described only through them."
+            "The scene holds that one person, and at most one invented companion: the companion "
+            "always wears the other spouse's saved likeness (her companion is the husband, his "
+            "companion is the wife), so the pair is always one woman and one man. Never a second "
+            "companion, never two of the same sex, never a stranger, and never a crowd. Shape the "
+            "requested romance level as their private moment together."
             if solo_scene
             else "The photos are of one married couple: the woman is the wife and the man is the husband. "
             "Photos may show the wife alone, the husband alone, or both together. If multiple photos "

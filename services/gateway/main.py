@@ -15512,6 +15512,9 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         return None, preflight_error
 
     audio_prompt = str(body.get("audio_prompt") or "").strip()
+    raw_cast = str(body.get("scene_cast") or "").strip().lower()
+    if raw_cast and raw_cast not in ("auto", "solo1", "solo2", "couple"):
+        return None, "scene_cast must be auto, solo1, solo2 or couple."
     payload: dict[str, Any] = {
         "mode": mode,
         "prompt": prompt,
@@ -15540,6 +15543,10 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["size"] = size_value
     if audio_prompt:
         payload["audio_prompt"] = audio_prompt
+    if raw_cast:
+        # Tell the render host which cast the studio confirmed, so post-render
+        # portrait restoration pairs faces by the same choice.
+        payload["scene_cast"] = raw_cast
     if body.get("with_audio") is not None:
         payload["with_audio"] = bool(body.get("with_audio"))
     # Beloved / Private Gallery clips are ephemeral by default so the video
@@ -15811,6 +15818,7 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
             "keyframes": sent.get("keyframes"),
             "init_image": sent.get("init_image"),
             "face_profiles": sent.get("face_profiles"),
+            "scene_cast": sent.get("scene_cast"),
             "duration_seconds": sent.get("duration_seconds"),
             "frames": sent.get("frames"),
             "seed": sent.get("seed"),
