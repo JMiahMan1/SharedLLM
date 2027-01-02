@@ -237,3 +237,27 @@ def test_video_validation_400_logs_field_and_reason_not_sensitive_data(client, m
     log_text = caplog.text
     assert secret_prompt not in log_text, f"Prompt text leaked in log: {log_text}"
     assert secret_image not in log_text, f"Image bytes leaked in log: {log_text}"
+
+
+def test_video_validation_400_keyframes_insufficient_images_logs_field_keyframes(client, monkeypatch, caplog):
+    """Keyframes mode with fewer than two images must log field=keyframes.
+
+    The error message is "keyframes mode needs at least two photos." and the
+    expected field extraction is "keyframes" (word-boundary match, not "mode").
+    """
+    caplog.set_level(logging.INFO)
+    _BackendPatcher(monkeypatch, 200, {"status": "SUCCESS"})
+    monkeypatch.setattr(gateway_main, "_schedule_video_job", lambda job_id: None)
+
+    resp = client.post(
+        "/api/videos/suggest-prompt",
+        json={
+            "mode": "keyframes",
+            "images": [_png_url()],
+        },
+    )
+    assert resp.status_code == 400, resp.text
+    assert "keyframes mode needs at least two photos" in resp.json()["message"]
+    _assert_caplog_contains_field_reason(
+        caplog, "keyframes", "keyframes mode needs at least two photos"
+    )

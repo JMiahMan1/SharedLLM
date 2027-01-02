@@ -15975,8 +15975,10 @@ async def sd_video_suggest_prompt(request: Request):
         log.info("[video_validation] 400 validation failure: field=images reason=too_many")
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": f"images is limited to {_VIDEO_JOB_MAX_IMAGES} photos."})
     if mode == "keyframes" and len(raw_images) < 2:
-        log.info("[video_validation] 400 validation failure: field=images reason=insufficient_for_keyframes")
-        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "keyframes mode needs at least two photos."})
+        error_message = "keyframes mode needs at least two photos."
+        field = _extract_validation_field(error_message) or "unknown"
+        log.info(f"[video_validation] 400 validation failure: field={field} reason={error_message}")
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": error_message})
 
     decoded: list[bytes] = []
     for item in raw_images:
