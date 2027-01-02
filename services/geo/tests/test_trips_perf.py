@@ -96,12 +96,12 @@ def _sample_trip(trip_id, user_id, user_name, start):
         "end_time": start + 1800,
         "status": "completed",
         "start_location": {
-            "name": "Home",
+            "name": "North Maple Trail",
             "latitude": 39.7392,
             "longitude": -104.9903,
         },
         "end_location": {
-            "name": "Work",
+            "name": "Maple Street",
             "latitude": 39.8225,
             "longitude": -105.0557,
         },
