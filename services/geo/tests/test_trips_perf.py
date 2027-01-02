@@ -133,10 +133,17 @@ def test_500_trips_family_scope_perf(client, fake_redis, monkeypatch):
 
     # Mock the activity sharing so _fetch_activity_sharing returns data.
     monkeypatch.setattr(geo, "_fetch_activity_sharing", async_return({"users": [{"username": "alice"}, {"username": "bob"}]}))
-    # Mock upgrade place names to avoid Nominatim latency.
-    monkeypatch.setattr(geo, "_upgrade_trip_place_names", async_noop)
     # Mock proximity events to avoid O(N^2) proximity matching.
     monkeypatch.setattr(geo, "_proximity_events_for_trips", async_empty_list)
+    # Pre-warm the place name cache with dummy data so _upgrade_trip_place_names does no I/O
+    geo._PLACE_NAME_CACHE.clear()
+    for lat in [39.7392, 39.7825]:
+        for lon in [-104.9903, -105.0557]:
+            geo._PLACE_NAME_CACHE[f"{lat}:{lon}"] = (time.time(), "Cached Place")
+    geo._PLACE_DETAILS_CACHE.clear()
+    for lat in [39.7392, 39.7825]:
+        for lon in [-104.9903, -105.0557]:
+            geo._PLACE_DETAILS_CACHE[f"{lat}:{lon}"] = (time.time(), {"name": "Cached Place", "address": None, "source": "cache"})
 
     t0 = time.time()
     resp = client.get("/trips?scope=family&viewer=alice&limit=500")
