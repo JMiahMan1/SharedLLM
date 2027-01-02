@@ -95,6 +95,16 @@ _DEFAULT_DESCRIBE_SYSTEM = (
     "When there are multiple photos, keep the same person, the wife, and the same person, the husband, consistent across every photo. Be concise but specific."
 )
 
+# Generic descriptions for other collections (Memories): no couple framing, no
+# names, no body detail. Kept separate from the Beloved gallery wording so the
+# two stores never share analysis vocabulary or derived intimate detail.
+_GENERIC_DESCRIBE_SYSTEM = (
+    "You describe photos for a personal photo library. Return plain text only, with no preamble or markdown.\n"
+    "Describe what is visible in clear, factual language: the setting, the people present, their pose, "
+    "expressions, clothing, lighting, and camera angle. Do not identify real people by name and do not "
+    "speculate beyond the image. Be concise but specific."
+)
+
 _DEFAULT_STITCH_SYSTEM = (
     "You write one vivid video prompt for LTX-2.5 from a photo description and the couple's notes. "
     "Return only JSON with prompt, suggested_duration, directions, audio_prompt, and lora.\n"
@@ -370,15 +380,40 @@ async def describe_photo(
     total: int,
     *,
     vision_models: list[str],
+    variant: str = "beloved",
+    detailed: bool = False,
 ) -> str:
-    """Describe one photo using the first available vision-capable model."""
+    """Describe one photo using the first available vision-capable model.
+
+    ``variant`` picks the audience: ``beloved`` describes the couple's own
+    gallery photos (only the wife and husband exist), ``generic`` describes
+    other collections such as Memories without the couple framing or names.
+    ``detailed`` (Beloved only) additionally notes each person's attire state
+    and visible skin factually, so intimate scenes can be anchored to what the
+    photo actually shows.
+    """
     url = _data_url(image_bytes)
+    if variant == "generic":
+        user_text = (
+            f"Describe photo {index + 1} of {total} concisely and factually: who or what appears, "
+            "what they are doing, the setting and the lighting. Do not guess anyone's name."
+        )
+        system_text = _GENERIC_DESCRIBE_SYSTEM
+    else:
+        user_text = f"Describe photo {index + 1} of {total} concisely and factually. If people appear, identify only the wife, the husband, or both; never include other people. If multiple photos show a woman, they are all the same person, the wife; if multiple photos show a man, they are all the same person, the husband. The only couple is the wife and husband (one woman and one man); never describe a same-sex couple."
+        if detailed:
+            user_text += (
+                " Also note each person's attire state and any visible skin factually and briefly "
+                "(for example: fully dressed, top lifted, topless), since intimate scenes may later "
+                "be anchored to this photo."
+            )
+        system_text = _DESCRIBE_SYSTEM
     messages = [
-        {"role": "system", "content": _DESCRIBE_SYSTEM},
+        {"role": "system", "content": system_text},
         {
             "role": "user",
             "content": [
-                {"type": "text", "text": f"Describe photo {index + 1} of {total} concisely and factually. If people appear, identify only the wife, the husband, or both; never include other people. If multiple photos show a woman, they are all the same person, the wife; if multiple photos show a man, they are all the same person, the husband. The only couple is the wife and husband (one woman and one man); never describe a same-sex couple."},
+                {"type": "text", "text": user_text},
                 {"type": "image_url", "image_url": {"url": url}},
             ],
         },
@@ -399,7 +434,7 @@ async def describe_photo(
             if status == 200 and text:
                 return _clean_text(text, 320)
         except Exception as exc:
-            log.debug("[video_prompt] vision model %s failed on photo %d: %s", model, index + 1, exc.__class__.__name__)
+            log.debug("[video_prompt] vision model %s failed on photo %d: %r", model, index + 1, exc)
     return f"Photo {index + 1}"
 
 
@@ -475,12 +510,17 @@ async def suggest_video_prompt(
     finish: object = "standard",
     available_loras: list[dict[str, Any]] | None = None,
     scene_cast: object = "auto",
+    photo_descriptions: list[str] | None = None,
+    face_notes: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run the VL photo description pass followed by the LLM scene-stitching pass.
 
     ``face_profiles`` is the couple's optional face reference photos (up to two
     groups, one per spouse). They are described only to inform the prompt; they
-    stay in memory and are never stored or logged.
+    stay in memory and are never stored or logged. ``photo_descriptions`` and
+    ``face_notes`` carry descriptions the import-time analysis pass already
+    gathered, so an unchanged photo set skips the vision pass entirely and the
+    stitcher starts at once.
     """
     # Prefer the configured GPU multimodal assistant model first (fast), falling
     # back to vision_ocr_model (CPU VL) if the assistant rejects image input.
@@ -489,11 +529,18 @@ async def suggest_video_prompt(
         cleaned = (candidate or "").strip()
         if cleaned and cleaned not in vision_candidates:
             vision_candidates.append(cleaned)
-    if not vision_candidates:
-        raise RuntimeError("No vision or assistant model is configured in Identity settings.")
 
     total = len(images)
     semaphore = asyncio.Semaphore(_VISION_CONCURRENCY)
+
+    # Descriptions gathered when the photos were imported are reused verbatim,
+    # so asking for a prompt skips the vision pass and starts straight at the
+    # stitcher. The counts must match the submitted photos exactly.
+    pre_photos = [d for d in (photo_descriptions or []) if isinstance(d, str) and d.strip()]
+    pre_faces = [d for d in (face_notes or []) if isinstance(d, str) and d.strip()]
+    use_precomputed = len(pre_photos) == total and total > 0
+    if not vision_candidates and not use_precomputed:
+        raise RuntimeError("No vision or assistant model is configured in Identity settings.")
 
     async def describe_limited(raw: bytes, idx: int, count: int) -> str:
         async with semaphore:
@@ -506,22 +553,26 @@ async def suggest_video_prompt(
                 vision_models=vision_candidates,
             )
 
-    # Describe the chosen photos in parallel. For face profiles, one photo per
-    # spouse is enough to keep identities anchored; describing every profile
-    # photo sequentially was making multi-photo ideas outlast the UI timeout.
-    image_tasks = [asyncio.create_task(describe_limited(raw, idx, total)) for idx, raw in enumerate(images)]
-    face_jobs: list[tuple[int, asyncio.Task[str]]] = []
-    for group_idx, group in enumerate(face_profiles or []):
-        if isinstance(group, list) and group:
-            face_jobs.append((group_idx, asyncio.create_task(describe_limited(group[0], 0, 1))))
+    if use_precomputed:
+        descriptions = pre_photos
+        face_notes_final = pre_faces
+    else:
+        # Describe the chosen photos in parallel. For face profiles, one photo per
+        # spouse is enough to keep identities anchored; describing every profile
+        # photo sequentially was making multi-photo ideas outlast the UI timeout.
+        image_tasks = [asyncio.create_task(describe_limited(raw, idx, total)) for idx, raw in enumerate(images)]
+        face_jobs: list[tuple[int, asyncio.Task[str]]] = []
+        for group_idx, group in enumerate(face_profiles or []):
+            if isinstance(group, list) and group:
+                face_jobs.append((group_idx, asyncio.create_task(describe_limited(group[0], 0, 1))))
 
-    all_tasks = [*image_tasks, *(task for _group, task in face_jobs)]
-    if all_tasks:
-        _done, pending = await asyncio.wait(all_tasks, timeout=_VISION_PHASE_TIMEOUT_S)
-        for task in pending:
-            task.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
+        all_tasks = [*image_tasks, *(task for _group, task in face_jobs)]
+        if all_tasks:
+            _done, pending = await asyncio.wait(all_tasks, timeout=_VISION_PHASE_TIMEOUT_S)
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
 
     # How many saved spouses does the opening picture hold? One -> the scene is
     # a solo moment for that spouse: the stitcher must not invite anyone else.
@@ -546,11 +597,12 @@ async def suggest_video_prompt(
         except Exception:
             return fallback
 
-    descriptions = [task_text(task, f"Photo {idx + 1}") for idx, task in enumerate(image_tasks)]
-    face_notes: list[str] = []
-    for group_idx, task in face_jobs:
-        desc = task_text(task, "Photo 1")
-        face_notes.append(f"Face reference (spouse {group_idx + 1}, photo 1): {desc}")
+    if not use_precomputed:
+        descriptions = [task_text(task, f"Photo {idx + 1}") for idx, task in enumerate(image_tasks)]
+        face_notes_final = []
+        for group_idx, task in face_jobs:
+            desc = task_text(task, "Photo 1")
+            face_notes_final.append(f"Face reference (spouse {group_idx + 1}, photo 1): {desc}")
 
     fallback_seconds, _fallback_reason = default_duration_for(mode, total)
     level = normalize_romance_level(romance_level)
@@ -601,9 +653,9 @@ async def suggest_video_prompt(
         )
     else:
         user_lines.append("User left the direction blank: create the best photorealistic scene from the photos alone.")
-    if face_notes:
+    if face_notes_final:
         user_lines.append("Couple's face reference photos (one group per spouse; use them only to keep the wife's and husband's faces consistent):")
-        user_lines.extend(face_notes)
+        user_lines.extend(face_notes_final)
     if catalog:
         user_lines.append(
             "Available video add-ons from live metadata (choose zero to three whose descriptions genuinely "

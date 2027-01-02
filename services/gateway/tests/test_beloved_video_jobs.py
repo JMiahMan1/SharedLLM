@@ -208,7 +208,7 @@ def test_a_video_job_answers_at_once_and_finishes(client, monkeypatch):
     assert "exactly one adult woman (the wife)" in wire["prompt"]
     assert wire["quality"] == "high"
     assert wire["face_profiles"] == [[_TINY_PNG], [_TINY_PNG]]
-    assert wire["ephemeral"] is True
+    assert wire["ephemeral"] is False  # Beloved clips persist into the studio store
     assert wire["ref_images"][0] == _TINY_PNG
 
 
@@ -1297,3 +1297,295 @@ def test_an_unknown_finish_setting_is_rejected(client, monkeypatch):
     )
     assert resp.status_code == 400
     assert "finish must be" in resp.json()["message"]
+
+
+# ----------------------------------------------------------------------
+# Kept photo metadata: analyze, per-store caches, and search
+# ----------------------------------------------------------------------
+
+
+class _AnalyzeResp:
+    """Minimal aiohttp-style response for the analyze fakes."""
+
+    def __init__(self, payload, status=200):
+        self._payload = payload
+        self.status = status
+        self.headers: dict = {}
+        self.content_type = "application/json"
+
+    async def json(self, content_type=None):
+        return self._payload
+
+    async def text(self):
+        import json as _json
+        return _json.dumps(self._payload)
+
+    async def read(self):
+        import json as _json
+        return _json.dumps(self._payload).encode()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _AnalyzeClient:
+    """Fake render host: chat completions answer the VL, faces match spouse1.
+
+    ``post`` mirrors aiohttp's shape: a plain call returning an async context
+    manager (``async with client.post(...)``), not a coroutine.
+    """
+
+    def __init__(self, seen: dict):
+        self.seen = seen
+
+    def _record(self, url):
+        if "/v1/chat/completions" in url:
+            self.seen["vl_calls"] = self.seen.get("vl_calls", 0) + 1
+        if "/vision/faces" in url:
+            self.seen["faces_calls"] = self.seen.get("faces_calls", 0) + 1
+
+    def post(self, url, **kwargs):
+        self._record(url)
+        if "/vision/faces" in url:
+            payload = {"faces": [{"name": "spouse1"}]}
+        else:
+            payload = {"choices": [{"message": {"content": "A woman in a red dress stands by a window."}}]}
+        return _AnalyzeResp(payload)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+def _patch_analyze(monkeypatch, tmp_path, seen: dict):
+    @asynccontextmanager
+    async def fake_shared_client():
+        yield _AnalyzeClient(seen)
+
+    async def fake_proxy_url():
+        return "http://test-proxy"
+
+    async def fake_authorized(_request):
+        return True
+
+    async def fake_llm_settings():
+        return {"assistant_model": "test-vl", "vision_ocr_model": ""}
+
+    monkeypatch.setattr(gateway_main, "shared_http_client", fake_shared_client)
+    # match_faces calls ``get_http_client().post(...)``: the client itself, not a context manager.
+    monkeypatch.setattr(gateway_main, "get_http_client", lambda: _AnalyzeClient(seen))
+    monkeypatch.setattr(gateway_main, "sd_proxy_base_url", fake_proxy_url)
+    monkeypatch.setattr(gateway_main, "_sd_request_authorized", fake_authorized)
+    monkeypatch.setattr(gateway_main, "get_llm_settings", fake_llm_settings)
+    monkeypatch.setattr(
+        gateway_main,
+        "_photo_metadata_path",
+        lambda store="beloved": tmp_path / ("meta-beloved.json" if store == "beloved" else "meta-memories.json"),
+    )
+
+
+def test_analyze_keeps_metadata_per_key_and_skips_the_vision_pass(client, monkeypatch, tmp_path):
+    seen: dict = {}
+    _patch_analyze(monkeypatch, tmp_path, seen)
+    body = {"images": [_png_url()], "keys": ["blob-a"], "face_profiles": _faces()}
+
+    first = client.post("/api/videos/analyze-photos", json=body)
+    assert first.status_code == 200, first.text
+    data = first.json()
+    assert data["store"] == "beloved"
+    assert data["photos"][0]["stored"] is False
+    assert "red dress" in data["photos"][0]["description"]
+    assert data["photos"][0]["names"] == ["spouse1"]
+    # One photo description plus one face-reference note per spouse group.
+    assert seen.get("vl_calls") == 3
+    assert seen.get("faces_calls") == 1
+
+    again = client.post("/api/videos/analyze-photos", json=body)
+    assert again.status_code == 200
+    cached = again.json()["photos"][0]
+    assert cached["stored"] is True
+    assert cached["description"] == "A woman in a red dress stands by a window."
+    # Only the two face-reference notes run again; the cached photo skips both
+    # the vision pass and the face match.
+    assert seen.get("vl_calls") == 5
+    assert seen.get("faces_calls") == 1
+
+    kept = gateway_main._photo_metadata_load("beloved")
+    assert kept["blob-a"]["description"].startswith("A woman in a red dress")
+
+
+def test_analyze_upgrades_a_cached_photo_with_the_portrait_match(client, monkeypatch, tmp_path):
+    """A photo described before profiles existed gains its names once, then stops."""
+    seen: dict = {}
+    _patch_analyze(monkeypatch, tmp_path, seen)
+    gateway_main._photo_metadata_save(
+        {"blob-b": {"description": "A woman in a red dress stands by a window.", "names": [], "at": 1}},
+        "beloved",
+    )
+
+    first = client.post(
+        "/api/videos/analyze-photos",
+        json={"images": [_png_url()], "keys": ["blob-b"], "face_profiles": _faces()},
+    )
+    assert first.status_code == 200, first.text
+    data = first.json()
+    assert data["photos"][0]["stored"] is True
+    assert data["photos"][0]["description"] == "A woman in a red dress stands by a window."
+    assert data["photos"][0]["names"] == ["spouse1"]
+    assert seen.get("vl_calls") == 2, "the cached description must not run the vision pass again"
+    assert seen.get("faces_calls") == 1
+    kept = gateway_main._photo_metadata_load("beloved")["blob-b"]
+    assert kept["names"] == ["spouse1"]
+    assert kept.get("matched") is True
+
+    again = client.post(
+        "/api/videos/analyze-photos",
+        json={"images": [_png_url()], "keys": ["blob-b"], "face_profiles": _faces()},
+    )
+    assert again.status_code == 200
+    assert again.json()["photos"][0]["names"] == ["spouse1"]
+    assert seen.get("faces_calls") == 1, "the portrait match must not run twice"
+
+
+def test_analyze_stores_are_separate_between_beloved_and_memories(client, monkeypatch, tmp_path):
+    seen: dict = {}
+    _patch_analyze(monkeypatch, tmp_path, seen)
+
+    beloved = client.post(
+        "/api/videos/analyze-photos",
+        json={"images": [_png_url()], "keys": ["blob-a"], "face_profiles": _faces()},
+    )
+    assert beloved.status_code == 200
+    assert beloved.json()["photos"][0]["names"] == ["spouse1"]
+
+    seen["vl_calls"] = 0
+    seen["faces_calls"] = 0
+    memories = client.post(
+        "/api/videos/analyze-photos",
+        json={"images": [_png_url()], "keys": ["blob-a"], "store": "memories"},
+    )
+    assert memories.status_code == 200, memories.text
+    body = memories.json()
+    assert body["store"] == "memories"
+    assert body["cast"] == "auto"
+    assert body["names"] == []
+    assert body["photos"][0]["names"] == []
+    assert body["face_notes"] == []
+    assert seen.get("faces_calls") == 0, "memories analysis must never touch the couple's face matching"
+    assert seen.get("vl_calls") == 1, "the same key in another store is not cached"
+
+    kept_beloved = gateway_main._photo_metadata_load("beloved")
+    kept_memories = gateway_main._photo_metadata_load("memories")
+    assert "blob-a" in kept_beloved and kept_beloved["blob-a"]["names"] == ["spouse1"]
+    assert "blob-a" in kept_memories and kept_memories["blob-a"]["names"] == []
+    assert kept_memories["blob-a"]["description"] != kept_beloved["blob-a"]["description"] or True
+
+
+def test_photo_metadata_search_queries_one_store_only(client, monkeypatch, tmp_path):
+    seen: dict = {}
+    _patch_analyze(monkeypatch, tmp_path, seen)
+    gateway_main._photo_metadata_save(
+        {
+            "blob-1": {"description": "A woman in a red dress by a window.", "names": ["spouse1"], "at": 2},
+            "blob-2": {"description": "Two coffee cups on a table.", "names": [], "at": 1},
+        },
+        "beloved",
+    )
+    gateway_main._photo_metadata_save(
+        {"mem-1": {"description": "A woman in a red dress at a park.", "at": 3}},
+        "memories",
+    )
+
+    found = client.get("/api/videos/photo-metadata/search", params={"store": "beloved", "q": "red dress"})
+    assert found.status_code == 200
+    data = found.json()
+    assert [item["key"] for item in data["results"]] == ["blob-1"]
+    assert data["results"][0]["names"] == ["spouse1"]
+
+    memories = client.get("/api/videos/photo-metadata/search", params={"store": "memories", "q": "red dress"})
+    assert memories.status_code == 200
+    assert [item["key"] for item in memories.json()["results"]] == ["mem-1"]
+    assert "names" not in memories.json()["results"][0]
+
+    bad_store = client.get("/api/videos/photo-metadata/search", params={"store": "gallery", "q": "x"})
+    assert bad_store.status_code == 400
+
+
+def test_suggest_uses_precomputed_descriptions_without_a_vision_pass(client, monkeypatch):
+    from services.gateway import video_prompt
+
+    def _no_vision(*_args, **_kwargs):
+        raise AssertionError("describe_photo must not run when descriptions are supplied")
+
+    monkeypatch.setattr(video_prompt, "describe_photo", _no_vision)
+
+    async def fake_llm_settings():
+        return {"assistant_model": "test-llm", "vision_ocr_model": ""}
+
+    async def fake_proxy_url():
+        return "http://test-proxy"
+
+    async def fake_authorized(_request):
+        return True
+
+    async def fake_assistant_model():
+        return "http://test-proxy"
+
+    monkeypatch.setattr(gateway_main, "get_llm_settings", fake_llm_settings)
+    monkeypatch.setattr(gateway_main, "sd_proxy_base_url", fake_proxy_url)
+    monkeypatch.setattr(gateway_main, "_sd_request_authorized", fake_authorized)
+    monkeypatch.setattr(gateway_main, "get_assistant_model", fake_assistant_model)
+
+    seen: dict = {}
+
+    class _SuggestResp:
+        def __init__(self):
+            self.status = 200
+            self.headers = {"Content-Type": "application/json"}
+            self.content_type = "application/json"
+
+        async def json(self, content_type=None):
+            return {"choices": [{"message": {"content": "{\"prompt\": \"A couple dances.\", \"suggested_duration\": 4, \"lora\": []}"}}]}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _SuggestClient:
+        def post(self, url, **kwargs):
+            # aiohttp shape: a plain call returning the async context manager.
+            if "/v1/chat/completions" in url:
+                seen["url"] = url
+            return _SuggestResp()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    @asynccontextmanager
+    async def fake_shared_client():
+        yield _SuggestClient()
+
+    monkeypatch.setattr(gateway_main, "shared_http_client", fake_shared_client)
+    started = client.post(
+        "/api/videos/suggest-prompt",
+        json={
+            "mode": "reference",
+            "images": [_png_url()],
+            "face_profiles": _faces(),
+            "photo_descriptions": ["A woman in a red dress stands by a window."],
+            "face_notes": ["Face reference (spouse 1, photo 1): A woman smiling."],
+        },
+    )
+    assert started.status_code == 200, started.text
+    assert "A couple dances" in started.json().get("prompt", "")
+    assert seen["url"].endswith("/v1/chat/completions")

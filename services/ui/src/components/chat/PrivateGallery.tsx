@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Check, CheckSquare, Clapperboard, Eye, Flame, FolderPlus, Heart, ImageMinus, ImagePlus, Images, Loader2, Lock, MessageSquare, Mic, Pencil, Play, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckSquare, Clapperboard, Eye, Flame, FolderPlus, Heart, ImageMinus, ImagePlus, Images, Loader2, Lock, MessageSquare, Mic, Pencil, Play, Search, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { GalleryItemStats } from '../../lib/beloved/activity';
@@ -14,6 +14,7 @@ import {
   type BelovedVideoPhotoRef,
 } from '../../lib/belovedVideoSession';
 import { MAX_ATTACHMENT_BYTES, timeLabel, type TalkMessage } from './chatModel';
+import { analyzeAddedPhotos } from '../../lib/beloved/analyzeAddedPhotos';
 import {
   AI_ALBUM_ID,
   buildAiAlbum,
@@ -248,6 +249,10 @@ export default function PrivateGallery({
   const items = useMemo(() => allItems.filter((item) => !item.generated), [allItems]);
   const [filter, setFilter] = useState<GalleryFilter>('all');
   const [sort, setSort] = useState<GallerySort>('recent');
+  // Word search over the couple's own photo analysis: what each picture shows.
+  const [search, setSearch] = useState('');
+  const [searchHits, setSearchHits] = useState<Set<string> | null>(null);
+  const [searchBusy, setSearchBusy] = useState(false);
   // Device-local reveal state, kept with the token so a different chat starts fresh.
   const [previewState, setPreviewState] = useState<{ token: string; previewAll: boolean; revealed: Set<string> }>(() => ({
     token,
@@ -328,14 +333,57 @@ export default function PrivateGallery({
       : filter;
   const filtered = useMemo(() => filterGallery(activeAlbum ? activeAlbumItems : items, effectiveFilter, galleryStats), [activeAlbum, activeAlbumItems, items, effectiveFilter, galleryStats]);
   const shown = useMemo(() => (activeAlbum ? filtered : sortGallery(filtered, sort, galleryStats)), [activeAlbum, filtered, sort, galleryStats]);
+  // When a search is on, only the pictures whose analysis mentions the words.
+  const searched = useMemo(
+    () => (searchHits ? shown.filter((item) => searchHits.has(item.blob)) : shown),
+    [shown, searchHits],
+  );
+  useEffect(() => {
+    const text = search.trim().toLowerCase();
+    if (!text) {
+      setSearchHits(null);
+      return;
+    }
+    let live = true;
+    setSearchBusy(true);
+    const timer = setTimeout(() => {
+      api.searchPhotoMetadata({ store: 'beloved', q: text, limit: 100 })
+        .then((res) => {
+          if (live) setSearchHits(new Set((res.results ?? []).map((hit) => hit.key)));
+        })
+        .catch(() => {
+          if (live) setSearchHits(new Set());
+        })
+        .finally(() => {
+          if (live) setSearchBusy(false);
+        });
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [search]);
+  // While the gallery is open, quietly describe pictures the server has not
+  // seen yet, so searching and prompt suggestions stay instant afterwards.
+  // The server keeps one description per picture and skips the rest.
+  const describedRef = useRef('');
+  useEffect(() => {
+    if (describedRef.current === token || !items.length) return;
+    const photos = items
+      .filter((item) => !item.video && !item.audio)
+      .map((item) => ({ blob: item.blob, mime: item.mime, name: item.name }));
+    if (!photos.length) return;
+    describedRef.current = token;
+    void analyzeAddedPhotos(token, vault, photos);
+  }, [token, items, vault]);
   const days = useMemo(
     () =>
       activeAlbum
-        ? (shown.length ? [{ key: `album-${activeAlbum.id}`, label: activeAlbum.name, items: shown }] : [])
+        ? (searched.length ? [{ key: `album-${activeAlbum.id}`, label: activeAlbum.name, items: searched }] : [])
         : sort === 'most_viewed'
-          ? (shown.length ? [{ key: 'most-viewed', label: 'Most viewed', items: shown }] : [])
-          : groupByDay(shown),
-    [activeAlbum, shown, sort],
+          ? (searched.length ? [{ key: 'most-viewed', label: 'Most viewed', items: searched }] : [])
+          : groupByDay(searched),
+    [activeAlbum, searched, sort],
   );
   const [chosen, setChosen] = useState<string | undefined>(initialBlob);
   // The viewer moves through what is on screen; a picture opened from the thread may be filtered out.
@@ -1097,6 +1145,31 @@ export default function PrivateGallery({
           </>
         )}
       </div>
+      {items.length > 0 && (
+        <div className="shrink-0 px-2 pb-1 sm:px-4">
+          <label className="flex min-h-11 items-center gap-2 rounded-full bg-white/5 px-4 text-sm text-slate-200">
+            <Search size={15} aria-hidden className="shrink-0 text-slate-400" />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              data-testid="private-gallery-search"
+              placeholder="Find pictures by what is in them"
+              className="w-full bg-transparent outline-none placeholder:text-slate-500"
+            />
+            {searchBusy && <Loader2 size={14} aria-hidden className="shrink-0 animate-spin text-slate-400" />}
+            {search && (
+              <button type="button" onClick={() => setSearch('')} aria-label="Clear the search" data-testid="private-gallery-search-clear" className="rounded-lg p-1 text-slate-400 hover:bg-white/10">
+                <X size={14} aria-hidden />
+              </button>
+            )}
+          </label>
+          {search.trim() && !searchBusy && searched.length === 0 && (
+            <p className="px-4 py-2 text-xs text-slate-500" data-testid="private-gallery-search-empty">
+              Nothing matches that yet. Pictures are read as they arrive; older ones fill in while the gallery is open.
+            </p>
+          )}
+        </div>
+      )}
       {items.length > 0 && (
         <div className="flex shrink-0 gap-1.5 overflow-x-auto px-2 py-2 sm:px-4" role="radiogroup" aria-label="Show">
           {filters.map((f) => (

@@ -15557,9 +15557,10 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
             payload["prompt"] = f"{prompt}. {cast_rule}"
     if body.get("with_audio") is not None:
         payload["with_audio"] = bool(body.get("with_audio"))
-    # Beloved / Private Gallery clips are ephemeral by default so the video
-    # backend never writes unencrypted clips to disk or retains them in history.
-    payload["ephemeral"] = True if body.get("ephemeral") is None else bool(body.get("ephemeral"))
+    # Beloved / Private Gallery clips persist into the studio clip store by
+    # default so the couple can rewatch what they made; an explicit
+    # ephemeral flag still keeps a clip out of the store.
+    payload["ephemeral"] = bool(body.get("ephemeral"))
     lora_raw = body.get("lora")
     if lora_raw is not None:
         if isinstance(lora_raw, str):
@@ -15833,7 +15834,7 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
             "size": sent.get("size"),
             "audio_prompt": sent.get("audio_prompt"),
             "with_audio": sent.get("with_audio"),
-            "ephemeral": sent.get("ephemeral", True),
+            "ephemeral": sent.get("ephemeral", False),
             "model": sent.get("model"),
             "quality": sent.get("quality"),
             "lora": selected_items or None,
@@ -16120,6 +16121,18 @@ async def sd_video_suggest_prompt(request: Request):
             content={"status": "ERROR", "message": "scene_cast must be auto, solo1, solo2 or couple"},
         )
 
+    # Descriptions the import-time analysis already gathered: reused verbatim
+    # when their count matches the submitted photos, so the vision pass is
+    # skipped and only the stitcher runs.
+    raw_descriptions = body.get("photo_descriptions")
+    photo_descriptions = None
+    if isinstance(raw_descriptions, list):
+        photo_descriptions = [str(item or "").strip()[:700] for item in raw_descriptions]
+    raw_face_notes = body.get("face_notes")
+    face_notes = None
+    if isinstance(raw_face_notes, list):
+        face_notes = [str(item or "").strip()[:700] for item in raw_face_notes][:2]
+
     try:
         from services.gateway.video_prompt import suggest_video_prompt
 
@@ -16152,6 +16165,8 @@ async def sd_video_suggest_prompt(request: Request):
                 finish=finish,
                 available_loras=available_loras,
                 scene_cast=cast,
+                photo_descriptions=photo_descriptions,
+                face_notes=face_notes,
             )
         return JSONResponse(status_code=200, content=result)
     except Exception as exc:
@@ -16228,6 +16243,318 @@ async def sd_video_identify_cast(request: Request):
     return JSONResponse(
         status_code=200,
         content={"status": "SUCCESS", "found": found, "names": names, "cast": "solo" if len(names) <= 1 else "couple"},
+    )
+
+
+# Kept photo metadata: one VL description plus who appears, per photo key.
+# Two strictly separate stores so data can never cross over: the couple's
+# Beloved gallery (keys are the encrypted blob ids; descriptions may note
+# attire state for intimate scene anchoring) and Memories (keys are that
+# collection's photo identities; plain generic descriptions only, never body
+# detail, never the couple's face matching). The couple's own server keeps it
+# so the vision pass never runs twice on the same photo. Descriptions are
+# derived private content: stored here, never logged.
+_PHOTO_METADATA_LOCK = asyncio.Lock()
+
+_PHOTO_METADATA_DEFAULTS = {
+    "beloved": "/app/data/private_chat/photo-metadata.json",
+    "memories": "/app/data/memories/photo-metadata.json",
+}
+
+
+def _photo_metadata_path(store: str = "beloved") -> Path:
+    env_name = "BELOVED_PHOTO_METADATA_FILE" if store == "beloved" else "BELOVED_MEMORIES_METADATA_FILE"
+    return Path(os.getenv(env_name, _PHOTO_METADATA_DEFAULTS[store]))
+
+
+def _photo_metadata_cipher():
+    """The Fernet ring for metadata stores, or None when no key is configured.
+
+    The gateway process always has FERNET_KEY (required by services.config),
+    so stores are sealed in practice; the None path keeps local/dev runs
+    working in plaintext instead of failing every analysis.
+    """
+    try:
+        from services.config import FERNET_KEY, FERNET_KEY_PREVIOUS
+        from services.common.fernet_keys import KeyRing
+
+        return KeyRing.from_values(FERNET_KEY, FERNET_KEY_PREVIOUS)
+    except Exception as exc:
+        log.warning("[photo_metadata] encryption unavailable: %s", exc.__class__.__name__)
+        return None
+
+
+def _photo_metadata_load(store: str = "beloved") -> dict[str, dict]:
+    try:
+        raw = _photo_metadata_path(store).read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return {}
+    if isinstance(parsed, dict) and parsed.get("format") == "fernet" and isinstance(parsed.get("data"), str):
+        cipher = _photo_metadata_cipher()
+        if cipher is None:
+            log.warning("[photo_metadata] sealed store present but no key; treating as empty")
+            return {}
+        try:
+            opened = json.loads(cipher.multi.decrypt(parsed["data"].encode()).decode("utf-8"))
+        except Exception as exc:
+            log.warning("[photo_metadata] store failed to open: %s", exc.__class__.__name__)
+            return {}
+        return opened if isinstance(opened, dict) else {}
+    # Legacy unsealed store written before encryption existed.
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _photo_metadata_save(store: dict[str, dict], which: str = "beloved") -> None:
+    path = _photo_metadata_path(which)
+    cipher = _photo_metadata_cipher()
+    payload: dict[str, object]
+    if cipher is not None:
+        payload = {"format": "fernet", "data": cipher.encrypt(json.dumps(store).encode()).decode()}
+    else:
+        payload = dict(store)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as exc:
+        log.warning("[photo_metadata] store failed: %s", exc.__class__.__name__)
+
+
+@app.post("/api/videos/analyze-photos")
+async def sd_video_analyze_photos(request: Request):
+    """Read the chosen photos the moment they are imported.
+
+    For every photo: what is happening (one VL description) and which saved
+    spouses appear (portrait matching against the couple's face profiles). The
+    studio uses this to auto-select the cast while the photos load and to have
+    descriptions ready, so asking for a prompt later skips the vision pass
+    entirely. When the caller supplies stable photo keys (the gallery blob
+    ids), the description and names are kept on this server keyed by photo, so
+    the vision pass never runs twice on the same picture. Face profiles are
+    optional: without them only descriptions are produced. Descriptions are
+    derived private content: kept on the couple's own server, never logged.
+    """
+    if not await _sd_request_authorized(request):
+        return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "The request body must be JSON."})
+
+    raw_images = body.get("images")
+    if not isinstance(raw_images, list) or not raw_images:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "At least one photo is required."})
+    if len(raw_images) > _VIDEO_JOB_MAX_IMAGES:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": f"images is limited to {_VIDEO_JOB_MAX_IMAGES} photos."})
+    decoded: list[bytes] = []
+    for item in raw_images:
+        raw, err = _video_image_bytes(item)
+        if err:
+            return JSONResponse(status_code=400, content={"status": "ERROR", "message": err})
+        decoded.append(raw)
+
+    raw_faces = body.get("face_profiles")
+    if raw_faces is None:
+        # Face profiles are optional here: without them only descriptions are
+        # produced (on-add analysis before profiles exist, Memories, etc.).
+        face_profiles = []
+    else:
+        face_profiles, face_error = _decode_video_face_profiles(raw_faces)
+        if face_error:
+            return JSONResponse(status_code=400, content={"status": "ERROR", "message": face_error})
+    groups = [group[0] for group in (face_profiles or []) if isinstance(group, list) and group]
+
+    keys: list[str | None] = [None] * len(decoded)
+    raw_keys = body.get("keys")
+    if raw_keys is not None:
+        if not isinstance(raw_keys, list) or len(raw_keys) != len(decoded):
+            return JSONResponse(status_code=400, content={"status": "ERROR", "message": "keys must be a list parallel to images."})
+        keys = [str(key).strip() if isinstance(key, str) and key.strip() else None for key in raw_keys]
+
+    which = str(body.get("store") or "beloved").strip().lower()
+    if which not in ("beloved", "memories"):
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "store must be beloved or memories."})
+    # Memories analysis stays strictly separate: a plain generic description
+    # per photo, no couple face matching, no spouse names, no body detail.
+    if which == "memories":
+        face_profiles, face_error = [], None
+        groups = []
+
+    try:
+        from services.gateway.video_prompt import describe_photo
+
+        base_url = await sd_proxy_base_url()
+        settings = await get_llm_settings()
+        assistant_model = str(settings.get("assistant_model") or "").strip()
+        if not assistant_model:
+            try:
+                assistant_model = await get_assistant_model()
+            except Exception:
+                assistant_model = ""
+        vision_model = str(settings.get("vision_ocr_model") or "").strip()
+        if "--" in vision_model and ":" not in vision_model:
+            vision_model = vision_model.replace("--", ":")
+        vision_candidates = [m for m in (assistant_model, vision_model) if m]
+        if not vision_candidates:
+            return JSONResponse(status_code=502, content={"status": "ERROR", "message": "No vision model is configured."})
+
+        total = len(decoded)
+        semaphore = asyncio.Semaphore(2)
+
+        async def match_faces(data: bytes) -> list[str]:
+            payload = {
+                "image": "data:image/png;base64," + base64.b64encode(data).decode("ascii"),
+                "references": [
+                    {"name": f"spouse{idx + 1}", "images": ["data:image/png;base64," + base64.b64encode(one).decode("ascii")]}
+                    for idx, one in enumerate(groups)
+                ],
+                "max_faces": 4,
+            }
+            try:
+                async with get_http_client().post(
+                    f"{base_url.rstrip('/')}/vision/faces",
+                    json=payload,
+                    timeout=aiohttp.ClientTimeout(total=45),
+                ) as resp:
+                    if resp.status != 200:
+                        return []
+                    faces = (await resp.json()).get("faces") or []
+            except Exception:
+                return []
+            names = sorted({str(face.get("name") or "").strip() for face in faces if isinstance(face, dict) and face.get("name")})
+            return [name for name in names if name]
+
+        async with shared_http_client() as client:
+            from services.gateway.video_prompt import describe_photo
+
+            async def describe_one(raw: bytes, idx: int, count: int) -> str:
+                async with semaphore:
+                    try:
+                        return await asyncio.wait_for(
+                            describe_photo(
+                                client, base_url, raw, idx, count,
+                                vision_models=vision_candidates,
+                                variant="generic" if which == "memories" else "beloved",
+                                detailed=False if which == "memories" else True,
+                            ),
+                            timeout=90,
+                        )
+                    except Exception:
+                        return f"Photo {idx + 1}"
+
+            changed: list[str] = []
+
+            async def analyze_one(raw: bytes, idx: int) -> dict:
+                """One photo: cached description when we have it, vision otherwise."""
+                key = keys[idx]
+                if key:
+                    cached = store.get(key)
+                    if isinstance(cached, dict) and cached.get("description"):
+                        description = str(cached["description"])
+                        names = [str(name) for name in (cached.get("names") or [])]
+                        if groups and not names and not cached.get("matched"):
+                            # The description is cached but the portrait match
+                            # never ran against profiles (the photo was added
+                            # before they existed): match now and keep the
+                            # result with the description.
+                            names = await match_faces(raw)
+                            cached["matched"] = True
+                            if names:
+                                cached["names"] = names
+                            changed.append(key)
+                        return {"index": idx, "description": description, "names": names, "key": key, "stored": True}
+                description = await describe_one(raw, idx, total)
+                names = await match_faces(raw) if groups else []
+                if key:
+                    entry = {"description": description, "names": names, "at": int(time.time())}
+                    if groups:
+                        entry["matched"] = True
+                    store[key] = entry
+                    changed.append(key)
+                    return {"index": idx, "description": description, "names": names, "key": key, "stored": False}
+                return {"index": idx, "description": description, "names": names, "stored": False}
+
+            store: dict[str, dict] = {}
+            async with _PHOTO_METADATA_LOCK:
+                store = _photo_metadata_load(which)
+                photos = await asyncio.gather(*(analyze_one(raw, idx) for idx, raw in enumerate(decoded)))
+                if changed:
+                    _photo_metadata_save(store, which)
+
+            face_notes: list[str] = []
+            if groups:
+                for group_idx, group in enumerate(face_profiles or []):
+                    if isinstance(group, list) and group:
+                        note = await describe_one(group[0], 0, 1)
+                        face_notes.append(f"Face reference (spouse {group_idx + 1}, photo 1): {note}")
+
+        present = set()
+        for entry in photos:
+            present.update(entry["names"])
+        if which == "memories":
+            # Memories metadata never carries the couple's identity matching.
+            present = set()
+        if {"spouse1", "spouse2"} <= present:
+            cast = "couple"
+        elif present == {"spouse1"}:
+            cast = "solo1"
+        elif present == {"spouse2"}:
+            cast = "solo2"
+        else:
+            cast = "auto"
+
+        return JSONResponse(
+            status_code=200,
+            content={"status": "SUCCESS", "store": which, "photos": photos, "names": sorted(present), "cast": cast, "face_notes": face_notes},
+        )
+    except Exception as exc:
+        log.warning("[video_prompt] analyze failed: %s", exc.__class__.__name__)
+        return JSONResponse(status_code=502, content={"status": "ERROR", "message": "Could not read the photos right now."})
+
+
+@app.get("/api/videos/photo-metadata/search")
+async def sd_video_photo_metadata_search(request: Request):
+    """Search the kept photo metadata by words in the description or names.
+
+    One search per store; the stores never cross, so a Beloved gallery query
+    can never return Memories photos or the other way around. Memories results
+    carry no names at all.
+    """
+    if not await _sd_request_authorized(request):
+        return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
+    which = str(request.query_params.get("store") or "beloved").strip().lower()
+    if which not in ("beloved", "memories"):
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "store must be beloved or memories."})
+    try:
+        limit = min(100, max(1, int(request.query_params.get("limit") or 25)))
+    except ValueError:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": "limit must be a number."})
+    text = str(request.query_params.get("q") or "").strip().lower()
+    entries = _photo_metadata_load(which)
+    results: list[dict] = []
+    for key, entry in entries.items():
+        if not isinstance(entry, dict):
+            continue
+        description = str(entry.get("description") or "")
+        names = [str(name) for name in (entry.get("names") or [])] if which == "beloved" else []
+        haystack = " ".join([description, *names]).lower()
+        if text and text not in haystack:
+            continue
+        item: dict = {"key": key, "description": description, "at": entry.get("at")}
+        if which == "beloved":
+            item["names"] = names
+        results.append(item)
+    results.sort(key=lambda item: item.get("at") or 0, reverse=True)
+    return JSONResponse(
+        status_code=200,
+        content={"status": "SUCCESS", "store": which, "results": results[:limit], "total": len(results)},
     )
 
 

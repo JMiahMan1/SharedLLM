@@ -199,6 +199,9 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
   const [castChoice, setCastChoiceState] = useState<BelovedVideoCast>('auto');
   const [castNames, setCastNames] = useState<string[]>([]);
   const [castBusy, setCastBusy] = useState(false);
+  // Descriptions gathered while the photos imported, reused so a prompt
+  // request skips the vision pass. Keyed by the photo set it described.
+  const [photoAnalysis, setPhotoAnalysis] = useState<{ urls: string[]; descriptions: string[]; faceNotes: string[] } | null>(null);
 
   const [localMode, setLocalMode] = useState<BelovedVideoMode>('reference');
   const [startFromPhoto, setStartFromPhoto] = useState(true);
@@ -261,22 +264,55 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
 
   const sequence = backed && session ? session.sequence : localSequence;
 
-  // Who is in the opening photo? The saved face profiles answer, so the scene
-  // can hold one of us alone when the photo does. Nothing is stored anywhere.
-  const firstPhotoUrl = mode === 'reference' ? (workingPhotos[0]?.url ?? '') : '';
+  // Who is in the photos, and what is happening in every photo? The saved
+  // face profiles answer the first question and the vision model the second,
+  // so the studio auto-selects the cast while the photos import and the
+  // gathered descriptions are ready when a prompt is asked for. Photos carry
+  // their gallery blob ids as stable keys, so the server reuses earlier
+  // descriptions and the vision model never runs twice on the same picture.
+  // The user can still change any option; nothing is stored anywhere else.
+  const orderedPhotos: WorkingPhoto[] = useMemo(() => {
+    const list = mode === 'keyframes'
+      ? sequence.map((id) => workingPhotos.find((p) => p.id === id)).filter((p): p is WorkingPhoto => Boolean(p))
+      : workingPhotos;
+    return list;
+  }, [mode, sequence, workingPhotos]);
+
+  const orderedPairs: Array<{ url: string; key: string | null }> = useMemo(() => {
+    const blobById = backed && session ? new Map(session.photoRefs.map((ref) => [ref.id, ref.blob])) : new Map<number, string>();
+    return orderedPhotos
+      .map((photo) => ({ url: photo.url, key: blobById.get(photo.id) ?? null }))
+      .filter((pair) => pair.url);
+  }, [backed, session, orderedPhotos]);
+
+  const orderedUrls = useMemo(() => orderedPairs.map((pair) => pair.url), [orderedPairs]);
+  const orderedKeys = useMemo(() => orderedPairs.map((pair) => pair.key), [orderedPairs]);
+
   useEffect(() => {
-    if (!firstPhotoUrl || !hasRequiredFaces || faceProfilesLoading || !Array.isArray(faceProfiles)) {
+    if (!orderedUrls.length || !hasRequiredFaces || faceProfilesLoading || !Array.isArray(faceProfiles)) {
       setCastNames([]);
       return;
     }
     let live = true;
     setCastBusy(true);
-    api.identifyVideoCast({ image: firstPhotoUrl, face_profiles: faceProfiles as string[][] })
+    api.analyzeVideoPhotos({
+      images: orderedUrls,
+      keys: orderedKeys,
+      face_profiles: faceProfiles as string[][],
+    })
       .then((res) => {
         if (!live) return;
-        setCastNames(Array.isArray(res.names) ? res.names : []);
-        // A new photo means a fresh answer: follow it again by default.
-        setCastChoiceState('auto');
+        const names = Array.isArray(res.names) ? res.names : [];
+        setCastNames(names);
+        // Auto-select the cast the photos show; the picker stays free.
+        if (res.cast === 'solo1' || res.cast === 'solo2' || res.cast === 'couple') {
+          setCastChoiceState(res.cast);
+        } else {
+          setCastChoiceState('auto');
+        }
+        const descriptions = orderedUrls.map((_, idx) => (Array.isArray(res.photos) ? res.photos[idx]?.description ?? '' : ''));
+        const notes = Array.isArray(res.face_notes) ? res.face_notes.filter((n): n is string => Boolean(n)) : [];
+        setPhotoAnalysis(descriptions.some(Boolean) ? { urls: orderedUrls, descriptions, faceNotes: notes } : null);
       })
       .catch(() => {
         if (live) setCastNames([]);
@@ -287,7 +323,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
     return () => {
       live = false;
     };
-  }, [firstPhotoUrl, hasRequiredFaces, faceProfilesLoading, faceProfiles]);
+  }, [orderedUrls, orderedKeys, hasRequiredFaces, faceProfilesLoading, faceProfiles]);
 
   const setMode = (next: BelovedVideoMode) => (backed && token ? updateVideoSession(token, { mode: next }) : setLocalMode(next));
   const setOutputFormat = (next: BelovedVideoOutputFormat) =>
@@ -379,7 +415,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
     { id: 'solo2', name: secondName ? `Just ${secondName}` : 'Just the second of us' },
   ];
   const castHint = castBusy
-    ? 'Checking who is in the opening photo...'
+    ? 'Reading your photos: who is in them and what is happening...'
     : castChoice === 'auto'
       ? castNames.length <= 1
         ? (castNames.length && firstName && castNames[0] === 'spouse2' && secondName
@@ -465,6 +501,13 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
       const orderedUrls = mode === 'keyframes'
         ? sequence.map((id) => workingPhotos.find((p) => p.id === id)?.url ?? '').filter(Boolean)
         : workingPhotos.map((photo) => photo.url).filter(Boolean);
+      // Reuse the import-time descriptions only when they describe exactly
+      // this photo set; otherwise the suggester reads the photos itself.
+      const analysis = photoAnalysis
+        && photoAnalysis.urls.length === orderedUrls.length
+        && photoAnalysis.urls.every((url, index) => url === orderedUrls[index])
+        ? photoAnalysis
+        : null;
       const res = await api.suggestVideoPrompt(
         {
           mode,
@@ -476,6 +519,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
           finish,
           face_profiles: faceProfiles as string[][],
           scene_cast: castChoice,
+          ...(analysis ? { photo_descriptions: analysis.descriptions, face_notes: analysis.faceNotes } : {}),
         },
         { signal: controller.signal },
       );
@@ -526,7 +570,6 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
       prompt: prompt.trim(),
       output_format: outputFormat,
       duration_seconds: duration,
-      ephemeral: true,
       finish,
     };
     if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);

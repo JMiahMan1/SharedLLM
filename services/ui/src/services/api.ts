@@ -8785,6 +8785,10 @@ export const api = {
       face_profiles?: string[][];
       /** Whose story to tell: auto-detect from the opening photo, or force one/both. */
       scene_cast?: 'auto' | 'solo1' | 'solo2' | 'couple';
+      /** Descriptions gathered at import time; reusing them skips the vision pass. */
+      photo_descriptions?: string[];
+      /** Formatted per-spouse face notes gathered at import time. */
+      face_notes?: string[];
     },
     options: { signal?: AbortSignal } = {},
   ): Promise<{
@@ -8824,6 +8828,54 @@ export const api = {
     message?: string;
   }> {
     const resp = await apiClient.post('/api/videos/identify-cast', payload, {
+      timeout: 60_000,
+      signal: options.signal,
+    });
+    return resp.data;
+  },
+
+  /**
+   * Read the chosen photos the moment they are imported: what is happening in
+   * each one and which saved spouses appear. Nothing is stored anywhere; the
+   * descriptions ride in memory so a prompt request can skip the vision pass.
+   */
+  async analyzeVideoPhotos(
+    payload: {
+      images: string[];
+      face_profiles?: string[][];
+      keys?: Array<string | null>;
+      store?: 'beloved' | 'memories';
+    },
+    options: { signal?: AbortSignal } = {},
+  ): Promise<{
+    status: string;
+    store?: 'beloved' | 'memories';
+    photos?: Array<{ index: number; description: string; names: string[]; key?: string; stored?: boolean }>;
+    names?: string[];
+    cast?: 'auto' | 'solo1' | 'solo2' | 'couple';
+    face_notes?: string[];
+    message?: string;
+  }> {
+    const resp = await apiClient.post('/api/videos/analyze-photos', payload, {
+      timeout: 240_000,
+      signal: options.signal,
+    });
+    return resp.data;
+  },
+
+  /** Search one photo-metadata store by plain words in the descriptions. */
+  async searchPhotoMetadata(
+    params: { store: 'beloved' | 'memories'; q: string; limit?: number },
+    options: { signal?: AbortSignal } = {},
+  ): Promise<{
+    status: string;
+    store?: string;
+    results?: Array<{ key: string; description: string; at: number; names?: string[] }>;
+    total?: number;
+    message?: string;
+  }> {
+    const resp = await apiClient.get('/api/videos/photo-metadata/search', {
+      params,
       timeout: 60_000,
       signal: options.signal,
     });

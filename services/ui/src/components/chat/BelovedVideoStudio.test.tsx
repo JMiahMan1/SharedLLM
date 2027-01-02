@@ -7,7 +7,7 @@ import { api } from '../../services/api';
 const createVideoJob = vi.hoisted(() => vi.fn());
 const suggestVideoPrompt = vi.hoisted(() => vi.fn());
 const readClip = vi.hoisted(() => vi.fn());
-const identifyVideoCast = vi.hoisted(() => vi.fn());
+const analyzeVideoPhotos = vi.hoisted(() => vi.fn());
 
 vi.mock('../../services/api', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
@@ -17,7 +17,7 @@ vi.mock('../../services/api', async (importOriginal) => {
       ...(actual.api as Record<string, unknown>),
       createVideoJob,
       suggestVideoPrompt,
-      identifyVideoCast,
+      analyzeVideoPhotos,
     },
   };
 });
@@ -65,8 +65,8 @@ describe('BelovedVideoStudio', () => {
       mime: payload.output_format === 'gif' ? 'image/gif' : 'video/mp4',
     }));
     suggestVideoPrompt.mockReset();
-    identifyVideoCast.mockReset();
-    identifyVideoCast.mockResolvedValue({ status: 'SUCCESS', names: ['spouse1', 'spouse2'], cast: 'couple' });
+    analyzeVideoPhotos.mockReset();
+    analyzeVideoPhotos.mockResolvedValue({ status: 'SUCCESS', names: ['spouse1', 'spouse2'], cast: 'couple' });
     readClip.mockReset().mockResolvedValue({ duration: 6, width: 64, height: 48, poster: new Uint8Array() });
     URL.createObjectURL = vi.fn(() => 'blob:clip');
     URL.revokeObjectURL = vi.fn();
@@ -85,7 +85,6 @@ describe('BelovedVideoStudio', () => {
       duration_seconds: 8,
       frames: 193,
       size: '608x400',
-      ephemeral: true,
       finish: 'smooth',
       ref_images: [LAKE, HILL],
       face_profiles: FACES,
@@ -526,24 +525,38 @@ describe('BelovedVideoStudio', () => {
 describe('cast picker', () => {
 
   it('follows the photo by default and says who it found', async () => {
-    identifyVideoCast.mockReset().mockResolvedValue({ status: 'SUCCESS', names: ['spouse1'], cast: 'solo' });
+    analyzeVideoPhotos.mockReset().mockResolvedValue({ status: 'SUCCESS', names: ['spouse1'], cast: 'solo' });
     await open();
-    await waitFor(() => expect(identifyVideoCast).toHaveBeenCalled());
+    await waitFor(() => expect(analyzeVideoPhotos).toHaveBeenCalled());
     expect(screen.getByTestId('beloved-video-cast-hint').textContent).toMatch(/one of us alone/);
     expect(screen.getByTestId('beloved-video-cast-auto')).toBeEnabled();
     expect(screen.getByTestId('beloved-video-cast-couple')).toBeEnabled();
   });
 
   it('reports both spouses for a couple photo', async () => {
-    identifyVideoCast.mockReset().mockResolvedValue({ status: 'SUCCESS', names: ['spouse1', 'spouse2'], cast: 'couple' });
+    analyzeVideoPhotos.mockReset().mockResolvedValue({
+      status: 'SUCCESS',
+      store: 'beloved',
+      photos: [{ index: 0, description: 'A couple together by a lake.', names: ['spouse1', 'spouse2'], key: 'blob-1', stored: false }],
+      names: ['spouse1', 'spouse2'],
+      cast: 'couple',
+      face_notes: ['Face reference (spouse 1, photo 1): A couple together.'],
+    });
     await open();
-    await waitFor(() => expect(screen.getByTestId('beloved-video-cast-hint').textContent).toMatch(/scene holds you both/));
+    await waitFor(() => expect(screen.getByTestId('beloved-video-cast-couple')).toHaveAttribute('aria-pressed', 'true'));
   });
 
   it('passes an explicit cast choice to the suggest call', async () => {
-    identifyVideoCast.mockReset().mockResolvedValue({ status: 'SUCCESS', names: ['spouse1', 'spouse2'], cast: 'couple' });
+    analyzeVideoPhotos.mockReset().mockResolvedValue({
+      status: 'SUCCESS',
+      store: 'beloved',
+      photos: [{ index: 0, description: 'A couple together by a lake.', names: ['spouse1', 'spouse2'], key: 'blob-1', stored: false }],
+      names: ['spouse1', 'spouse2'],
+      cast: 'couple',
+      face_notes: ['Face reference (spouse 1, photo 1): A couple together.'],
+    });
     await open();
-    await waitFor(() => expect(identifyVideoCast).toHaveBeenCalled());
+    await waitFor(() => expect(analyzeVideoPhotos).toHaveBeenCalled());
     fireEvent.click(screen.getByTestId('beloved-video-cast-solo2'));
     await waitFor(() => expect(screen.getByTestId('beloved-video-cast-hint').textContent).toMatch(/exactly who you picked/));
     suggestVideoPrompt.mockResolvedValue({ status: 'SUCCESS', prompt: 'A quiet evening scene.', suggested_duration: 5, directions: [], lora_details: [], warnings: [], scene_cast: 'solo2' });
@@ -555,7 +568,7 @@ describe('cast picker', () => {
 
 it('names the cast options after the couple when the names are known', async () => {
   clearAllVideoSessions();
-  identifyVideoCast.mockReset().mockResolvedValue({ status: 'SUCCESS', names: ['spouse1'], cast: 'solo' });
+  analyzeVideoPhotos.mockReset().mockResolvedValue({ status: 'SUCCESS', names: ['spouse1'], cast: 'solo' });
   const onCancel = vi.fn();
   const onMake = vi.fn(async () => undefined);
   render(

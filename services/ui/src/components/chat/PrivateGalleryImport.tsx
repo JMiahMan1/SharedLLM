@@ -4,6 +4,7 @@ import { api } from '../../services/api';
 import type { PrivateVault } from '../../lib/privateChatCrypto';
 import { pickerDone, pickerOpening } from '../../lib/privateChatSession';
 import { importPictures, sortPicked, zipSources, type ImportProgress, type ImportResult, type ImportSource, type Known } from '../../lib/galleryImport';
+import { analyzeAddedPhotos } from '../../lib/beloved/analyzeAddedPhotos';
 import { errorText } from './privateChatModel';
 
 type Mode = 'phone' | 'between';
@@ -111,6 +112,9 @@ export default function PrivateGalleryImport({
         },
       );
       if (result.added) onAdded();
+      // Read the new pictures once in the background: the couple's server
+      // keeps one description per picture, so prompts later are instant.
+      if (result.addedPhotos.length) void analyzeAddedPhotos(token, vault, result.addedPhotos);
       setOutcome({ ...result, videos: videos.length, other: picked.other.length });
     } catch (error) {
       setProblem(errorText(error, 'Could not read those files.'));

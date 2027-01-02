@@ -252,6 +252,8 @@ export interface ImportProgress {
 export interface ImportResult extends ImportProgress {
   failures: Array<{ name: string; reason: string }>;
   stopped: boolean;
+  /** The pictures this run added: their blob ids, types, and names, in order. */
+  addedPhotos: Array<{ blob: string; mime: string; name: string }>;
 }
 
 /** The largest picture the chat keeps (the server's limit for one encrypted picture). */
@@ -272,7 +274,7 @@ export async function importPictures(
   options: { source: 'phone' | 'between' | 'zip'; captions?: Map<string, string>; onProgress?: (p: ImportProgress) => void; shouldStop?: () => boolean; now?: () => number } = { source: 'phone' },
 ): Promise<ImportResult> {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
-  const result: ImportResult = { done: 0, total: sources.length, added: 0, skipped: 0, failed: 0, failures: [], stopped: false };
+  const result: ImportResult = { done: 0, total: sources.length, added: 0, skipped: 0, failed: 0, failures: [], stopped: false, addedPhotos: [] };
   const report = (current?: string) => options.onProgress?.({ done: result.done, total: result.total, added: result.added, skipped: result.skipped, failed: result.failed, ...(current ? { current } : {}) });
   report();
   for (const source of sources) {
@@ -318,6 +320,7 @@ export async function importPictures(
           ...(facts.width && facts.height ? { width: facts.width, height: facts.height } : {}),
         };
         await deps.addEntry(await deps.seal(payload));
+        result.addedPhotos.push({ blob, mime: source.mime, name: source.name });
         blob = '';
         known.hashes.add(sha256);
         result.added += 1;
