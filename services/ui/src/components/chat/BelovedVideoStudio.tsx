@@ -807,7 +807,7 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
                           data-testid={`beloved-video-addon-${addon.name}`}
                           className={chip(selected)}
                         >
-                          {addon.label}{faceSwap ? ' · always on' : ''}
+                          {addon.label}{faceSwap ? ' - always on' : ''}
                         </button>
                       );
                     })}
