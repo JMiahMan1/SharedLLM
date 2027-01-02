@@ -1351,6 +1351,8 @@ class _AnalyzeClient:
         self._record(url)
         if "/vision/faces" in url:
             payload = {"faces": [{"name": "spouse1"}]}
+        elif "/execute/photos/faces-for" in url:
+            payload = {"names": {"123": ["Kaleb"]}}
         else:
             payload = {"choices": [{"message": {"content": "A woman in a red dress stands by a window."}}]}
         return _AnalyzeResp(payload)
@@ -1382,6 +1384,12 @@ def _patch_analyze(monkeypatch, tmp_path, seen: dict):
     monkeypatch.setattr(gateway_main, "sd_proxy_base_url", fake_proxy_url)
     monkeypatch.setattr(gateway_main, "_sd_request_authorized", fake_authorized)
     monkeypatch.setattr(gateway_main, "get_llm_settings", fake_llm_settings)
+    from services.gateway import memories_routes
+
+    async def fake_memories_caller(_request):
+        return {"user": "test-person"}
+
+    monkeypatch.setattr(memories_routes, "_caller", fake_memories_caller)
     monkeypatch.setattr(
         gateway_main,
         "_photo_metadata_path",
@@ -1452,6 +1460,31 @@ def test_analyze_upgrades_a_cached_photo_with_the_portrait_match(client, monkeyp
     assert seen.get("faces_calls") == 1, "the portrait match must not run twice"
 
 
+def test_analyze_keeps_the_familys_face_names_with_memories_photos(client, monkeypatch, tmp_path):
+    seen: dict = {}
+    _patch_analyze(monkeypatch, tmp_path, seen)
+
+    first = client.post(
+        "/api/videos/analyze-photos",
+        json={"images": [_png_url()], "keys": ["family:123"], "store": "memories"},
+    )
+    assert first.status_code == 200, first.text
+    data = first.json()
+    assert data["store"] == "memories"
+    assert data["photos"][0]["names"] == ["Kaleb"]
+    kept = gateway_main._photo_metadata_load("memories")["family:123"]
+    assert kept["names"] == ["Kaleb"]
+    assert kept["description"]
+
+    # A second run reuses the description and the names without asking again.
+    again = client.post(
+        "/api/videos/analyze-photos",
+        json={"images": [_png_url()], "keys": ["family:123"], "store": "memories"},
+    )
+    assert again.status_code == 200
+    assert again.json()["photos"][0]["names"] == ["Kaleb"]
+
+
 def test_analyze_stores_are_separate_between_beloved_and_memories(client, monkeypatch, tmp_path):
     seen: dict = {}
     _patch_analyze(monkeypatch, tmp_path, seen)
@@ -1497,7 +1530,10 @@ def test_photo_metadata_search_queries_one_store_only(client, monkeypatch, tmp_p
         "beloved",
     )
     gateway_main._photo_metadata_save(
-        {"mem-1": {"description": "A woman in a red dress at a park.", "at": 3}},
+        {
+            "mem-1": {"description": "A woman in a red dress at a park.", "at": 3},
+            "mem-2": {"description": "Someone wearing a hat by a lake.", "names": ["Kaleb"], "at": 4},
+        },
         "memories",
     )
 
@@ -1511,6 +1547,13 @@ def test_photo_metadata_search_queries_one_store_only(client, monkeypatch, tmp_p
     assert memories.status_code == 200
     assert [item["key"] for item in memories.json()["results"]] == ["mem-1"]
     assert "names" not in memories.json()["results"][0]
+
+    # Filler words are ignored; a name in the marks and a word in the
+    # description together find the picture.
+    person = client.get("/api/videos/photo-metadata/search", params={"store": "memories", "q": "Kaleb in a hat"})
+    assert person.status_code == 200
+    assert [item["key"] for item in person.json()["results"]] == ["mem-2"]
+    assert person.json()["results"][0]["names"] == ["Kaleb"]
 
     bad_store = client.get("/api/videos/photo-metadata/search", params={"store": "gallery", "q": "x"})
     assert bad_store.status_code == 400

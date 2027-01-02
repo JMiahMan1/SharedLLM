@@ -113,6 +113,23 @@ def _faces(db: sqlite3.Connection, own: str, photo: int) -> list[dict[str, Any]]
     ]
 
 
+def faces_for(source: str, person: str, photos: list[int]) -> dict[int, list[str]]:
+    """The names given to faces on these pictures, as this person sees them.
+
+    Family-wide names (owner ``family``) or the person's own marks, deduped:
+    the same name twice is still one person.
+    """
+    own = owner(source, person)
+    out: dict[int, list[str]] = {}
+    with _open() as db:
+        for photo in photos:
+            rows = db.execute(
+                "SELECT name FROM faces WHERE owner = ? AND photo = ? ORDER BY id", (own, photo)
+            ).fetchall()
+            out[photo] = sorted({str(row[0]) for row in rows if row and str(row[0]).strip()})
+    return out
+
+
 def details(source: str, photo: int, person: str) -> dict[str, Any]:
     """Who gave a heart, what was written, and the people named in the picture."""
     where = (owner(source, person), photo)

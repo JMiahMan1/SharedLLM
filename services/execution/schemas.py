@@ -833,6 +833,14 @@ class PhotoFacesRequest(BaseModel):
     source: Literal["", "family", "mine"] = ""
 
 
+class PhotoFacesForRequest(BaseModel):
+    """The face names on specific pictures, as the requesting person sees them."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    source: Literal["family", "mine"]
+    file_ids: list[int] = Field(default_factory=list, max_length=300)
+
+
 class PhotoAlbumRequest(BaseModel):
     """One step with the family's albums."""
     model_config = {"extra": "ignore"}

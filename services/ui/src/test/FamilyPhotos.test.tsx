@@ -110,4 +110,40 @@ describe('Family photos', () => {
     const toast = (await import('react-hot-toast')).default;
     expect(toast.success).toHaveBeenCalledWith('Living room is off right now. 2 photos will be sent when it is on again.');
   });
+
+  it('narrows the photos to the ones whose kept description matches the search', async () => {
+    const asks: Array<Record<string, string>> = [];
+    server.use(
+      http.get('/api/memories/photos', () => HttpResponse.json(page({ photos: [photo(1, '2024-08-31'), photo(2, '2024-08-30')] }))),
+      http.get('/api/videos/photo-metadata/search', ({ request }) => {
+        asks.push(Object.fromEntries(new URL(request.url).searchParams));
+        const results = new URL(request.url).searchParams.get('q') === 'hat'
+          ? [{ key: 'family:1', description: 'a woman in a red hat', at: 1 }]
+          : [];
+        return HttpResponse.json({ status: 'SUCCESS', store: 'memories', results, total: results.length });
+      }),
+    );
+    renderWithProviders(<FamilyPhotos />);
+    await waitFor(() => expect(screen.getAllByTestId('memory-photo')).toHaveLength(2));
+    fireEvent.change(screen.getByTestId('family-photos-search'), { target: { value: 'hat' } });
+    await waitFor(() => expect(asks).toEqual([{ store: 'memories', q: 'hat', limit: '200' }]));
+    await waitFor(() => expect(screen.getAllByTestId('memory-photo')).toHaveLength(1));
+    expect(screen.queryByTestId('family-photos-search-empty')).toBeNull();
+    fireEvent.change(screen.getByTestId('family-photos-search'), { target: { value: 'zzz' } });
+    await waitFor(() => expect(screen.getByTestId('family-photos-search-empty')).toBeInTheDocument());
+  });
+
+  it('describes the photos on screen once through the analyze endpoint', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    server.use(
+      http.get('/api/memories/photos', () => HttpResponse.json(page({ photos: [photo(1, '2024-08-31'), photo(2, '2024-08-30'), { id: 3, source: 'family', name: '3.mp4', taken: at('2024-08-29'), video: true }] }))),
+      http.post('/api/videos/analyze-photos', async ({ request }) => {
+        bodies.push(await request.json() as Record<string, unknown>);
+        return HttpResponse.json({ status: 'SUCCESS', store: 'memories', photos: [], names: [], cast: 'auto' });
+      }),
+    );
+    renderWithProviders(<FamilyPhotos />);
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ images: [expect.any(String), expect.any(String)], keys: ['family:1', 'family:2'], store: 'memories' });
+  });
 });

@@ -66,6 +66,17 @@ def test_faces_can_be_named_renamed_removed_and_searched(monkeypatch, tmp_path):
     assert photo_marks.photos_with_face("sam", "Molly", source="mine") == {("mine", 50)}
 
 
+async def test_face_names_come_back_per_picture_as_the_caller_sees_them(album):
+    sam = person()
+    photo_marks.add_face("family", 11, "sam", "Kaleb")
+    photo_marks.add_face("family", 11, "sam", "Kaleb")  # the same name twice is one person
+    photo_marks.add_face("mine", 51, "sam", "Molly")
+
+    assert photo_marks.faces_for("family", sam.user, [11, 12]) == {11: ["Kaleb"], 12: []}
+    assert photo_marks.faces_for("mine", sam.user, [51]) == {51: ["Molly"]}
+    assert photo_marks.faces_for("mine", "someone-else", [51]) == {51: []}
+
+
 async def test_photos_can_be_filtered_and_marked_with_faces(album):
     sam = person()
 

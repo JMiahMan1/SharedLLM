@@ -158,6 +158,7 @@ from services.execution.schemas import (
     PhotoAlbumRequest,
     PhotoFileRequest,
     PhotoFacesRequest,
+    PhotoFacesForRequest,
     PhotoMarkRequest,
     PhotoShareRequest,
     PhotosKnownRequest,
@@ -1528,6 +1529,14 @@ async def execute_photo_faces(req: PhotoFacesRequest):
     """The face names already used on the pictures the caller sees."""
     person = req.user_context.user.strip().lower()
     return {"names": await asyncio.to_thread(photo_marks.face_profiles, person, req.source)}
+
+
+@app.post("/execute/photos/faces-for")
+async def execute_photo_faces_for(req: PhotoFacesForRequest):
+    """The face names on these pictures, as the requesting person sees them."""
+    person = req.user_context.user.strip().lower()
+    names = await asyncio.to_thread(photo_marks.faces_for, req.source, person, req.file_ids)
+    return {"names": {str(file_id): value for file_id, value in names.items()}}
 
 
 @app.post("/execute/photos/stories")

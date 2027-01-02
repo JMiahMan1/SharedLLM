@@ -14,6 +14,7 @@ import BottomSheet from '../ui/BottomSheet';
 import PhotoTile from './PhotoTile';
 import PhotoViewer from './PhotoViewer';
 import { monthName, photoMonth } from './photoDates';
+import { analyzeMemoriesPhotos, memoryPhotoKey } from '../../lib/memories/analyzeMemoriesPhotos';
 import { useAlbums, useFillAlbum } from './useAlbums';
 import { usePhotoUrl } from './usePhotoUrl';
 import { useNear } from './useNear';
@@ -56,6 +57,11 @@ export default function FamilyPhotos() {
   const [frameId, setFrameId] = useState('');
   const [frameCaption, setFrameCaption] = useState('');
   const [picking, setPicking] = useState(false);
+  const [search, setSearch] = useState('');
+  const [hits, setHits] = useState<Set<string> | null>(null);
+  // Photos the server has been asked to describe on this visit, so a refetch
+  // does not ask twice while the first run is still going.
+  const describedRef = useRef('');
   // An album's "Add photos" comes here: /memories?addto=3, and goes back to it afterwards.
   const [address, setAddress] = useSearchParams();
   const wanted = Number(address.get('addto')) || 0;
@@ -105,15 +111,50 @@ export default function FamilyPhotos() {
     const seen = new Set<number>();
     return (pages ?? []).flatMap((page) => page.photos).filter((photo) => !seen.has(photo.id) && Boolean(seen.add(photo.id)));
   }, [pages]);
+  // What the photos show, searched across the server's kept descriptions.
+  useEffect(() => {
+    const term = search.trim();
+    if (term.length < 2) {
+      setHits(null);
+      return;
+    }
+    let live = true;
+    const timer = window.setTimeout(() => {
+      api.searchPhotoMetadata({ store: 'memories', q: term, limit: 200 })
+        .then((res) => {
+          if (live) setHits(new Set((res.results ?? []).map((result) => result.key)));
+        })
+        .catch(() => {
+          if (live) setHits(null);
+        });
+    }, 400);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [search]);
+  // Ask the server to describe the photos on screen; already-described ones
+  // come back instantly and stay out of the vision model's way.
+  useEffect(() => {
+    if (!photos.length) return;
+    const all = photos.map(memoryPhotoKey).join(',');
+    if (describedRef.current === all) return;
+    describedRef.current = all;
+    void analyzeMemoriesPhotos(photos.filter((photo) => !photo.video).slice(0, 120));
+  }, [photos]);
+  const visible = useMemo(
+    () => (hits ? photos.filter((photo) => hits.has(memoryPhotoKey(photo))) : photos),
+    [photos, hits],
+  );
   const groups = useMemo(() => {
     const made: Array<{ month: string; from: number; photos: MemoryPhoto[] }> = [];
-    photos.forEach((photo, index) => {
+    visible.forEach((photo, index) => {
       const key = photoMonth(photo.taken);
       if (made[made.length - 1]?.month !== key) made.push({ month: key, from: index, photos: [] });
       made[made.length - 1].photos.push(photo);
     });
     return made;
-  }, [photos]);
+  }, [visible]);
   const years = useMemo(() => {
     const made = new Map<string, Array<{ month: string; count: number }>>();
     for (const entry of first?.months ?? []) {
@@ -251,6 +292,16 @@ export default function FamilyPhotos() {
             </select>
           </label>
         )}
+        {photos.length > 0 && (
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search what photos show"
+            data-testid="family-photos-search"
+            aria-label="Search photos by what they show"
+            className="min-h-11 min-w-40 rounded-xl border border-white/10 bg-slate-900 px-3 text-sm text-slate-100"
+          />
+        )}
       </div>
 
       {choosing ? (
@@ -364,6 +415,11 @@ export default function FamilyPhotos() {
         </p>
       )}
 
+      {hits && visible.length === 0 && photos.length > 0 && (
+        <p className="rounded-xl border border-white/10 bg-slate-950/40 p-4 text-sm text-slate-300" data-testid="family-photos-search-empty">
+          No photos match &ldquo;{search.trim()}&rdquo; yet. Photos are described as they are seen, so newly added ones may need a moment.
+        </p>
+      )}
       {groups.map((group) => (
         <div key={group.month} className="mb-5">
           <h3 className="mb-2 text-sm font-semibold text-slate-200">{monthName(group.month)}</h3>
@@ -386,7 +442,7 @@ export default function FamilyPhotos() {
         </button>
       )}
       {open && (
-        <PhotoViewer photos={open.photos ?? photos} start={open.at} onClose={() => setOpen(null)} onNearEnd={open.photos ? undefined : more} />
+        <PhotoViewer photos={open.photos ?? visible} start={open.at} onClose={() => setOpen(null)} onNearEnd={open.photos ? undefined : more} />
       )}
     </section>
   );

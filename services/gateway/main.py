@@ -15559,9 +15559,10 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["with_audio"] = bool(body.get("with_audio"))
     # Beloved / Private Gallery clips persist into the studio clip store by
     # default so the couple can rewatch what they made; an explicit
-    # Beloved clips are private: by default they exist only for this render and
-    # are never written to any store. Only an explicit request keeps one, and
-    # the family's own save flow puts it in the encrypted gallery.
+    # Beloved clips are the couple's private content, separate from anything
+    # family-side: by default they exist only for this render and are never
+    # written to any store. Only an explicit request keeps one, and the
+    # couple's own save flow puts it in their encrypted Beloved gallery.
     payload["ephemeral"] = True if body.get("ephemeral") is None else bool(body.get("ephemeral"))
     lora_raw = body.get("lora")
     if lora_raw is not None:
@@ -16298,13 +16299,14 @@ async def _memories_face_marks(request: Request, keys: list[str | None]) -> list
     try:
         async with shared_http_client() as client:
             for source, file_ids in parsed.items():
-                answer = await client.post(
+                async with client.post(
                     f"{EXECUTION_SVC}/execute/photos/faces-for",
                     json={"user_context": who, "source": source, "file_ids": file_ids},
                     headers={"X-Internal-Secret": INTERNAL_SECRET},
                     timeout=aiohttp.ClientTimeout(total=20),
-                )
-                if answer.status == 200:
+                ) as answer:
+                    if answer.status != 200:
+                        continue
                     data = await answer.json()
                     for raw_id, names in (data.get("names") or {}).items():
                         if str(raw_id).isdigit():
