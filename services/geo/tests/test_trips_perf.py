@@ -132,8 +132,25 @@ def test_500_trips_family_scope_perf(client, fake_redis, monkeypatch):
     for uid in ["bob", "charlie", "diana"]:
         insert_500_trips(fake_redis, uid)
 
-    # Mock the activity sharing so _fetch_activity_sharing returns data.
-    monkeypatch.setattr(geo, "_fetch_activity_sharing", async_return({"users": [{"username": "alice", "enabled": True, "audience": "circle", "user_ids": ["alice"], "paused": False}, {"username": "bob", "enabled": True, "audience": "circle", "user_ids": ["bob"], "paused": False}]}))
+    # Mock the activity sharing with valid data structure as required.
+    monkeypatch.setattr(geo, "_fetch_activity_sharing", async_return({
+        "users": [
+            {
+                "username": "alice",
+                "enabled": True,
+                "audience": "circle",
+                "user_ids": ["alice"],
+                "paused": False
+            },
+            {
+                "username": "bob",
+                "enabled": True,
+                "audience": "circle",
+                "user_ids": ["bob"],
+                "paused": False
+            }
+        ]
+    }))
     # proximity events are left unmocked: FakeRedis has none, and the real
     # _proximity_events_for_trips path is exercised instead.
     # Pre-warm the place name cache with correct coordinates to exercise the real code.
