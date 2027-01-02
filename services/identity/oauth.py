@@ -338,12 +338,13 @@ def issuer_url(session: Session, *, for_discovery: bool = False) -> str:
     """The configured public OIDC issuer base URL (logs source only, never a secret).
 
     ``OAUTH_ISSUER_URL`` wins; otherwise the ``oauth_issuer_url`` GlobalSetting.
-    Missing or malformed configuration is a clear 500, never a guessed host or
-    fallback to some other service URL.
+    Missing or malformed configuration is never a guessed host or fallback to
+    some other service URL.
 
-    When ``for_discovery=True``, returns a clear non-500 response (e.g. 503)
-    for public browser probes, while token exchange and other routes that truly
-    require configured OAuth still fail safely and clearly.
+    When ``for_discovery=True``, missing issuer returns 404 Not Found and
+    malformed issuer returns 503 Temporarily Unavailable for public browser
+    probes, while token exchange and other routes that truly require configured
+    OAuth still fail safely and clearly (500).
     """
     raw = (os.getenv(ISSUER_ENV) or "").strip()
     source = ISSUER_ENV
