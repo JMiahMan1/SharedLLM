@@ -158,11 +158,11 @@ def test_500_trips_family_scope_perf(client, fake_redis, monkeypatch):
     geo._PLACE_NAME_CACHE.clear()
     for lat in [39.7392, 39.8225]:
         for lon in [-104.9903, -105.0557]:
-            geo._PLACE_NAME_CACHE[f"{round(lat, 4)}:{round(lon, 4)}"] = (time.time(), "Cached Place")
+            geo._PLACE_NAME_CACHE[f"{round(lat, 4)}:{round(lon, 4)}"] = (time.time(), "North Maple Trail")
     geo._PLACE_DETAILS_CACHE.clear()
     for lat in [39.7392, 39.8225]:
         for lon in [-104.9903, -105.0557]:
-            geo._PLACE_DETAILS_CACHE[f"{round(lat, 4)}:{round(lon, 4)}"] = (time.time(), {"name": "Cached Place", "address": None, "source": "cache"})
+            geo._PLACE_DETAILS_CACHE[f"{round(lat, 4)}:{round(lon, 4)}"] = (time.time(), {"name": "North Maple Trail", "address": None, "source": "cache"})
 
     t0 = time.time()
     resp = client.get("/trips?scope=family&viewer=alice&limit=1000")
