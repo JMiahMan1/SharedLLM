@@ -16007,6 +16007,7 @@ async def sd_video_suggest_prompt(request: Request):
         or raw_romance_level < 1
         or raw_romance_level > 6
     ):
+        log.info("[video_validation] 400 validation failure: field=romance_level reason=out_of_range")
         return JSONResponse(
             status_code=400,
             content={"status": "ERROR", "message": "romance_level must be an integer from 1 to 6"},
@@ -16018,6 +16019,7 @@ async def sd_video_suggest_prompt(request: Request):
     try:
         finish = normalize_video_finish(body.get("finish"), strict=True)
     except ValueError as exc:
+        log.info(f"[video_validation] 400 validation failure: field=finish reason={exc}")
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": str(exc)})
 
     raw_cast = body.get("scene_cast")
