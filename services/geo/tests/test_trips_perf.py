@@ -136,15 +136,16 @@ def test_500_trips_family_scope_perf(client, fake_redis, monkeypatch):
     monkeypatch.setattr(geo, "_fetch_activity_sharing", async_return({"users": [{"username": "alice", "enabled": True, "audience": "circle", "user_ids": ["alice"], "paused": False}, {"username": "bob", "enabled": True, "audience": "circle", "user_ids": ["bob"], "paused": False}]}))
     # proximity events are left unmocked: FakeRedis has none, and the real
     # _proximity_events_for_trips path is exercised instead.
-    # Pre-warm the place name cache with dummy data so _upgrade_trip_place_names does no I/O
+    # Pre-warm the place name cache with correct coordinates to exercise the real code.
+    # End location is 39.8225, -105.0557
     geo._PLACE_NAME_CACHE.clear()
     for lat in [39.7392, 39.8225]:
         for lon in [-104.9903, -105.0557]:
-            geo._PLACE_NAME_CACHE[f"{lat}:{lon}"] = (time.time(), "Cached Place")
+            geo._PLACE_NAME_CACHE[f"{round(lat, 4)}:{round(lon, 4)}"] = (time.time(), "Cached Place")
     geo._PLACE_DETAILS_CACHE.clear()
     for lat in [39.7392, 39.8225]:
         for lon in [-104.9903, -105.0557]:
-            geo._PLACE_DETAILS_CACHE[f"{lat}:{lon}"] = (time.time(), {"name": "Cached Place", "address": None, "source": "cache"})
+            geo._PLACE_DETAILS_CACHE[f"{round(lat, 4)}:{round(lon, 4)}"] = (time.time(), {"name": "Cached Place", "address": None, "source": "cache"})
 
     t0 = time.time()
     resp = client.get("/trips?scope=family&viewer=alice&limit=1000")
