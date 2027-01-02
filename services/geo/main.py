@@ -5191,7 +5191,7 @@ async def get_trips(
             users = owners
         else:
             sharing = await _fetch_activity_sharing()
-            users = [u for u in owners if await _viewer_may_see(clean_viewer, u, sharing)]
+            users = _visible_targets(clean_viewer, owners, sharing)
             if clean_viewer not in users:
                 users.append(clean_viewer)
     else:
@@ -7780,6 +7780,41 @@ async def _is_paused(target: str) -> bool:
         if str(entry.get("username", "")).strip().lower() == target:
             return bool(entry.get("paused"))
     return False
+
+
+def _find_sharing_entry(sharing: dict, target: str) -> dict | None:
+    for entry in sharing.get("users", []):
+        if str(entry.get("username", "")).strip().lower() == target:
+            return entry
+    return None
+
+
+def _viewer_may_see_entry(viewer: str, target: str, entry: dict | None) -> bool:
+    if not viewer:
+        return False
+    if viewer == target:
+        return True
+    if entry is None:
+        return False
+    if not entry.get("enabled") or entry.get("paused"):
+        return False
+    if entry.get("audience") == "circle":
+        return True
+    allowed = [str(u).strip().lower() for u in entry.get("user_ids", [])]
+    return viewer in allowed
+
+
+def _visible_targets(viewer: str, targets, sharing: dict) -> list[str]:
+    """One-pass visibility check for many targets (sharing indexed once)."""
+    if not viewer:
+        return []
+    sharing = sharing or {"users": []}
+    index = {}
+    for entry in sharing.get("users", []):
+        name = str(entry.get("username", "")).strip().lower()
+        if name:
+            index[name] = entry
+    return [t for t in targets if t == viewer or _viewer_may_see_entry(viewer, t, index.get(t))]
 
 
 async def _viewer_may_see(viewer: str, target: str, sharing: dict | None = None) -> bool:
