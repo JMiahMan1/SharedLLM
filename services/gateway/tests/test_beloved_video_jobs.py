@@ -72,6 +72,8 @@ def _patch_video_backend(
             seen.setdefault("get_urls", []).append(url)
             if "/v1/images/loras" in url:
                 return _Resp({"loras": catalog or []}, "application/json")
+            if "/v1/videos/models" in url:
+                return _Resp({"models": [{"id": "ltx-test-model"}]}, "application/json")
             return _Resp({"model": {"name": "ltx-test-model"}}, "application/json")
 
         async def post(self, url, **kwargs):
@@ -93,8 +95,12 @@ def _patch_video_backend(
     async def fake_proxy_url():
         return "http://127.0.0.1:9999"
 
+    async def fake_settings():
+        return {"beloved_video_model": "ltx-test-model"}
+
     monkeypatch.setattr(gateway_main, "sd_proxy_base_url", fake_proxy_url)
     monkeypatch.setattr(gateway_main, "shared_http_client", fake_shared_client)
+    monkeypatch.setattr(gateway_main, "get_all_settings", fake_settings)
     return seen
 
 
@@ -843,7 +849,7 @@ def test_more_than_three_loras_are_rejected(client, monkeypatch):
     assert "3" in resp.json()["message"]
 
 
-def test_video_jobs_default_to_distilled_and_allow_explicit_model_override(client, monkeypatch):
+def test_video_jobs_use_the_configured_setting_and_allow_explicit_override(client, monkeypatch):
     seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
     _do_not_schedule(monkeypatch)
     started = client.post(
@@ -852,8 +858,8 @@ def test_video_jobs_default_to_distilled_and_allow_explicit_model_override(clien
     )
     assert started.status_code == 202
     _run_job(started.json()["job_id"])
-    assert seen["json"]["model"] == gateway_main.DEFAULT_BELOVED_VIDEO_MODEL
-    assert gateway_main.DEFAULT_BELOVED_VIDEO_MODEL == "ltx-2.5-22b-distilled:q4_k_m"
+    # The app setting picks the model; no model name lives in code.
+    assert seen["json"]["model"] == "ltx-test-model"
 
     override = client.post(
         "/api/videos/jobs",
@@ -868,6 +874,59 @@ def test_video_jobs_default_to_distilled_and_allow_explicit_model_override(clien
     assert override.status_code == 202
     _run_job(override.json()["job_id"])
     assert seen["json"]["model"] == "ltx-2.5-studio-kova-int8"
+
+
+def test_video_jobs_fall_back_to_the_first_advertised_model(client, monkeypatch):
+    seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
+    _do_not_schedule(monkeypatch)
+
+    async def no_setting():
+        return {}
+
+    monkeypatch.setattr(gateway_main, "get_all_settings", no_setting)
+    started = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()], "face_profiles": _faces()},
+    )
+    assert started.status_code == 202
+    _run_job(started.json()["job_id"])
+    assert seen["json"]["model"] == "ltx-test-model"
+
+
+def test_video_jobs_drop_an_uninstalled_setting(client, monkeypatch):
+    seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
+    _do_not_schedule(monkeypatch)
+
+    async def stale_setting():
+        return {"beloved_video_model": "a-model-no-longer-installed"}
+
+    monkeypatch.setattr(gateway_main, "get_all_settings", stale_setting)
+    started = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()], "face_profiles": _faces()},
+    )
+    assert started.status_code == 202
+    _run_job(started.json()["job_id"])
+    assert seen["json"]["model"] == "ltx-test-model"
+
+
+def test_video_jobs_report_missing_configuration_when_nothing_advertises(client, monkeypatch):
+    _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
+    _do_not_schedule(monkeypatch)
+
+    async def no_setting():
+        return {}
+
+    async def no_models():
+        return None
+
+    monkeypatch.setattr(gateway_main, "get_all_settings", no_setting)
+    monkeypatch.setattr(gateway_main, "_installed_video_models", no_models)
+    started = client.post(
+        "/api/videos/jobs",
+        json={"mode": "reference", "prompt": "move", "ref_images": [_png_url()], "face_profiles": _faces()},
+    )
+    assert started.status_code == 503
 
 
 def test_video_quality_defaults_to_high_and_accepts_explicit_draft(client, monkeypatch):
@@ -1104,7 +1163,7 @@ def test_video_jobs_auto_select_matching_addons_from_live_catalog(client, monkey
     assert view["lora_details"][0]["label"] == "Kissing"
     assert "finish" not in seen["json"]
     assert any(
-        url.endswith(f"/v1/images/loras?model={quote(gateway_main.DEFAULT_BELOVED_VIDEO_MODEL)}")
+        url.endswith("/v1/images/loras?model=ltx-test-model")
         for url in seen["get_urls"]
     )
 

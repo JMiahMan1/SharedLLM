@@ -15306,10 +15306,14 @@ def _decode_video_face_profiles(raw_faces: Any) -> tuple[list[list[bytes]] | Non
 # the 22b distilled checkpoint adheres to the conditioning portrait far better
 # than the studio style finetunes (both spouses matched in most frames vs a
 # third of them). q4_k_m fits both GPUs with margin and is the proven default;
-# q8_0 needs more weight residency than the pair of GPUs can hold (OOM kill).
-# kova-int8 OOMs once the mandatory FaceSwap LoRA is merged on the 8 GB second
-# GPU. Higher quants stay available for callers on roomier hardware.
-DEFAULT_BELOVED_VIDEO_MODEL = "ltx-2.5-22b-distilled:q4_k_m"
+# The Beloved video model is an app setting (``beloved_video_model``), chosen
+# in the app's settings against the live model catalog. Nothing is named in
+# code: the gateway resolves the setting, validates it against the models the
+# render host actually advertises, and falls back to the first advertised
+# model when the setting is unset. Callers may still override ``model``
+# explicitly (the benchmark harness does), but normal UI jobs do not need to
+# know a model name.
+_VIDEO_MODEL_SETTING = "beloved_video_model"
 
 
 def _video_preflight_error(frame_count: int | None, duration: float | None, size_value: str | None) -> str | None:
@@ -15571,15 +15575,70 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
             return None, f"lora can name at most {MAX_SELECTED_LORAS} selections."
         if cleaned_loras:
             payload["lora"] = cleaned_loras
-    # Beloved clips use the best model that fits the local dual-GPU host with
-    # its mandatory face-swap add-on. Callers may still override `model`
-    # explicitly (the benchmark harness does), but normal UI jobs do not need
-    # to know a model name.
     explicit_model = str(body.get("model") or "").strip()
-    payload["model"] = explicit_model or DEFAULT_BELOVED_VIDEO_MODEL
+    if explicit_model:
+        payload["model"] = explicit_model
     if str(body.get("request_id") or "").strip():
         payload["request_id"] = str(body.get("request_id")).strip()[:128]
     return payload, None
+
+
+async def _installed_video_models() -> set[str] | None:
+    """Model ids the render host currently advertises for video work.
+
+    ``None`` means the catalog could not be read; callers skip validation
+    rather than inventing a failure.
+    """
+    try:
+        base = (await sd_proxy_base_url()).rstrip("/")
+    except Exception:
+        return None
+    if not base:
+        return None
+    cache_key = f"{base}/v1/videos/models"
+    cached = _model_settings.cached_installed_models(cache_key)
+    if cached is not None:
+        return cached
+    try:
+        async with shared_http_client() as client:
+            resp = await client.get(f"{cache_key}", timeout=aiohttp.ClientTimeout(total=8.0))
+            if resp.status != 200:
+                return None
+            payload = await resp.json()
+    except Exception:
+        return None
+    rows = payload.get("models") if isinstance(payload, dict) else None
+    if rows is None and isinstance(payload, dict):
+        rows = payload.get("data")
+    names = {
+        str(item.get("id") or item.get("name") or "").strip()
+        for item in (rows or [])
+        if isinstance(item, dict) and str(item.get("id") or item.get("name") or "").strip()
+    }
+    if not names:
+        return None
+    _model_settings.cache_installed_models(cache_key, names)
+    return names
+
+
+def _resolve_beloved_video_model(settings: dict[str, Any], installed: set[str] | None) -> str:
+    """Pick the configured clip model; never name a model here.
+
+    The app setting wins when it names an advertised model. An unset or
+    uninstalled setting falls back to the first advertised model so the
+    studio keeps working after catalog changes; with no catalog at all the
+    caller surfaces a clear configuration error instead of a guess.
+    """
+    value = str(settings.get(_VIDEO_MODEL_SETTING) or "").strip()
+    if value:
+        problem = _model_settings.check_setting_model(_VIDEO_MODEL_SETTING, value, installed)
+        if problem:
+            _model_settings.warn_once(_VIDEO_MODEL_SETTING, problem)
+        else:
+            return value
+    if installed:
+        return sorted(installed)[0]
+    return ""
 
 
 def _video_mime_from_response(response: dict, content_type: str = "") -> str:
@@ -15910,6 +15969,19 @@ async def sd_video_job_start(request: Request):
         field = _extract_validation_field(error) or "unknown"
         log.info(f"[video_validation] 400 validation failure: field={field} reason={error}")
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": error})
+    if not str(payload.get("model") or "").strip():
+        try:
+            settings = await get_all_settings()
+        except Exception:
+            settings = {}
+        installed = await _installed_video_models()
+        resolved = _resolve_beloved_video_model(settings, installed)
+        if not resolved:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "ERROR", "message": "No clip model is configured; pick one in the app settings."},
+            )
+        payload["model"] = resolved
     user = await _user_id_from_request(request)
     request_id = str(body.get("request_id") or "").strip()[:128]
     _purge_video_jobs()

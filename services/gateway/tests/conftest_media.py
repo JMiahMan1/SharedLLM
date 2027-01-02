@@ -149,6 +149,13 @@ def client(fake_identity, monkeypatch):
     monkeypatch.setattr(main, "_api_key_is_valid", _key_is_valid)
     monkeypatch.setattr(main, "_resolve_strict_identity", _strict)
 
+    # Clip-model resolution is app-settings driven; tests that do not arrange
+    # settings get the same fallback the app would pick from a live catalog.
+    async def _installed_video_models_stub():
+        return {"ltx-test-model"}
+
+    monkeypatch.setattr(main, "_installed_video_models", _installed_video_models_stub)
+
     return TestClient(
         app,
         headers={

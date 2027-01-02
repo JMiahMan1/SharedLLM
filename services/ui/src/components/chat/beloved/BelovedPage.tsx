@@ -1,10 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, BookHeart, Cake, CalendarHeart, Heart, HeartHandshake, ImagePlus, Loader2, MessageCircle, Moon, NotebookPen, Phone, Plus, Settings2, Smartphone, Sparkles, Trash2, Video, X } from 'lucide-react';
+import { ArrowLeft, BookHeart, Cake, CalendarHeart, Heart, HeartHandshake, Image, Loader2, MessageCircle, Moon, NotebookPen, Phone, Plus, Settings2, Smartphone, Sparkles, Trash2, Video, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
-import { IMAGE_TYPES, type PrivateVault } from '../../../lib/privateChatCrypto';
+import { IMAGE_TYPES, isSealedMessage, type PrivateVault } from '../../../lib/privateChatCrypto';
 import { pickerDone, pickerOpening } from '../../../lib/privateChatSession';
+import {
+  buildGallery,
+  galleryMembership,
+  inGallery,
+  shownPicture,
+  type Opened,
+  type OpenedEntry,
+} from '../privateGalleryModel';
+import { currentEdits, withEdits } from '../privateGalleryEdits';
 import {
   applyServerBelovedUiState,
   getBelovedTabSpot,
@@ -740,6 +749,65 @@ function HomeSection({
   );
 }
 
+/** One photo offered as a cover source; the bytes load only when chosen. */
+interface CoverChoice {
+  key: string;
+  name: string;
+  mime: string;
+  /** Sealed blob in the private vault; the preview decrypts on demand. */
+  blob?: string;
+  /** A source photo from the couple's Memories timeline. */
+  memory?: { source: string; id: number };
+  load: () => Promise<Uint8Array<ArrayBuffer>>;
+}
+
+/** The gateway answers at most this many messages a page; the cover reads one page. */
+const COVER_GALLERY_HISTORY = 200;
+
+function coverDetailMessages(response: unknown): TalkMessage[] {
+  const detail = (response as { detail?: { messages?: unknown } } | undefined)?.detail;
+  return Array.isArray(detail?.messages) ? (detail.messages as TalkMessage[]) : [];
+}
+
+/** A private-vault photo tile for the cover picker; decrypts while mounted. */
+function CoverVaultTile({ token, vault, choice }: { token: string; vault: PrivateVault; choice: CoverChoice }) {
+  const { url, failed } = usePrivatePicture(token, choice.blob ?? '', choice.mime, vault);
+  if (failed || !url) {
+    return <span className="flex h-full w-full items-center justify-center text-[10px] text-slate-500">{failed ? 'Unavailable' : <Loader2 size={14} className="animate-spin" />}</span>;
+  }
+  return <img src={url} alt="" {...noSave} className="h-full w-full select-none object-cover [-webkit-touch-callout:none]" />;
+}
+
+/** A Memories photo tile for the cover picker; fetches its own small preview. */
+function CoverMemoryTile({ choice }: { choice: CoverChoice }) {
+  const [url, setUrl] = useState('');
+  const [failed, setFailed] = useState(false);
+  const memory = choice.memory;
+  useEffect(() => {
+    if (!memory) return;
+    let live = true;
+    let made = '';
+    void (async () => {
+      try {
+        const blob = await api.getMemoryPhoto(memory.source as never, memory.id, { size: 256 });
+        if (!live) return;
+        made = URL.createObjectURL(blob);
+        setUrl(made);
+      } catch {
+        if (live) setFailed(true);
+      }
+    })();
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [memory]);
+  if (failed || !url) {
+    return <span className="flex h-full w-full items-center justify-center text-[10px] text-slate-500">{failed ? 'Unavailable' : <Loader2 size={14} className="animate-spin" />}</span>;
+  }
+  return <img src={url} alt="" {...noSave} className="h-full w-full select-none object-cover [-webkit-touch-callout:none]" />;
+}
+
 /** The couple's shared details: wedding and first date, birthdays, the cover photo, and this phone's reminders. */
 function ProfileSheet({
   data,
@@ -767,6 +835,9 @@ function ProfileSheet({
   const editChild = (index: number, change: Partial<ChildRow>) =>
     setChildren((rows) => rows.map((row, i) => (i === index ? { ...row, ...change } : row)));
   const [cover, setCover] = useState(record?.cover);
+  const [coverTab, setCoverTab] = useState<'gallery' | 'memories' | null>(null);
+  const [coverChoices, setCoverChoices] = useState<CoverChoice[]>([]);
+  const [coverChoicesBusy, setCoverChoicesBusy] = useState(false);
   const [details, setDetails] = useState(reminderDetails());
   // Show the server's preferences with our own edits layered on top, so a
   // refetch can never overwrite a toggle the spouse has just changed here.
@@ -793,19 +864,119 @@ function ProfileSheet({
     }
     setBusy(true);
     try {
-      const plain = new Uint8Array(await file.arrayBuffer());
-      let sealed: Uint8Array<ArrayBuffer>;
-      try {
-        sealed = await vault.encrypt(plain);
-      } finally {
-        plain.fill(0);
-      }
-      const { id } = await api.uploadPrivateBlob(token, sealed);
-      setCover({ blob: id, mime: file.type });
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await setCoverFromBytes(bytes, file.type);
     } catch (error) {
       toast.error(errorText(error, 'Could not add the photo'));
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** Seal the chosen bytes as a fresh cover blob; the input is zeroed after sealing. */
+  const setCoverFromBytes = async (bytes: Uint8Array<ArrayBuffer>, mime: string) => {
+    let sealed: Uint8Array<ArrayBuffer>;
+    try {
+      sealed = await vault.encrypt(bytes);
+    } finally {
+      bytes.fill(0);
+    }
+    const { id } = await api.uploadPrivateBlob(token, sealed);
+    setCover({ blob: id, mime });
+  };
+
+  const chooseCover = async (choice: CoverChoice) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const bytes = await choice.load();
+      await setCoverFromBytes(bytes, choice.mime);
+      setCoverTab(null);
+      setCoverChoices([]);
+    } catch (error) {
+      toast.error(errorText(error, 'Could not use that photo'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openCoverTab = async (tab: 'gallery' | 'memories') => {
+    if (coverTab === tab) {
+      setCoverTab(null);
+      setCoverChoices([]);
+      return;
+    }
+    setCoverTab(tab);
+    setCoverChoices([]);
+    setCoverChoicesBusy(true);
+    try {
+      if (tab === 'gallery') {
+        // Same source as the private gallery: chat pictures plus added entries.
+        const [historyResult, entriesResult] = await Promise.allSettled([
+          api.getPrivateMessages(token, COVER_GALLERY_HISTORY),
+          api.getPrivateGallery(token),
+        ]);
+        if (historyResult.status === 'rejected' && entriesResult.status === 'rejected') throw historyResult.reason;
+        const messages = historyResult.status === 'fulfilled' ? coverDetailMessages(historyResult.value) : [];
+        const openedMessages: Record<string, Opened> = {};
+        await Promise.all(
+          messages.map(async (message) => {
+            if (typeof message.id !== 'number' || !isSealedMessage(message.message)) return;
+            openedMessages[String(message.id)] = (await vault.open(message.message).catch(() => null)) ?? 'unreadable';
+          }),
+        );
+        const openedEntries: OpenedEntry[] = [];
+        if (entriesResult.status === 'fulfilled') {
+          for (const entry of entriesResult.value.entries) {
+            const payload = await vault.open(entry.sealed).catch(() => null);
+            openedEntries.push({
+              id: entry.id,
+              at: entry.at,
+              own: entry.own,
+              byName: entry.by_name,
+              ...(entry.generated ? { generated: true } : {}),
+              payload: payload && typeof payload === 'object' ? (payload as OpenedEntry['payload']) : 'unreadable',
+            });
+          }
+        }
+        const everything = buildGallery(messages, openedMessages, new Set<string>(), openedEntries);
+        const membership = galleryMembership(messages, openedMessages, openedEntries);
+        const items = withEdits(inGallery(everything, membership.members), currentEdits(openedEntries));
+        const found: CoverChoice[] = [];
+        for (const item of items) {
+          if (item.video || item.audio) continue;
+          const picture = shownPicture(item);
+          const blob = picture.blob;
+          found.push({
+            key: `gallery:${item.entryId ?? String(item.messageId)}`,
+            name: item.name || 'Photo',
+            mime: picture.mime,
+            blob,
+            load: async () => vault.decrypt(await api.getPrivateBlob(token, blob)),
+          });
+        }
+        setCoverChoices(found);
+      } else {
+        const page = await api.getMemoryPhotos({ limit: 60 });
+        const found: CoverChoice[] = page.photos
+          .filter((photo) => !photo.video)
+          .map((photo) => ({
+            key: `memory:${photo.source}:${photo.id}`,
+            name: photo.name || 'Memory photo',
+            mime: 'image/jpeg',
+            memory: { source: photo.source, id: photo.id },
+            load: async () => {
+              const blob = await api.getMemoryPhoto(photo.source, photo.id, { size: 768 });
+              return new Uint8Array(await blob.arrayBuffer());
+            },
+          }));
+        setCoverChoices(found);
+      }
+    } catch (error) {
+      toast.error(errorText(error, 'Could not open the photos'));
+      setCoverTab(null);
+    } finally {
+      setCoverChoicesBusy(false);
     }
   };
 
@@ -961,14 +1132,33 @@ function ProfileSheet({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                onClick={() => void openCoverTab('gallery')}
+                disabled={busy}
+                data-testid="beloved-cover-source-gallery"
+                className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/[0.07] px-3 text-sm font-semibold text-slate-100 disabled:opacity-50"
+              >
+                <Image size={16} aria-hidden /> Our gallery
+              </button>
+              <button
+                type="button"
+                onClick={() => void openCoverTab('memories')}
+                disabled={busy}
+                data-testid="beloved-cover-source-memories"
+                className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/[0.07] px-3 text-sm font-semibold text-slate-100 disabled:opacity-50"
+              >
+                <CalendarHeart size={16} aria-hidden /> Memories
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   pickerOpening(token);
                   fileRef.current?.click();
                 }}
                 disabled={busy}
+                data-testid="beloved-cover-source-phone"
                 className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/[0.07] px-3 text-sm font-semibold text-slate-100 disabled:opacity-50"
               >
-                <ImagePlus size={16} aria-hidden /> {cover ? 'Change photo' : 'Choose a photo'}
+                <Smartphone size={16} aria-hidden /> This phone
               </button>
               {cover && (
                 <button type="button" onClick={() => setCover(undefined)} className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm text-rose-200 hover:bg-white/5">
@@ -976,6 +1166,37 @@ function ProfileSheet({
                 </button>
               )}
             </div>
+            {coverTab && (
+              <div className="mt-2 rounded-xl border border-white/10 p-2" data-testid="beloved-cover-strip">
+                <div className="mb-1 flex items-center gap-2 px-1">
+                  <span className="text-xs font-semibold text-slate-300">{coverTab === 'gallery' ? 'From our gallery' : 'From Memories'}</span>
+                  {coverChoicesBusy && <Loader2 size={13} className="animate-spin text-slate-400" />}
+                  <button type="button" onClick={() => { setCoverTab(null); setCoverChoices([]); }} className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-white/10" aria-label="Close photo choices">
+                    <X size={14} />
+                  </button>
+                </div>
+                {coverChoices.length === 0 && !coverChoicesBusy && <p className="px-1 py-2 text-xs text-slate-500">No photos found there yet.</p>}
+                <div className="flex max-h-56 flex-wrap gap-2 overflow-y-auto p-1">
+                  {coverChoices.map((choice) => (
+                    <button
+                      key={choice.key}
+                      type="button"
+                      onClick={() => void chooseCover(choice)}
+                      disabled={busy}
+                      data-testid="beloved-cover-choice"
+                      title={choice.name}
+                      className="h-20 w-20 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-black/30 hover:border-rose-300/40 disabled:opacity-50"
+                    >
+                      {choice.blob ? (
+                        <CoverVaultTile token={token} vault={vault} choice={choice} />
+                      ) : choice.memory ? (
+                        <CoverMemoryTile choice={choice} />
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {cover && <p className="mt-1 text-xs text-emerald-200" data-testid="beloved-cover-ready">Photo encrypted and ready.</p>}
           </div>
           <fieldset className="space-y-2 rounded-xl border border-white/10 p-3" data-testid="beloved-prefs">

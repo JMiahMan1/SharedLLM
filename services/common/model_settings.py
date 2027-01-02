@@ -68,6 +68,11 @@ def _warn_once(tag: str, message: str) -> None:
     log.warning("[ModelSettings] %s", message)
 
 
+def warn_once(tag: str, message: str) -> None:
+    """Public alias so other modules can log the same once-per-pair warning."""
+    _warn_once(tag, message)
+
+
 def reset_state() -> None:
     """Forget cached model lists and warning markers (tests and config reloads)."""
     _installed_cache.clear()
