@@ -144,6 +144,7 @@ def rejected_key():
         ("post", "/api/videos/jobs"),
         ("get", "/api/videos/jobs/abc"),
         ("get", "/api/videos/models"),
+        ("get", "/api/videos/loras"),
     ],
 )
 def test_video_routes_reject_anonymous_callers(rejected_key, method, route):
@@ -556,6 +557,48 @@ def test_the_video_models_route_forwards_to_the_proxy(client, monkeypatch):
     assert resp.status_code == 200
     assert captured["url"] == "http://127.0.0.1:9999/v1/videos/models"
     assert resp.json()["models"][0]["id"] == "alpaca-video-1"
+
+
+def test_the_video_loras_route_forwards_the_installed_catalog(client, monkeypatch):
+    """The studio picker sees every add-on the render host has installed."""
+    captured: dict = {}
+
+    class _Resp:
+        status = 200
+        content_type = "application/json"
+
+        def __init__(self, payload):
+            self._payload = payload
+
+        async def json(self, content_type=None):
+            return self._payload
+
+    class _Client:
+        async def get(self, url, **kwargs):
+            captured.setdefault("urls", []).append(url)
+            if "/v1/images/loras" in url:
+                return _Resp({"loras": [
+                    {"name": "kiss_addon", "label": "Warm Kiss", "about": "A gentle kiss.", "video": True},
+                    {"name": "studio_face_swap_ltx", "label": "Face swap", "video": True},
+                ]})
+            return _Resp({"models": [{"id": "ltx-test-model"}]})
+
+    async def fake_proxy_url():
+        return "http://127.0.0.1:9999"
+
+    @asynccontextmanager
+    async def fake_shared_client():
+        yield _Client()
+
+    monkeypatch.setattr(gateway_main, "sd_proxy_base_url", fake_proxy_url)
+    monkeypatch.setattr(gateway_main, "shared_http_client", fake_shared_client)
+
+    resp = client.get("/api/videos/loras")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "SUCCESS"
+    assert [entry["name"] for entry in body["loras"]] == ["kiss_addon", "studio_face_swap_ltx"]
+    assert captured["urls"][0].endswith("/v1/videos/models")
 
 
 # --- ephemeral by construction ---------------------------------------------------

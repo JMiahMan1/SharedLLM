@@ -8887,6 +8887,19 @@ export const api = {
     return resp.data;
   },
 
+  /** Every video add-on installed on the render host, for the studio picker. */
+  async getVideoLoras(options: { signal?: AbortSignal } = {}): Promise<{
+    status: string;
+    loras?: Array<{ name: string; label?: string; about?: string }>;
+    message?: string;
+  }> {
+    const resp = await apiClient.get('/api/videos/loras', {
+      timeout: 60_000,
+      signal: options.signal,
+    });
+    return resp.data;
+  },
+
   /**
    * What the AI tools can actually do right now. `available: null` means the
    * backend cannot be judged without trying a real request, so the UI must show

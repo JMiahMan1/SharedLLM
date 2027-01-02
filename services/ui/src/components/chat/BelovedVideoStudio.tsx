@@ -146,6 +146,12 @@ const SCENE_IDEAS: ReadonlyArray<{ id: string; name: string; finish: BelovedVide
 const chip = (selected: boolean) =>
   `min-h-11 rounded-xl px-3 text-sm font-semibold transition ${selected ? 'bg-rose-600 text-white' : 'bg-white/10 text-white/80 hover:bg-white/15'}`;
 
+/** The face-swap add-on rides with every clip; the render job adds it itself. */
+const FACE_SWAP_LORA = 'studio_face_swap_ltx';
+const isFaceSwapName = (name: string) => name.trim().toLowerCase() === FACE_SWAP_LORA;
+/** Two add-ons of your own, plus the always-on face swap, per clip. */
+const MAX_OWN_ADDONS = 2;
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-5">
@@ -216,6 +222,8 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
   const [localDirections, setLocalDirections] = useState<BelovedVideoDirection[]>([]);
   const [localAddons, setLocalAddons] = useState<BelovedVideoAddon[]>([]);
   const [localWarnings, setLocalWarnings] = useState<string[]>([]);
+  // Every add-on installed on the render host, so the picker can offer them all.
+  const [catalog, setCatalog] = useState<BelovedVideoAddon[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const suggestAbortRef = useRef<AbortController | null>(null);
   const [localWorkingPhotos, setLocalWorkingPhotos] = useState<WorkingPhoto[]>(() =>
@@ -340,6 +348,47 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
     (backed && token ? updateVideoSession(token, { directions: next }) : setLocalDirections(next));
   const setAddons = (next: BelovedVideoAddon[]) =>
     (backed && token ? updateVideoSession(token, { addons: next }) : setLocalAddons(next));
+  const ownAddons = addons.filter((addon) => !isFaceSwapName(addon.name));
+  const freeSlots = MAX_OWN_ADDONS - ownAddons.length;
+  const toggleAddon = (addon: BelovedVideoAddon) => {
+    const key = addon.name.toLowerCase();
+    if (addons.some((one) => one.name.toLowerCase() === key)) {
+      setAddons(ownAddons.filter((one) => one.name.toLowerCase() !== key));
+    } else if (freeSlots > 0) {
+      setAddons([...ownAddons, addon]);
+    }
+  };
+  const pickerEntries = useMemo(() => {
+    const seen = new Set<string>();
+    const entries: BelovedVideoAddon[] = [];
+    for (const addon of [...catalog, ...addons]) {
+      const key = addon.name.toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      entries.push(addon);
+    }
+    return entries;
+  }, [catalog, addons]);
+  useEffect(() => {
+    let live = true;
+    api.getVideoLoras()
+      .then((res) => {
+        if (!live) return;
+        setCatalog(
+          (Array.isArray(res.loras) ? res.loras : [])
+            .filter((entry) => entry && typeof entry.name === 'string' && entry.name.trim())
+            .map((entry) => ({
+              name: entry.name.trim(),
+              label: (entry.label || entry.name).replace(/[_-]+/g, ' '),
+              about: entry.about || '',
+            })),
+        );
+      })
+      .catch(() => { /* the picker simply stays empty; suggest still offers add-ons */ });
+    return () => {
+      live = false;
+    };
+  }, []);
   const setWarnings = (next: string[]) =>
     (backed && token ? updateVideoSession(token, { warnings: next }) : setLocalWarnings(next));
   const setProblemMessage = (next: string) =>
@@ -548,7 +597,8 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
         : Array.isArray(res.lora)
           ? res.lora.map((name) => ({ name, label: name.replace(/[_-]+/g, ' ') }))
           : [];
-      setAddons(nextAddons);
+      // Face swap is never picked here: the render job puts it on every clip.
+      setAddons(nextAddons.filter((addon) => !isFaceSwapName(addon.name)));
       setWarnings(Array.isArray(res.warnings) ? res.warnings.filter((item): item is string => typeof item === 'string') : []);
       if (outputFormat === 'video' && withAudio && res.audio_prompt && !audioPrompt.trim()) {
         setAudioPrompt(res.audio_prompt);
@@ -738,21 +788,33 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
                 rows={3}
                 className="min-h-14 w-full rounded-xl bg-white/10 px-3 py-2 text-base text-white placeholder:text-slate-400"
               />
-              {addons.length > 0 && (
+              {(catalog.length > 0 || addons.length > 0) && (
                 <div className="mt-2" data-testid="beloved-video-addons">
-                  <span className="mb-1.5 block text-xs font-medium text-rose-100/80">Live add-ons for this scene</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {addons.map((addon) => (
-                      <span
-                        key={addon.name}
-                        title={addon.about || addon.label}
-                        data-testid={`beloved-video-addon-${addon.name}`}
-                        className="rounded-full bg-rose-500/20 px-2.5 py-1 text-xs font-medium text-rose-100"
-                      >
-                        {addon.label || addon.name}
-                      </span>
-                    ))}
+                  <span className="mb-1.5 block text-xs font-medium text-rose-100/80">Add-ons for this scene</span>
+                  <div className="flex flex-wrap gap-1.5" data-testid="beloved-video-addon-picker">
+                    {pickerEntries.map((addon) => {
+                      const faceSwap = isFaceSwapName(addon.name);
+                      const key = addon.name.toLowerCase();
+                      const selected = addons.some((one) => one.name.toLowerCase() === key);
+                      return (
+                        <button
+                          key={addon.name}
+                          type="button"
+                          aria-pressed={selected}
+                          disabled={faceSwap || (!selected && freeSlots <= 0)}
+                          onClick={() => toggleAddon(addon)}
+                          title={addon.about || addon.label}
+                          data-testid={`beloved-video-addon-${addon.name}`}
+                          className={chip(selected)}
+                        >
+                          {addon.label}{faceSwap ? ' · always on' : ''}
+                        </button>
+                      );
+                    })}
                   </div>
+                  <p className="mt-1 text-xs text-slate-400">
+                    A clip carries three add-ons at most, and face swap is always one of them.
+                  </p>
                 </div>
               )}
               {warnings.length > 0 && (

@@ -16690,6 +16690,38 @@ async def sd_image_models_proxy(request: Request):
                                                       "message": "Picture making could not answer just now."})
 
 
+@app.get("/api/videos/loras")
+async def sd_video_loras_proxy(request: Request):
+    """The video add-ons installed on the render host, for the studio picker.
+
+    The render host owns the names and what each add-on does; the gateway
+    only forwards the list so the studio can offer every installed add-on.
+    """
+    if not await _sd_request_authorized(request):
+        return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
+    try:
+        from services.gateway.video_loras import fetch_video_lora_catalog
+
+        base_url = await sd_proxy_base_url()
+        local_ai.VIDEOS.set_url(base_url)
+        local_ai.VIDEOS.check()
+        async with shared_http_client() as client:
+            catalog = await fetch_video_lora_catalog(client, base_url)
+        local_ai.VIDEOS.record_success()
+        return JSONResponse(status_code=200, content={"status": "SUCCESS", "loras": catalog})
+    except BackendUnavailable as exc:
+        return local_ai.offline_response(exc, message=local_ai.VIDEOS_OFFLINE)
+    except RuntimeError as exc:
+        return JSONResponse(status_code=400, content={"status": "ERROR", "message": str(exc)})
+    except Exception as exc:
+        if local_ai.VIDEOS.record_failure(exc):
+            return local_ai.offline_response(local_ai.VIDEOS, message=local_ai.VIDEOS_OFFLINE)
+        error_id = uuid.uuid4().hex[:8]
+        log.error(f"[videos] lora list failed (error id {error_id}): {exc}")
+        return JSONResponse(status_code=502, content={"status": "ERROR", "error_id": error_id,
+                                                      "message": "Video making could not answer just now."})
+
+
 @app.get("/api/videos/models")
 async def sd_video_models_proxy(request: Request):
     """The video models the Alpaca proxy can serve, for the Beloved gallery.

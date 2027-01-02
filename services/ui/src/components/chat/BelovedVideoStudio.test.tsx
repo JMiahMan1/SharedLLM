@@ -8,6 +8,7 @@ const createVideoJob = vi.hoisted(() => vi.fn());
 const suggestVideoPrompt = vi.hoisted(() => vi.fn());
 const readClip = vi.hoisted(() => vi.fn());
 const analyzeVideoPhotos = vi.hoisted(() => vi.fn());
+const getVideoLoras = vi.hoisted(() => vi.fn());
 
 vi.mock('../../services/api', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
@@ -18,6 +19,7 @@ vi.mock('../../services/api', async (importOriginal) => {
       createVideoJob,
       suggestVideoPrompt,
       analyzeVideoPhotos,
+      getVideoLoras,
     },
   };
 });
@@ -67,6 +69,12 @@ describe('BelovedVideoStudio', () => {
     suggestVideoPrompt.mockReset();
     analyzeVideoPhotos.mockReset();
     analyzeVideoPhotos.mockResolvedValue({ status: 'SUCCESS', names: ['spouse1', 'spouse2'], cast: 'couple' });
+    getVideoLoras.mockReset().mockResolvedValue({ status: 'SUCCESS', loras: [
+      { name: 'kiss_addon', label: 'Warm Kiss', about: 'A gentle kiss.' },
+      { name: 'motion_addon', label: 'Smooth Motion', about: 'Natural motion.' },
+      { name: 'warm_addon', label: 'Warm Glow', about: 'Warmth.' },
+      { name: 'studio_face_swap_ltx', label: 'Face swap', about: 'Keeps their faces.' },
+    ] });
     readClip.mockReset().mockResolvedValue({ duration: 6, width: 64, height: 48, poster: new Uint8Array() });
     URL.createObjectURL = vi.fn(() => 'blob:clip');
     URL.revokeObjectURL = vi.fn();
@@ -461,6 +469,44 @@ describe('BelovedVideoStudio', () => {
         face_profiles: FACES,
         lora: ['kiss_addon', 'motion_addon'],
       });
+    });
+
+    it('offers every installed add-on, keeps face swap always on, and caps picks at two', async () => {
+      await openWithFaces();
+      await waitFor(() => expect(screen.getByTestId('beloved-video-addon-picker')).toBeInTheDocument());
+      const faceSwap = screen.getByTestId('beloved-video-addon-studio_face_swap_ltx');
+      expect(faceSwap).toBeDisabled();
+      expect(faceSwap).toHaveTextContent('always on');
+      fireEvent.click(screen.getByTestId('beloved-video-addon-kiss_addon'));
+      expect(screen.getByTestId('beloved-video-addon-kiss_addon')).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByTestId('beloved-video-addon-motion_addon'));
+      expect(screen.getByTestId('beloved-video-addon-motion_addon')).toHaveAttribute('aria-pressed', 'true');
+      // Two own picks are the cap: the third refuses until a slot frees up.
+      expect(screen.getByTestId('beloved-video-addon-warm_addon')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('beloved-video-addon-kiss_addon'));
+      expect(screen.getByTestId('beloved-video-addon-warm_addon')).toBeEnabled();
+      fireEvent.click(screen.getByTestId('beloved-video-addon-warm_addon'));
+      fireEvent.click(screen.getByTestId('beloved-video-make'));
+      await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+      expect(createVideoJob.mock.calls[0][0].lora).toEqual(['motion_addon', 'warm_addon']);
+    });
+
+    it('seeds the picker from suggestions and never picks face swap itself', async () => {
+      suggestVideoPrompt.mockResolvedValueOnce({
+        status: 'SUCCESS',
+        prompt: 'A gentle kiss.',
+        lora_details: [
+          { name: 'studio_face_swap_ltx', label: 'Face swap' },
+          { name: 'kiss_addon', label: 'Warm Kiss' },
+        ],
+        warnings: [],
+      });
+      await openWithFaces();
+      fireEvent.click(screen.getByTestId('beloved-video-suggest'));
+      await waitFor(() => expect(screen.getByTestId('beloved-video-addon-kiss_addon')).toHaveAttribute('aria-pressed', 'true'));
+      fireEvent.click(screen.getByTestId('beloved-video-make'));
+      await waitFor(() => expect(createVideoJob).toHaveBeenCalled());
+      expect(createVideoJob.mock.calls[0][0].lora).toEqual(['kiss_addon']);
     });
 
     it('shows selected add-ons and warnings returned by the finished job', async () => {
