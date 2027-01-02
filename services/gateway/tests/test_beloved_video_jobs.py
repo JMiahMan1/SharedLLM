@@ -590,15 +590,74 @@ def test_the_video_loras_route_forwards_the_installed_catalog(client, monkeypatc
     async def fake_shared_client():
         yield _Client()
 
+    async def fake_settings():
+        return {"beloved_video_model": "ltx-test-model"}
+
     monkeypatch.setattr(gateway_main, "sd_proxy_base_url", fake_proxy_url)
     monkeypatch.setattr(gateway_main, "shared_http_client", fake_shared_client)
+    monkeypatch.setattr(gateway_main, "get_all_settings", fake_settings)
 
     resp = client.get("/api/videos/loras")
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "SUCCESS"
     assert [entry["name"] for entry in body["loras"]] == ["kiss_addon", "studio_face_swap_ltx"]
-    assert captured["urls"][0].endswith("/v1/videos/models")
+    assert captured["urls"][-1].endswith("/v1/images/loras?model=ltx-test-model")
+
+
+def test_the_video_loras_route_uses_the_configured_clip_model(client, monkeypatch):
+    """A configured WanGP clip model gets its own add-ons, not another backend's."""
+    captured: dict = {}
+
+    class _Resp:
+        status = 200
+        content_type = "application/json"
+
+        def __init__(self, payload):
+            self._payload = payload
+
+        async def json(self, content_type=None):
+            return self._payload
+
+    class _Client:
+        async def get(self, url, **kwargs):
+            captured.setdefault("urls", []).append(url)
+            if "/v1/images/loras" in url:
+                return _Resp({"loras": [
+                    {
+                        "name": "motion_high_v1",
+                        "label": "Natural Motion High",
+                        "about": "Smooth, natural body movement refinement.",
+                        "video": True,
+                        "fits": True,
+                        "strength": 0.7,
+                    },
+                ]})
+            return _Resp({"data": [{"id": "ltx-test-model"}, {"id": "wangp/i2v_2_2"}]})
+
+    async def fake_proxy_url():
+        return "http://127.0.0.1:9999"
+
+    @asynccontextmanager
+    async def fake_shared_client():
+        yield _Client()
+
+    async def fake_settings():
+        return {"beloved_video_model": "wangp/i2v_2_2"}
+
+    async def fake_installed():
+        return {"ltx-test-model", "wangp/i2v_2_2"}
+
+    monkeypatch.setattr(gateway_main, "sd_proxy_base_url", fake_proxy_url)
+    monkeypatch.setattr(gateway_main, "shared_http_client", fake_shared_client)
+    monkeypatch.setattr(gateway_main, "get_all_settings", fake_settings)
+    monkeypatch.setattr(gateway_main, "_installed_video_models", fake_installed)
+
+    resp = client.get("/api/videos/loras")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert [entry["name"] for entry in body["loras"]] == ["motion_high_v1"]
+    assert captured["urls"][-1].endswith(f"/v1/images/loras?model={quote('wangp/i2v_2_2', safe='')}")
 
 
 # --- ephemeral by construction ---------------------------------------------------

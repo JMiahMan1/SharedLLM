@@ -16705,8 +16705,14 @@ async def sd_video_loras_proxy(request: Request):
         base_url = await sd_proxy_base_url()
         local_ai.VIDEOS.set_url(base_url)
         local_ai.VIDEOS.check()
+        try:
+            settings = await get_all_settings()
+        except Exception:
+            settings = {}
+        installed = await _installed_video_models()
+        model = _resolve_beloved_video_model(settings, installed)
         async with shared_http_client() as client:
-            catalog = await fetch_video_lora_catalog(client, base_url)
+            catalog = await fetch_video_lora_catalog(client, base_url, model=model)
         local_ai.VIDEOS.record_success()
         return JSONResponse(status_code=200, content={"status": "SUCCESS", "loras": catalog})
     except BackendUnavailable as exc:
