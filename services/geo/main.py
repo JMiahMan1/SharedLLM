@@ -3582,10 +3582,19 @@ def group_shared_trips(trips: list[dict]) -> list[dict]:
             continue
         shared_with = []
 
+        t1_start = float(t1.get("start_time") or 0)
+        t1_end = _trip_end(t1) or t1_start
         for j in range(n):
             if i == j:
                 continue
             t2 = trips[j]
+            t2_start = float(t2.get("start_time") or 0)
+            t2_end = _trip_end(t2) or t2_start
+            # Cheap necessary condition for ``_trips_related``'s time closeness:
+            # starts within 15 min, or the intervals overlap at all. Anything
+            # else cannot be time_close, so skip the location checks.
+            if abs(t1_start - t2_start) > 900 and min(t1_end, t2_end) - max(t1_start, t2_start) <= 0:
+                continue
             if t1.get("user_id") == t2.get("user_id"):
                 continue
 
@@ -7733,11 +7742,21 @@ async def _collect_activity_stats(r, clean: str, days: int) -> dict:
 ACTIVITY_WINDOWS = {"today": 1, "week": 7, "month": 30, "all": 365}
 
 
+_activity_sharing_cache: dict = {"at": 0.0, "data": None}
+ACTIVITY_SHARING_CACHE_TTL_S = 30.0
+
+
 async def _fetch_activity_sharing() -> dict:
     """Read every user's sharing preference from Identity (internal).
 
     Failure returns an empty set; the safe default is "nobody shares".
+    Successful reads are cached for a few seconds so a page that checks
+    several people does not pay an Identity round trip per person.
     """
+    now = time.monotonic()
+    if _activity_sharing_cache["at"] > now:
+        return _activity_sharing_cache["data"]
+    data = None
     try:
         async with get_client_insecure() as client, client.get(
             f"{IDENTITY_SVC_URL.rstrip('/')}/api/internal/activity-sharing",
@@ -7745,10 +7764,14 @@ async def _fetch_activity_sharing() -> dict:
             timeout=aiohttp.ClientTimeout(total=5.0),
         ) as resp:
             if resp.status == 200:
-                return await resp.json()
+                data = await resp.json()
     except Exception as e:
         log.warning(f"[Geo] Activity sharing lookup failed: {e}")
-    return {"users": []}
+    if data is None:
+        return {"users": []}
+    _activity_sharing_cache["at"] = now + ACTIVITY_SHARING_CACHE_TTL_S
+    _activity_sharing_cache["data"] = data
+    return data
 
 
 async def _is_paused(target: str) -> bool:

@@ -186,6 +186,12 @@ def annotate_together(trips: list[dict], events: list[dict]) -> list[dict]:
 
     Only trips in ``trips`` are compared, which are the ones the viewer may
     see, so a trip never names someone whose travel the viewer cannot see."""
+    if not events:
+        # No shared-phone proximity events in range: nothing to pair, so skip
+        # the quadratic pairwise scan entirely.
+        for t in trips:
+            t.pop("together", None)
+        return trips
     for t in trips:
         t.pop("together", None)
     for i, t1 in enumerate(trips):

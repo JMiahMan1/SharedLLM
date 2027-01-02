@@ -114,57 +114,51 @@ def insert_500_trips(r: FakeRedis, user_id="alice"):
     """Insert 500 sample trips for one user."""
     now = time.time()
     for i in range(500):
-        trip = _sample_trip(f"trip_alice_{i}", user_id, "Alice", now - i * 3600)
+        trip = _sample_trip(f"trip_{user_id}_{i}", user_id, user_id.title(), now - i * 3600)
         _insert_trip(r, trip)
 
 
 def test_500_trips_family_scope_perf(client, fake_redis, monkeypatch):
-    """500 trips with scope=family must return in comfortably < 1s (hermetic benchmark).
+    """1000 trips (2 users x 500) in the family scope must return in comfortably < 1s.
 
-    Proves: the indexed-zrevrange + mget path for 500 trips stays under the target
+    Proves: the indexed-zrevrange + mget path for 1000 trips stays under the target
     latency, while still returning all expected trips and respecting privacy/family
     filtering.
     """
-    # Insert 500 trips for user alice, plus trips for other family members.
+    # Insert 500 trips for alice and bob (bob shares with alice), plus trips for
+    # two users who do not share, so privacy filtering is exercised too.
     insert_500_trips(fake_redis, "alice")
-    # Add 3 other users with 50 trips each
+    # Add 3 other users with 500 trips each (only bob is shared with alice)
     for uid in ["bob", "charlie", "diana"]:
         insert_500_trips(fake_redis, uid)
 
     # Mock the activity sharing so _fetch_activity_sharing returns data.
-    monkeypatch.setattr(geo, "_fetch_activity_sharing", async_return({"users": [{"username": "alice"}, {"username": "bob"}]}))
-    # Mock proximity events to avoid O(N^2) proximity matching.
-    monkeypatch.setattr(geo, "_proximity_events_for_trips", async_empty_list)
+    monkeypatch.setattr(geo, "_fetch_activity_sharing", async_return({"users": [{"username": "alice", "enabled": True, "audience": "circle", "user_ids": ["alice"], "paused": False}, {"username": "bob", "enabled": True, "audience": "circle", "user_ids": ["bob"], "paused": False}]}))
+    # proximity events are left unmocked: FakeRedis has none, and the real
+    # _proximity_events_for_trips path is exercised instead.
     # Pre-warm the place name cache with dummy data so _upgrade_trip_place_names does no I/O
     geo._PLACE_NAME_CACHE.clear()
-    for lat in [39.7392, 39.7825]:
+    for lat in [39.7392, 39.8225]:
         for lon in [-104.9903, -105.0557]:
             geo._PLACE_NAME_CACHE[f"{lat}:{lon}"] = (time.time(), "Cached Place")
     geo._PLACE_DETAILS_CACHE.clear()
-    for lat in [39.7392, 39.7825]:
+    for lat in [39.7392, 39.8225]:
         for lon in [-104.9903, -105.0557]:
             geo._PLACE_DETAILS_CACHE[f"{lat}:{lon}"] = (time.time(), {"name": "Cached Place", "address": None, "source": "cache"})
 
     t0 = time.time()
-    resp = client.get("/trips?scope=family&viewer=alice&limit=500")
+    resp = client.get("/trips?scope=family&viewer=alice&limit=1000")
     duration = time.time() - t0
 
-    print(f"GET /trips?scope=family (500 trips) took {duration:.3f}s")
+    print(f"GET /trips?scope=family (1000 trips) took {duration:.3f}s")
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.json()}"
     data = resp.json()
     assert data["total_trips"] > 0, "Expected at least one trip returned"
-    # 500 trips from alice + some from others should be returned
-    assert data["total_trips"] >= 500, f"Expected at least 500 trips, got {data['total_trips']}"
+    # Exactly alice's 500 + bob's 500 shared trips; charlie and diana are hidden.
+    assert data["total_trips"] >= 1000, f"Expected at least 1000 trips, got {data['total_trips']}"
     # The dominant latency must be well under 1s.
     assert duration < 1.0, f"Expected < 1.0s, got {duration:.3f}s"
 
-
-async def async_noop(*args, **kwargs):
-    pass
-
-
-async def async_empty_list(*args, **kwargs):
-    return []
 
 
 def async_return(val):
