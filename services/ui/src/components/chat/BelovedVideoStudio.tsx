@@ -571,6 +571,9 @@ export function BelovedVideoStudio({ token, photos, faceProfiles, faceProfilesLo
       output_format: outputFormat,
       duration_seconds: duration,
       finish,
+      // Clips stay private: this render exists only here and is never kept
+      // unless it is saved into the encrypted gallery on purpose.
+      ephemeral: true,
     };
     if (mode === 'keyframes') payload.keyframes = sequence.map((id) => workingPhotos.find((p) => p.id === id)!.url);
     else if (workingPhotos.length === 1 && startFromPhoto) payload.start_image = workingPhotos[0].url;

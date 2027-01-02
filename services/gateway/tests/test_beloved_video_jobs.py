@@ -208,7 +208,7 @@ def test_a_video_job_answers_at_once_and_finishes(client, monkeypatch):
     assert "exactly one adult woman (the wife)" in wire["prompt"]
     assert wire["quality"] == "high"
     assert wire["face_profiles"] == [[_TINY_PNG], [_TINY_PNG]]
-    assert wire["ephemeral"] is False  # Beloved clips persist into the studio store
+    assert wire["ephemeral"] is True  # Beloved clips stay ephemeral unless asked for
     assert wire["ref_images"][0] == _TINY_PNG
 
 

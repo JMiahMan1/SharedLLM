@@ -88,6 +88,7 @@ describe('BelovedVideoStudio', () => {
       finish: 'smooth',
       ref_images: [LAKE, HILL],
       face_profiles: FACES,
+      ephemeral: true,
     });
     expect(screen.getByTestId('beloved-video-preview').tagName).toBe('VIDEO');
     // Video preview has required attributes for inline playback and poster frame.

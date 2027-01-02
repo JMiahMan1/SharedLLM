@@ -15559,8 +15559,10 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         payload["with_audio"] = bool(body.get("with_audio"))
     # Beloved / Private Gallery clips persist into the studio clip store by
     # default so the couple can rewatch what they made; an explicit
-    # ephemeral flag still keeps a clip out of the store.
-    payload["ephemeral"] = bool(body.get("ephemeral"))
+    # Beloved clips are private: by default they exist only for this render and
+    # are never written to any store. Only an explicit request keeps one, and
+    # the family's own save flow puts it in the encrypted gallery.
+    payload["ephemeral"] = True if body.get("ephemeral") is None else bool(body.get("ephemeral"))
     lora_raw = body.get("lora")
     if lora_raw is not None:
         if isinstance(lora_raw, str):
@@ -15834,7 +15836,7 @@ async def _execute_video_job(payload: dict) -> tuple[int, dict | bytes, str]:
             "size": sent.get("size"),
             "audio_prompt": sent.get("audio_prompt"),
             "with_audio": sent.get("with_audio"),
-            "ephemeral": sent.get("ephemeral", False),
+            "ephemeral": sent.get("ephemeral", True),
             "model": sent.get("model"),
             "quality": sent.get("quality"),
             "lora": selected_items or None,
@@ -16261,6 +16263,67 @@ _PHOTO_METADATA_DEFAULTS = {
     "memories": "/app/data/memories/photo-metadata.json",
 }
 
+#: Words that carry no meaning on their own in a photo search; the content
+#: words around them decide the match ("Kaleb in a hat" needs Kaleb and hat).
+_SEARCH_FILLER_WORDS = frozenset(
+    ["a", "an", "the", "in", "on", "at", "of", "and", "or", "with", "to", "for", "is", "are", "was", "were"]
+)
+
+
+async def _memories_face_marks(request: Request, keys: list[str | None]) -> list[list[str]]:
+    """The face names the family has given these Memories pictures.
+
+    Keys look like ``family:123`` or ``mine:123``. The names come from the
+    family's own marks in the photo store, as the caller sees them; when the
+    caller is not a signed-in person, or the store cannot be reached, the
+    marks are simply left out.
+    """
+    parsed: dict[str, list[int]] = {}
+    for key in keys:
+        if not key or ":" not in key:
+            continue
+        source, _, raw = key.partition(":")
+        if source in ("family", "mine") and raw.isdigit():
+            parsed.setdefault(source, []).append(int(raw))
+    empty = [[] for _ in keys]
+    if not parsed:
+        return empty
+    try:
+        from services.gateway.memories_routes import _caller
+
+        who = await _caller(request)
+    except Exception:
+        return empty
+    found: dict[int, list[str]] = {}
+    try:
+        async with shared_http_client() as client:
+            for source, file_ids in parsed.items():
+                answer = await client.post(
+                    f"{EXECUTION_SVC}/execute/photos/faces-for",
+                    json={"user_context": who, "source": source, "file_ids": file_ids},
+                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                    timeout=aiohttp.ClientTimeout(total=20),
+                )
+                if answer.status == 200:
+                    data = await answer.json()
+                    for raw_id, names in (data.get("names") or {}).items():
+                        if str(raw_id).isdigit():
+                            found[int(raw_id)] = [str(name) for name in (names or []) if str(name).strip()]
+    except Exception as exc:
+        log.warning("[memories] face marks lookup failed: %s", exc.__class__.__name__)
+        return empty
+    result: list[list[str]] = []
+    for key in keys:
+        if not key or ":" not in key:
+            result.append([])
+            continue
+        source, _, raw = key.partition(":")
+        if source in ("family", "mine") and raw.isdigit():
+            result.append(found.get(int(raw), []))
+        else:
+            result.append([])
+    return result
+
 
 def _photo_metadata_path(store: str = "beloved") -> Path:
     env_name = "BELOVED_PHOTO_METADATA_FILE" if store == "beloved" else "BELOVED_MEMORIES_METADATA_FILE"
@@ -16485,6 +16548,21 @@ async def sd_video_analyze_photos(request: Request):
             async with _PHOTO_METADATA_LOCK:
                 store = _photo_metadata_load(which)
                 photos = await asyncio.gather(*(analyze_one(raw, idx) for idx, raw in enumerate(decoded)))
+                if which == "memories":
+                    # Whose faces the family has named on these pictures; kept
+                    # with the description so a search for one person finds the
+                    # right ones. Never any body detail here.
+                    marks = await _memories_face_marks(request, keys)
+                    for entry, names in zip(photos, marks):
+                        if not names:
+                            continue
+                        entry["names"] = names
+                        key = entry.get("key")
+                        if key:
+                            kept = store.get(key)
+                            if isinstance(kept, dict) and kept.get("names") != names:
+                                kept["names"] = names
+                                changed.append(key)
                 if changed:
                     _photo_metadata_save(store, which)
 
@@ -16525,7 +16603,9 @@ async def sd_video_photo_metadata_search(request: Request):
 
     One search per store; the stores never cross, so a Beloved gallery query
     can never return Memories photos or the other way around. Memories results
-    carry no names at all.
+    carry the face names the family gave the pictures (never body detail), so
+    a search like ``Kaleb in a hat`` matches the name plus the description.
+    Filler words are ignored; the content words must all hit.
     """
     if not await _sd_request_authorized(request):
         return JSONResponse(status_code=401, content={"status": "ERROR", "message": "Unauthorized"})
@@ -16537,18 +16617,19 @@ async def sd_video_photo_metadata_search(request: Request):
     except ValueError:
         return JSONResponse(status_code=400, content={"status": "ERROR", "message": "limit must be a number."})
     text = str(request.query_params.get("q") or "").strip().lower()
+    words = [word for word in text.split() if word not in _SEARCH_FILLER_WORDS] or ([text] if text else [])
     entries = _photo_metadata_load(which)
     results: list[dict] = []
     for key, entry in entries.items():
         if not isinstance(entry, dict):
             continue
         description = str(entry.get("description") or "")
-        names = [str(name) for name in (entry.get("names") or [])] if which == "beloved" else []
+        names = [str(name) for name in (entry.get("names") or [])]
         haystack = " ".join([description, *names]).lower()
-        if text and text not in haystack:
+        if words and not all(word in haystack for word in words):
             continue
         item: dict = {"key": key, "description": description, "at": entry.get("at")}
-        if which == "beloved":
+        if names:
             item["names"] = names
         results.append(item)
     results.sort(key=lambda item: item.get("at") or 0, reverse=True)
