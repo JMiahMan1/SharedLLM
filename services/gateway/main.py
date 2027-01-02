@@ -15811,11 +15811,36 @@ def _extract_validation_field(error_message: str) -> str:
     if not error_message:
         return ""
     text = str(error_message).strip()
-    # Pattern: "field_name must be ..." or "field_name is required"
-    for field in ("mode", "prompt", "output_format", "ref_images", "keyframes",
-                  "start_image", "face_profiles", "duration_seconds", "frames", "seed"):
-        if text.startswith(field) or f"{field} " in text or f"{field}." in text:
+
+    # Special prefixes that map to field names (must check before generic patterns)
+    special_prefixes = (
+        ("A reference photo", "ref_images"),
+        ("The start photo", "start_image"),
+        ("Both saved face profiles", "face_profiles"),
+    )
+    for prefix, field in special_prefixes:
+        if text.startswith(prefix):
             return field
+
+    # Known field names - use word-boundary regex to find first occurrence
+    known_fields = (
+        "mode", "prompt", "output_format", "ref_images", "keyframes",
+        "start_image", "face_profiles", "duration_seconds", "frames", "seed",
+        "romance_level", "size", "width", "height",
+    )
+    # Find first occurrence of any known field as a whole word
+    first_pos = len(text) + 1
+    found_field = None
+    for field in known_fields:
+        # Use word boundary to avoid partial matches (e.g., 'mode' in 'keyframes mode')
+        match = re.search(rf"\b{re.escape(field)}\b", text)
+        if match and match.start() < first_pos:
+            first_pos = match.start()
+            found_field = field
+    if found_field:
+        return found_field
+
+    # Fallback for patterns like "field must be" or "field is"
     if " must " in text:
         return text.split()[0] if text else ""
     if " is " in text:
