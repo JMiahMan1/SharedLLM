@@ -15547,6 +15547,14 @@ def _video_job_payload(body: dict) -> tuple[dict | None, str | None]:
         # Tell the render host which cast the studio confirmed, so post-render
         # portrait restoration pairs faces by the same choice.
         payload["scene_cast"] = raw_cast
+        # The cast choice is Beloved's words, not the render host's: fold the
+        # headcount rule into the prompt itself so every render path hears it,
+        # including text-to-video with no start frame to compose.
+        from services.gateway.video_prompt import build_cast_rule
+
+        cast_rule = build_cast_rule(raw_cast, len(face_profiles))
+        if cast_rule and cast_rule not in prompt:
+            payload["prompt"] = f"{prompt}. {cast_rule}"
     if body.get("with_audio") is not None:
         payload["with_audio"] = bool(body.get("with_audio"))
     # Beloved / Private Gallery clips are ephemeral by default so the video

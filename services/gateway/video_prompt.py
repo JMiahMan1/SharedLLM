@@ -159,6 +159,46 @@ def _composition_caption(index: int, role: str, spouse: str | None = None) -> st
     return f"<image{index}> is a place/setting/detail reference photo; use it for setting, wardrobe and lighting only."
 
 
+# The studio's cast choice is a Beloved concept: Beloved owns these words and
+# the render host stays generic. The rule rides inside the render prompt
+# itself, so every render path (composed start frame, direct start image, or
+# plain text-to-video) hears the same constraint instead of only the paths
+# that compose a start frame.
+_CAST_RULE_COUPLE = (
+    "Exactly two people appear in the clip and no one else: the wife (an adult woman) "
+    "and the husband (an adult man) together. Never a third person, never an invented "
+    "companion, never a stranger, never a crowd."
+)
+_CAST_RULE_SOLO_WIFE = (
+    "The wife appears by herself. At most one invented companion may appear beside her, "
+    "and any companion always wears the husband's exact face. Always one woman and one "
+    "man, never a third person, never a stranger, never a crowd."
+)
+_CAST_RULE_SOLO_HUSBAND = (
+    "The husband appears by himself. At most one invented companion may appear beside him, "
+    "and any companion always wears the wife's exact face. Always one woman and one man, "
+    "never a third person, never a stranger, never a crowd."
+)
+
+
+def build_cast_rule(cast: str | None, face_group_count: int) -> str:
+    """The cast sentence Beloved folds into the render prompt.
+
+    An explicit studio choice wins. ``auto`` (follow the photo) adds nothing:
+    the suggested scene text already describes what the opening photo shows,
+    and forcing a headcount there could push the model to invent the missing
+    spouse. An empty rule means nothing is appended.
+    """
+    choice = (cast or "").strip().lower() or "auto"
+    if choice == "couple":
+        return _CAST_RULE_COUPLE
+    if choice == "solo1":
+        return _CAST_RULE_SOLO_WIFE
+    if choice == "solo2":
+        return _CAST_RULE_SOLO_HUSBAND
+    return ""
+
+
 def build_composition_prompt(prompt: str, ref_count: int, face_group_count: int) -> str:
     """Build the start-frame composition prompt for the video app's request.
 

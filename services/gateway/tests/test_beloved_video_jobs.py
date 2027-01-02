@@ -1010,6 +1010,46 @@ def test_video_scene_cast_is_forwarded_to_the_backend(client, monkeypatch):
     assert "scene_cast" in bad.json()["message"]
 
 
+def test_video_cast_rule_rides_inside_the_prompt(client, monkeypatch):
+    """The studio's cast choice becomes prompt words at the Beloved layer."""
+    from services.gateway.video_prompt import build_cast_rule
+
+    seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
+    _do_not_schedule(monkeypatch)
+    base = {
+        "mode": "reference",
+        "prompt": "move",
+        "ref_images": [_png_url()],
+        "face_profiles": _faces(),
+    }
+    started = client.post("/api/videos/jobs", json={**base, "scene_cast": "couple"})
+    assert started.status_code == 202
+    _run_job(started.json()["job_id"])
+    couple_rule = build_cast_rule("couple", 2)
+    assert couple_rule in seen["json"]["prompt"]
+    assert seen["json"]["prompt"].startswith("move. ")
+
+    solo = client.post("/api/videos/jobs", json={**base, "scene_cast": "solo2"})
+    assert solo.status_code == 202
+    _run_job(solo.json()["job_id"])
+    assert "always wears the wife's exact face" in seen["json"]["prompt"]
+
+    # auto (follow the photo) adds nothing: the suggested scene text already
+    # describes what the opening photo shows, and a forced headcount there
+    # could push the model to invent the missing spouse.
+    auto = client.post("/api/videos/jobs", json={**base, "scene_cast": "auto"})
+    assert auto.status_code == 202
+    _run_job(auto.json()["job_id"])
+    assert seen["json"]["prompt"].startswith("move")
+    assert "Exactly two people appear in the clip" not in seen["json"]["prompt"]
+
+    no_cast = client.post("/api/videos/jobs", json=base)
+    assert no_cast.status_code == 202
+    _run_job(no_cast.json()["job_id"])
+    assert seen["json"]["prompt"].startswith("move")
+    assert "Exactly two people appear in the clip" not in seen["json"]["prompt"]
+
+
 def test_video_size_is_optional_validated_and_forwarded(client, monkeypatch):
     seen = _patch_video_backend(monkeypatch, 200, {"status": "SUCCESS", "data": [{"b64_json": "AAAA"}]})
     _do_not_schedule(monkeypatch)
